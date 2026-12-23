@@ -40,6 +40,13 @@ impl Edit {
         self.0.to_string()
     }
 
+    /// Takes over a section that another file has.
+    pub fn carry_over(&mut self, other: &Self, section: &str) {
+        if let Some(item) = other.0.get(section) {
+            self.0.insert(section, unplaced(item));
+        }
+    }
+
     /// The table with this name. Missing ones are made.
     fn table(&mut self, place: &[String]) -> Result<&mut dyn TableLike> {
         for [group, whole] in WHOLE {

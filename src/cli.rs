@@ -292,14 +292,10 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
     let show = |name: &str, outcome: Result<Outcome>| {
         progress("");
         match outcome {
-            Ok(Outcome::Current) => println!("{name} is up to date"),
-            Ok(Outcome::Available(tag)) => println!("{name} {tag} is out"),
-            Ok(Outcome::Ready(tag)) => println!("{name} {tag} is ready and will be used from the next start"),
-            Ok(Outcome::Waiting(tag)) => println!("{name} {tag} is out. It is used once nuvio-memento has been checked with it"),
-            Ok(Outcome::Flagged(version, raised)) => {
-                println!("{}", flags::notice(paths, &version));
-                if settings.develops() {
-                    println!("Flags: {}\nThe prompt: nuvio-memento repair", flags::names(&raised));
+            Ok(outcome) => {
+                println!("{}", outcome.tell(paths, name));
+                if let (Outcome::Flagged(_, raised), true) = (&outcome, settings.develops()) {
+                    println!("Flags: {}\nThe prompt: nuvio-memento repair", flags::names(raised));
                 }
             }
             Err(e) => {
