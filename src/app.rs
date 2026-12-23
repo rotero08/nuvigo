@@ -229,7 +229,7 @@ impl App {
             "custom-css": css.unwrap_or_default(),
             "styles": self.dictionary_styles(),
             "dictionaries": self.library.all().len(),
-            "repair": State::load(&self.paths).to_repair(),
+            "repair": config.develops().then(|| State::load(&self.paths).to_repair()),
         })
     }
 

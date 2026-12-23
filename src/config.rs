@@ -31,11 +31,11 @@ choice!(Encoder { Auto, Mpv, Ffmpeg });
 choice!(UpdateMode { Auto, Notify, Off });
 
 macro_rules! section {
-    ($(#[$meta:meta])* $name:ident { $($field:ident : $type:ty),+ $(,)? }) => {
+    ($(#[$meta:meta])* $name:ident { $($(#[$about:meta])* $field:ident : $type:ty),+ $(,)? }) => {
         $(#[$meta])*
         #[derive(Clone, Debug, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
-        pub struct $name { $(pub $field: $type),+ }
+        pub struct $name { $($(#[$about])* pub $field: $type),+ }
     };
 }
 
@@ -54,6 +54,8 @@ section!(Config {
     nuvio: Nuvio,
     updates: Updates,
     ocr: Ocr,
+    #[serde(default)]
+    developer: Developer,
 });
 
 section!(Search {
@@ -238,6 +240,14 @@ pub struct Updates {
 
 section!(Ocr { command: Vec<String> });
 
+/// For whoever repairs nuvio-memento. It is not in the default file, because nobody else needs it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Developer {
+    /// The folder with the source.
+    pub project: String,
+}
+
 pub struct Loaded {
     pub config: Config,
     /// Things that were ignored: unknown names, bad expressions.
@@ -301,6 +311,12 @@ impl Default for Config {
 impl Config {
     pub fn anki_profile(&self) -> Option<&AnkiProfile> {
         self.anki.profiles.get(&self.anki.profile)
+    }
+
+    /// Changes in Nuvio are repaired on this computer, with a prompt for an AI agent.
+    /// Everybody else gets the repair as an update, and never hears of prompts.
+    pub fn develops(&self) -> bool {
+        !self.developer.project.trim().is_empty()
     }
 }
 
@@ -401,6 +417,14 @@ mod tests {
         .config;
         assert_eq!(c.anki.profiles.len(), 1);
         assert_eq!(c.anki_profile().unwrap().term.fields.len(), 1);
+    }
+
+    #[test]
+    fn only_a_developer_gets_prompts() {
+        assert!(!Config::default().develops());
+        assert!(!DEFAULT.contains("developer"));
+        let loaded = parse("[developer]\nproject = \"/source\"").unwrap();
+        assert!(loaded.config.develops() && loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     }
 
     #[test]
