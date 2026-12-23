@@ -24,6 +24,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import urllib.request
@@ -191,8 +192,10 @@ class Nuvio:
             with open(rf"\\.\pipe\{names[-1]}", "r+b", buffering=0) as pipe:
                 pipe.write(request)
                 return self.answer(pipe)
+        # Deep down in the folders the program gives its sockets a place with a short name.
+        short = Path(self.environment.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
         with socket.socket(socket.AF_UNIX) as line:
-            line.connect(str(max(MOD.glob("run/mpv-*"), key=os.path.getmtime)))
+            line.connect(str(max([*MOD.glob("run/mpv-*"), *short.glob("nuvio-memento-*/mpv-*")], key=os.path.getmtime)))
             line.sendall(request)
             with line.makefile("rb") as pipe:
                 return self.answer(pipe)
@@ -718,7 +721,7 @@ CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, reco
 
 
 def start_again():
-    js("closePopup(), closeMenu(), closeList(), 0")
+    js("panel.open && panel.close(), closePopup(), closeMenu(), closeList(), 0")
     pause(True)
     seek(14)
     nuvio.hands.move(640, 250)
