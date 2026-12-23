@@ -95,8 +95,9 @@ final class SettingsTransformer implements ClassFileTransformer {
     private byte[] prepare() {
         try {
             long start = System.nanoTime();
-            List<String> missing = Needs.missing(SettingsTransformer::read);
-            if (!missing.isEmpty()) throw new IllegalStateException("missing: " + Needs.some(missing));
+            List<String> missing = new Needs(SettingsTransformer::read).missing();
+            if (!missing.isEmpty()) throw new IllegalStateException("missing: " + String.join(", ", missing.subList(0, Math.min(missing.size(), 8)))
+                + (missing.size() > 8 ? " and " + (missing.size() - 8) + " more" : ""));
             original = read(SCREEN);
             byte[] changed = change(original);
             Log.info("settings prepared in " + (System.nanoTime() - start) / 1_000_000 + " ms");
