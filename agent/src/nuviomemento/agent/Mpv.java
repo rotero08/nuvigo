@@ -9,6 +9,8 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,7 +46,7 @@ final class Mpv {
         if (library == null) throw new IllegalStateException("libmpv is not loaded");
         long handle;
         try (Memory memory = memory()) {
-            handle = findHandle(memory, player);
+            handle = WINDOWS ? findInTable(memory, windowsModule("player_bridge.dll"), player) : findHandle(memory, player);
         }
         if (handle == 0) throw new IllegalStateException("mpv handle not found");
         SymbolLookup mpv = SymbolLookup.libraryLookup(Path.of(library), Arena.global());
@@ -62,19 +64,76 @@ final class Mpv {
         return library;
     }
 
+    /** The handle inside a player object. */
     static long findHandle(Memory memory, long player) {
         byte[] name = new byte[NAME_SIZE];
         byte[] page = new byte[1024];
         for (int offset = 0; offset < SCAN_BYTES; offset += page.length) {
             if (!memory.read(player + offset, page)) return 0;
-            for (int i = 0; i + 8 <= page.length; i += 8) {
-                long candidate = 0;
-                for (int b = 7; b >= 0; b--) candidate = candidate << 8 | (page[i + b] & 0xff);
-                if ((candidate & 7) != 0 || candidate < 0x10000 || candidate >>> 47 != 0) continue;
-                if (memory.read(candidate, name) && isMainClient(name)) return candidate;
+            for (int i = 0; i < page.length; i += 8) {
+                if (follow(memory, page, i, name) && isMainClient(name)) return word(page, i);
             }
         }
         return 0;
+    }
+
+    /**
+     * On Windows a player is only a number for Java. The bridge has a table that leads from it to the
+     * object: one of its variables points to an entry or to the table's head, which points to the first
+     * entry. An entry has the number and, right after it, the address of the object.
+     */
+    static long findInTable(Memory memory, long module, long number) {
+        byte[] page = new byte[4096];
+        if (module == 0 || !memory.read(module, page)) throw new IllegalStateException("the bridge is not loaded");
+        ByteBuffer header = ByteBuffer.wrap(page.clone()).order(ByteOrder.LITTLE_ENDIAN);
+        int start = header.getInt(0x3c);
+        int sections = header.getShort(start + 6);
+        int first = start + 24 + header.getShort(start + 20);
+        byte[] near = new byte[64];
+        byte[] far = new byte[64];
+        for (int s = 0; s < sections; s++) {
+            int section = first + 40 * s;
+            // Variables are in the parts that can be written.
+            if (header.getInt(section + 36) >= 0) continue;
+            long from = module + header.getInt(section + 12);
+            for (long at = from; at < from + header.getInt(section + 8); at += page.length) {
+                if (!memory.read(at, page)) break;
+                for (int i = 0; i < page.length; i += 8) {
+                    if (!follow(memory, page, i, near)) continue;
+                    long handle = findEntry(memory, near, number);
+                    for (int j = 0; handle == 0 && j < near.length; j += 8) {
+                        if (follow(memory, near, j, far)) handle = findEntry(memory, far, number);
+                    }
+                    if (handle != 0) return handle;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static long findEntry(Memory memory, byte[] entry, long number) {
+        for (int i = 0; i + 16 <= entry.length; i += 8) {
+            if (word(entry, i) != number || !isAddress(word(entry, i + 8))) continue;
+            long handle = findHandle(memory, word(entry, i + 8));
+            if (handle != 0) return handle;
+        }
+        return 0;
+    }
+
+    private static long word(byte[] bytes, int at) {
+        long word = 0;
+        for (int b = 7; b >= 0; b--) word = word << 8 | (bytes[at + b] & 0xff);
+        return word;
+    }
+
+    private static boolean isAddress(long word) {
+        return (word & 7) == 0 && word >= 0x10000 && word >>> 47 == 0;
+    }
+
+    /** Reads what the address at this place points to. */
+    private static boolean follow(Memory memory, byte[] bytes, int at, byte[] into) {
+        long address = word(bytes, at);
+        return isAddress(address) && memory.read(address, into);
     }
 
     private static boolean isMainClient(byte[] name) {
@@ -160,18 +219,25 @@ final class Mpv {
         }
     }
 
-    private static String windowsLibrary() throws Throwable {
+    private static long windowsModule(String name) throws Throwable {
         SymbolLookup kernel = SymbolLookup.libraryLookup("kernel32", Arena.global());
         MethodHandle module = LINKER.downcallHandle(kernel.find("GetModuleHandleW").orElseThrow(),
             FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+        try (Arena arena = Arena.ofConfined()) {
+            return ((MemorySegment) module.invokeExact(arena.allocateFrom(name, StandardCharsets.UTF_16LE))).address();
+        }
+    }
+
+    private static String windowsLibrary() throws Throwable {
+        SymbolLookup kernel = SymbolLookup.libraryLookup("kernel32", Arena.global());
         MethodHandle fileName = LINKER.downcallHandle(kernel.find("GetModuleFileNameW").orElseThrow(),
             FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         try (Arena arena = Arena.ofConfined()) {
             for (String name : new String[] {"libmpv-2.dll", "mpv-2.dll", "mpv-1.dll"}) {
-                MemorySegment found = (MemorySegment) module.invokeExact(arena.allocateFrom(name, StandardCharsets.UTF_16LE));
-                if (found.address() == 0) continue;
+                long found = windowsModule(name);
+                if (found == 0) continue;
                 MemorySegment out = arena.allocate(65536);
-                int length = (int) fileName.invokeExact(found, out, 32768);
+                int length = (int) fileName.invokeExact(MemorySegment.ofAddress(found), out, 32768);
                 if (length <= 0) continue;
                 byte[] text = new byte[length * 2];
                 MemorySegment.copy(out, ValueLayout.JAVA_BYTE, 0, text, 0, text.length);
