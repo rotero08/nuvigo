@@ -72,6 +72,12 @@ struct State {
     settled: bool,
     tried_addons: Vec<String>,
     stopped_at: Option<f64>,
+    /// Where the video was at its last picture, unless it jumped since then.
+    position: Option<f64>,
+    /// The end of the line before this one.
+    ended: Option<f64>,
+    /// The next jump is the one back into a line.
+    steps_back: bool,
     context: [Lines; 2],
 }
 
@@ -121,8 +127,24 @@ impl Player {
                     player.changed(&app, name, event.get("data").unwrap_or(&Value::Null)).await;
                 }
                 Some("seek") => {
-                    player.state.lock().unwrap().stopped_at = None;
-                    app.send(&json!({"type": "seek"}));
+                    let ours = {
+                        let mut state = player.state.lock().unwrap();
+                        state.position = None;
+                        let ours = std::mem::take(&mut state.steps_back);
+                        if !ours {
+                            state.stopped_at = None;
+                        }
+                        ours
+                    };
+                    if !ours {
+                        app.send(&json!({"type": "seek"}));
+                    }
+                }
+                // The end of a jump.
+                Some("playback-restart") => {
+                    for slot in [Slot::Primary, Slot::Secondary] {
+                        player.time_line(&app.config(), slot).await;
+                    }
                 }
                 _ => {}
             }
@@ -239,28 +261,16 @@ impl Player {
             if state.lines[slot as usize].text == text {
                 return;
             }
-            state.lines[slot as usize] = Line { text: text.clone(), time: None };
+            let before = std::mem::replace(&mut state.lines[slot as usize], Line { text: text.clone(), time: None });
+            if let (Slot::Primary, Some((_, end))) = (slot, before.time) {
+                state.ended = Some(end);
+            }
         }
         app.send(&json!({"type": "line", "slot": slot.name(), "text": text}));
         if text.is_empty() {
             return;
         }
-        let p = slot.prefix();
-        let (start, end) = (self.mpv.get_f64(&format!("{p}sub-start")).await, self.mpv.get_f64(&format!("{p}sub-end")).await);
-        if let (Some(start), Some(end)) = (start, end) {
-            let mut state = self.state.lock().unwrap();
-            let delay = state.delays[slot as usize];
-            if state.lines[slot as usize].text == text {
-                state.lines[slot as usize].time = Some((start + delay, end + delay));
-            }
-            let line = (start + delay, end + delay, text.clone());
-            if slot == Slot::Secondary && !state.seen_second.contains(&line) {
-                state.seen_second.push(line);
-            }
-            if let (Slot::Primary, Some(sid)) = (slot, state.selected[0]) {
-                state.seen.insert((sid, (start * 1000.0) as i64), (start, end, text.clone()));
-            }
-        }
+        self.time_line(config, slot).await;
         if slot == Slot::Primary && config.subtitle.auto_copy {
             let (app, text) = (app.clone(), text.clone());
             tokio::task::spawn_blocking(move || app.copy(&text).inspect_err(|e| crate::log!("clipboard: {e:#}")));
@@ -277,6 +287,34 @@ impl Player {
                     app.send(&json!({"type": "ruby", "slot": slot.name(), "text": text, "parts": parts}));
                 }
             });
+        }
+    }
+
+    /// Asks when the current line starts and ends. mpv does not know while it jumps, and a jump can end in
+    /// the same line or in one with the same words, so this is asked again after it and for a card.
+    pub async fn time_line(&self, config: &Config, slot: Slot) {
+        let text = self.line(slot).text;
+        if text.is_empty() {
+            return;
+        }
+        let p = slot.prefix();
+        let (start, end) = (self.mpv.get_f64(&format!("{p}sub-start")).await, self.mpv.get_f64(&format!("{p}sub-end")).await);
+        let (Some(start), Some(end)) = (start, end) else { return };
+        let now = self.mpv.get_string(&format!("{p}sub-text")).await.unwrap_or_default();
+        if clean(&now, &config.subtitle) != text {
+            return; // The answers were about the next line, which asks for itself.
+        }
+        let mut state = self.state.lock().unwrap();
+        let delay = state.delays[slot as usize];
+        if state.lines[slot as usize].text == text {
+            state.lines[slot as usize].time = Some((start + delay, end + delay));
+        }
+        let line = (start + delay, end + delay, text.clone());
+        if slot == Slot::Secondary && !state.seen_second.contains(&line) {
+            state.seen_second.push(line);
+        }
+        if let (Slot::Primary, Some(sid)) = (slot, state.selected[0]) {
+            state.seen.insert((sid, (start * 1000.0) as i64), (start, end, text));
         }
     }
 
@@ -346,15 +384,24 @@ impl Player {
     /// Stops right before the line disappears, once per line.
     async fn maybe_stop(&self, config: &Config, position: Option<f64>) {
         let Some(position) = position.filter(|_| config.subtitle.pause_at_end) else { return };
-        {
+        let end = {
             let mut state = self.state.lock().unwrap();
-            let Some((_, end)) = state.lines[0].time else { return };
-            if state.paused || state.stopped_at == Some(end) || position < end - 0.09 || position > end + 0.5 {
-                return;
-            }
+            let Some(last) = state.position.replace(position) else { return };
+            // When the pictures come slowly, the line can be gone before its end is noticed.
+            let ends = [state.ended, state.lines[0].time.map(|t| t.1)];
+            let passed = ends.into_iter().flatten().find(|end| last < *end && position >= end - 0.09 && position < end + 2.0 && state.stopped_at != Some(*end));
+            let Some(end) = passed.filter(|_| !state.paused) else { return };
             state.stopped_at = Some(end);
-        }
+            end
+        };
         let _ = self.mpv.set("pause", true).await;
+        if self.mpv.get_f64("time-pos").await.is_some_and(|now| now > end - 0.02) {
+            // A busy computer stops late, when the line is gone.
+            self.state.lock().unwrap().steps_back = true;
+            if self.mpv.command(json!(["seek", end - 0.08, "absolute+exact"])).await.is_err() {
+                self.state.lock().unwrap().steps_back = false;
+            }
+        }
     }
 
     /// Subtitles made of pictures cannot be drawn by the page, so mpv shows them.

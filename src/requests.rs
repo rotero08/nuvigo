@@ -124,6 +124,9 @@ async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
     let found = tokio::task::spawn_blocking(move || worker.library.search(&wanted, &config2, &worker.base)).await??;
 
     let slot = slot(r);
+    if let Some(player) = app.player() {
+        player.time_line(&config, slot).await;
+    }
     let mut moment = moment(app, slot);
     match typed {
         None => {
