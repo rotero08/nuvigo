@@ -97,6 +97,12 @@ jobs:
         with:
           name: agent
           path: agent/build
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.file }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --locked
       - run: cargo build --locked
       - run: cargo build --locked --release

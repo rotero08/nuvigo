@@ -437,6 +437,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn programs_of_menu_entries() {
         assert_eq!(program_of("[Desktop Entry]\nExec=/opt/nuvio/bin/Nuvio %u\n"), Some("/opt/nuvio/bin/Nuvio".into()));
         assert_eq!(program_of("Exec=\"/opt/a b/Nuvio\" %u"), Some("/opt/a b/Nuvio".into()));
