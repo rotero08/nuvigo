@@ -1,0 +1,226 @@
+# nuvio-memento settings
+#
+# Save this file and the change applies at once, also while a video is playing.
+# Every setting is here with its default. Delete a line to go back to the default.
+# `nuvio-memento config check` explains mistakes.
+#
+# Colours are "#RRGGBB" or "#RRGGBBAA". Sizes "of the window height" are fractions: 0.05 is 5 %.
+
+[search]
+method = "hover"            # "hover": rest the pointer on a word. "modifier": the same while holding the key below.
+modifier = "shift"          # "shift", "ctrl", "alt" or "super"
+delay = 200                 # milliseconds the pointer has to rest on a word
+middle-click = false        # also look words up with the middle mouse button
+while-playing = false       # look words up during playback too. The video pauses when the popup opens.
+pause-on-hover = false      # pause when the pointer goes to the subtitle
+resume-after-hover = true   # and continue when it leaves
+secondary = false           # look up words in the second subtitle too
+nested = "modifier"         # look up words inside definitions: "hover", "modifier", "click" or "off"
+max-length = 24             # longest piece of text to look up, in characters
+max-results = 20            # most words shown in one popup
+kanji = true                # add information about the kanji under the pointer
+
+[popup]
+width = 500                 # pixels
+height = 400
+theme = "dark"              # "dark", "black" or "light"
+accent = "#8AB4F8"
+glossary-style = "bullets"  # how short definitions are joined: "bullets", "lines" or "pipes"
+show-conjugation = true
+show-tags = true
+show-frequencies = true
+show-pitch = true
+show-checkboxes = true      # tick boxes that choose which definitions go on the card
+auto-play-audio = false     # play the word's audio when the popup opens
+font = ""                   # empty: a Japanese sans-serif from your system
+expression-font = ""
+expression-size = 28
+reading-size = 16
+conjugation-size = 12
+tag-size = 12
+glossary-size = 14
+kanji-font = ""             # for example "Kanji Stroke Orders"
+kanji-size = 96
+custom-css = ""             # path of a CSS file added to the popup
+
+[subtitle]
+enabled = true              # draw the subtitles here, so their words can be pointed at
+hide-native = true          # hide Nuvio's own copy. Image subtitles always stay as they are.
+remove = []                 # regular expressions cut from the text, for example ['\(.*?\)', '（.*?）']
+join-lines = false          # show subtitles of several lines on one line
+line-separator = " "        # what goes between joined lines
+double-click-copies = true  # double click on a subtitle copies it
+auto-copy = false           # copy every new line to the clipboard
+pause-at-end = false        # pause when a line ends
+
+[subtitle.primary]
+visibility = "always"       # "always", "hover" (pointer in that part of the picture), "paused", "paused-or-hover" or "hidden"
+blur = false                # blurred until the pointer is on it
+position = "bottom"         # "bottom" or "top"
+offset = 0.06               # distance from that edge, of the window height
+size = 0.055                # text size, of the window height
+font = ""                   # empty: a Japanese sans-serif from your system
+bold = true
+color = "#FFFFFF"
+background = "#00000000"
+outline-color = "#000000"
+outline = 0.12              # thickness of the outline, of the text size
+line-spacing = 1.25
+furigana = false            # readings above kanji
+
+[subtitle.secondary]
+enabled = true
+languages = ["en", "eng"]   # chosen automatically, the first match wins. [] to always choose by hand.
+visibility = "hover"
+blur = false
+position = "top"
+offset = 0.06
+size = 0.042
+font = ""
+bold = true
+color = "#FFFFFF"
+background = "#00000000"
+outline-color = "#000000"
+outline = 0.12
+line-spacing = 1.2
+furigana = false
+
+[subtitle-list]
+side = "right"              # "right" or "left"
+width = 0.28                # of the window width
+text-size = 16              # pixels
+timestamps = true
+ignore-whitespace = true    # when searching the list
+search-seeks = false        # jump the video to each match
+
+[player]
+hide-pause-screen = true    # keep Nuvio's title screen from covering the subtitles while paused
+button = true               # a small button in Nuvio's control bar for the second subtitle and the list
+
+# Keys: "Ctrl+D", "Shift+F3", "Delete"... Several: ["Ctrl+D", "F8"]. "" turns one off.
+[keys]
+add-card = "Ctrl+D"
+next-word = "Ctrl+Down"
+previous-word = "Ctrl+Up"
+play-audio = "Ctrl+B"
+search = "Ctrl+R"           # a box to type a word
+subtitle-list = "Ctrl+E"
+find = "Ctrl+F"
+find-next = "F3"
+find-previous = "Shift+F3"
+copy-selected = "Ctrl+Shift+C"
+copy-line = "Ctrl+C"
+previous-line = "Ctrl+Left"
+next-line = "Ctrl+Right"
+replay-line = "Ctrl+Space"
+toggle-pause-at-end = "Ctrl+P"
+toggle-subtitles = "Ctrl+0"
+toggle-secondary = "Ctrl+9"
+choose-secondary = "Ctrl+S"
+swap-subtitles = "Ctrl+X"
+smaller-text = "Ctrl+1"
+larger-text = "Ctrl+2"
+move-up = "Alt+1"
+move-down = "Alt+2"
+furigana = "Alt+A"
+hide-controls = "Delete"
+ocr = "Ctrl+O"
+next-anki-profile = "Ctrl+Shift+A"
+open-config = "Ctrl+Comma"
+
+# Any key can also run an mpv command, for example:
+#   "Ctrl+Shift+S" = "screenshot"
+#   "Alt+C" = "script-binding my_script/toggle"
+[keys.mpv]
+
+# Word audio. {term} and {reading} are filled in. The first source that has the word is used,
+# the others are in the right-click menu of the speaker button.
+[audio]
+volume = 100
+
+[[audio.sources]]
+name = "JapanesePod101"
+url = "https://assets.languagepod101.com/dictionary/japanese/audiomp3.php?kanji={term}&kana={reading}"
+type = "file"               # "file": the address is the audio. "json": a Yomitan custom audio list.
+skip-md5 = "7e2c2f954ef6051373ba916f000168dc"   # their "not available" message
+
+# Cards through AnkiConnect (Anki add-on 2055492159). Anki has to be open.
+[anki]
+enabled = false
+url = "http://127.0.0.1:8765"
+api-key = ""
+profile = "default"         # which of the profiles below to use
+
+[anki.profiles.default]
+tags = ["nuvio"]
+duplicates = "deny"         # "deny", "allow-other-deck" or "allow"
+newline = "<br>"            # what line breaks become on the card
+
+# Markers: {expression} {reading} {furigana} {furigana-plain} {glossary} {glossary-brief} {glossary-compact}
+# {selection} {tags} {tags-brief} {audio} {frequencies} {frequency-harmonic-rank} {frequency-average-rank}
+# {frequency-harmonic-occurrence} {frequency-average-occurrence} {pitch} {pitch-graphs} {pitch-positions}
+# {pitch-categories} {sentence} {sentence-2} {cloze-prefix} {cloze-body} {cloze-suffix} {context} {context-2}
+# {audio-media} {audio-context} {screenshot} {screenshot-video} {video} {title} {clipboard}
+# Kanji cards: {character} {onyomi} {kunyomi} {stroke-count} and the ones about the sentence.
+# Options: {audio-media:norm=true,db=-20} {screenshot-video:max-width=800} {frequencies:min-value=true}
+[anki.profiles.default.term]
+deck = "Default"
+model = "Basic"
+
+[anki.profiles.default.term.fields]
+Front = "{furigana-plain}{audio}"
+Back = "{glossary}<br>{cloze-prefix}<b>{cloze-body}</b>{cloze-suffix}<br>{sentence-2}<br>{screenshot-video}{audio-media}"
+
+[anki.profiles.default.kanji]
+deck = "Default"
+model = "Basic"
+
+[anki.profiles.default.kanji.fields]
+Front = "{character}"
+Back = "{onyomi}<br>{kunyomi}<br>{glossary}"
+
+# Sound, pictures and clips taken from the video for cards
+[media]
+screenshot-format = "jpg"   # "jpg", "webp" or "png"
+screenshot-quality = 85
+audio-format = "mp3"        # "mp3", "opus", "ogg", "m4a", "flac" or "wav"
+audio-bitrate = 128         # kbit/s
+audio-pad-start = 0.0       # seconds added before the line
+audio-pad-end = 0.0
+audio-normalize = false     # same loudness on every card
+audio-db = -20.0
+video-height = 480          # height of {video} clips
+encoder = "auto"            # "auto", "mpv" or "ffmpeg"
+
+# Dictionaries: put Yomitan .zip files in the "dictionaries" folder next to this file,
+# or run `nuvio-memento dict add FILE`. `nuvio-memento dict list` prints the names used here.
+[dictionaries]
+order = []                  # names, best first. The rest follow in the order they were added.
+disabled = []
+collapsed = []              # shown folded
+not-on-cards = []           # never copied to cards by default
+sort-by-frequency = "auto"  # what comes first among equal matches: "auto", the name of a frequency dictionary, or ""
+
+# mpv options for the player, as in mpv.conf
+[mpv]
+config-file = ""            # path of an mpv.conf to load
+scripts = []                # paths of mpv scripts to load
+
+[mpv.options]
+# hr-seek = "yes"
+# demuxer-max-back-bytes = "100M"
+
+# Which Nuvio to start. Empty: the newest one, installed by you or downloaded as an update.
+# Or the path of the program, or "flatpak".
+[nuvio]
+path = ""
+
+[updates]
+nuvio = "auto"              # "auto": download new versions and use them from the next start. "notify" or "off".
+self = "auto"               # the same for nuvio-memento
+check-every-hours = 6
+
+# Read text from the picture. The command gets the path of an image as its last argument
+# and prints the text, for example ["manga-ocr-cli"] or ["tesseract-ja.sh"].
+[ocr]
+command = []

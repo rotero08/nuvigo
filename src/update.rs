@@ -1,0 +1,333 @@
+//! New versions of Nuvio and of nuvio-memento itself. They are downloaded while Nuvio runs and
+//! used from the next start, so nothing changes in the middle of a video.
+//!
+//! The mod is never written into Nuvio's files. A new version of Nuvio is unpacked next to the old
+//! one, checked for everything the mod holds on to, and only then used. If the mod does not work in
+//! it, the version before stays in use.
+
+use crate::app::App;
+use crate::config::UpdateMode;
+use crate::flags::{self, Flag};
+use crate::github::{self, Asset, Release};
+use crate::nuvio::{self, Nuvio, State, Version};
+use crate::paths::Paths;
+use crate::{config, install};
+use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+const NUVIO: &str = "NuvioMedia/NuvioDesktop";
+const SELF: &str = "rotero08/nuvio-memento";
+
+pub type Say<'a> = &'a (dyn Fn(String) + Sync);
+
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Current,
+    /// There is a new version, and the settings or the kind of installation leave it to the user.
+    Available(String),
+    /// Downloaded, used from the next start.
+    Ready(String),
+    /// The mod needs a repair for this version.
+    Flagged(Version, Vec<Flag>),
+}
+
+// ---- Nuvio ----
+
+/// The part of the file names that differs between systems.
+fn nuvio_file() -> Option<(&'static str, &'static str)> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some(("Nuvio-Linux-x86_64-", ".AppImage")),
+        ("windows", "x86_64") => Some(("Nuvio-Windows-x64-", ".msi")),
+        ("macos", "aarch64") => Some(("Nuvio-macOS-arm64-", ".dmg")),
+        ("macos", "x86_64") => Some(("Nuvio-macOS-x86_64-", ".dmg")),
+        _ => None,
+    }
+}
+
+fn nuvio_asset(release: &Release) -> Option<&Asset> {
+    let (start, end) = nuvio_file()?;
+    release.assets.iter().find(|a| a.name.starts_with(start) && a.name.ends_with(end))
+}
+
+/// The newest release the mod may work in, if it is newer than every working copy here.
+fn next<'a>(copies: &[Nuvio], releases: &'a [Release], state: &State) -> Option<&'a Release> {
+    let have = copies.iter().filter(|c| !state.is_broken(&c.version)).map(|c| &c.version).max();
+    releases
+        .iter()
+        .filter(|r| nuvio_asset(r).is_some() && Version::released(&r.tag).known() && !state.is_broken(&Version::released(&r.tag)))
+        .max_by_key(|r| Version::released(&r.tag))
+        .filter(|r| have.is_none_or(|have| Version::released(&r.tag) > *have))
+}
+
+pub async fn update_nuvio(http: &reqwest::Client, paths: &Paths, chosen: &str, mode: UpdateMode, say: Say<'_>) -> Result<Outcome> {
+    let releases = github::releases(http, NUVIO).await?;
+    let mut flagged = None;
+    loop {
+        let (place, wanted) = (paths.clone(), chosen.to_string());
+        let copies = tokio::task::spawn_blocking(move || nuvio::find(&place, &wanted)).await?;
+        let state = State::load(paths);
+        let Some(release) = next(&copies, &releases, &state) else {
+            return Ok(flagged.unwrap_or(Outcome::Current));
+        };
+        // A copy the user pointed at is theirs to update, and so is the Flatpak: its settings are its own.
+        if mode != UpdateMode::Auto || !chosen.trim().is_empty() || copies.first().is_some_and(Nuvio::is_flatpak) {
+            return Ok(Outcome::Available(release.tag.clone()));
+        }
+        match get(http, paths, release, say).await? {
+            None => return Ok(Outcome::Ready(release.tag.clone())),
+            Some(flags) => {
+                let version = Version::released(&release.tag);
+                flags::keep(paths, &version, &flags);
+                // Without a working copy, an older release may still do.
+                flagged.get_or_insert(Outcome::Flagged(version, flags));
+            }
+        }
+    }
+}
+
+/// Downloads and unpacks a release. Answers with its flags if the mod cannot work in it.
+async fn get(http: &reqwest::Client, paths: &Paths, release: &Release, say: Say<'_>) -> Result<Option<Vec<Flag>>> {
+    let asset = nuvio_asset(release).context("this release has no file for this system")?;
+    let all = nuvio::managed_folder(paths);
+    let work = Work::new(all.join(format!(".new-{}", std::process::id())))?;
+    let file = work.0.join(&asset.name);
+    say(format!("Downloading Nuvio {}", release.tag));
+    github::download(http, asset, &file, &|percent| say(format!("Downloading Nuvio {}: {percent} %", release.tag))).await?;
+    say(format!("Unpacking Nuvio {}", release.tag));
+    let (folder, target) = (work.0.clone(), all.join(safe(&release.tag)));
+    let checked = tokio::task::spawn_blocking(move || -> Result<Option<Vec<Flag>>> {
+        let unpacked = unpack(&file, &folder)?;
+        let _ = std::fs::remove_file(&file);
+        let program = nuvio::program_in(&unpacked).context("the download has no Nuvio inside")?;
+        let jars = nuvio::app_folder(&program).context("the download has no program files")?;
+        let flags = flags::look(&jars)?;
+        if flags.iter().any(Flag::vital) {
+            return Ok(Some(flags));
+        }
+        std::fs::write(unpacked.join("complete"), "")?;
+        let _ = std::fs::remove_dir_all(&target);
+        std::fs::rename(&unpacked, &target)?;
+        Ok(None)
+    })
+    .await??;
+    Ok(checked)
+}
+
+/// A folder for unfinished work, removed at the end.
+struct Work(PathBuf);
+
+impl Work {
+    fn new(folder: PathBuf) -> Result<Self> {
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder)?;
+        Ok(Self(folder))
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn safe(tag: &str) -> String {
+    tag.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect()
+}
+
+/// Takes a downloaded package apart without installing it, and answers with the folder.
+fn unpack(file: &Path, work: &Path) -> Result<PathBuf> {
+    let run = |command: &mut Command| -> Result<()> {
+        let output = command.stdin(Stdio::null()).output().with_context(|| format!("could not run {}", command.get_program().display()))?;
+        if !output.status.success() {
+            let text = String::from_utf8_lossy(&output.stderr).trim().lines().last().unwrap_or_default().to_string();
+            bail!("{} failed: {} {text}", command.get_program().display(), output.status);
+        }
+        Ok(())
+    };
+    match file.extension().and_then(|e| e.to_str()).unwrap_or_default() {
+        "AppImage" => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
+            }
+            run(Command::new(file).arg("--appimage-extract").current_dir(work))?;
+            Ok(work.join("squashfs-root"))
+        }
+        "msi" => {
+            // An administrative installation only copies the files, so it needs no rights.
+            let out = work.join("files");
+            std::fs::create_dir_all(&out)?;
+            let mut target = std::ffi::OsString::from("TARGETDIR=");
+            target.push(&out);
+            run(Command::new("msiexec").arg("/a").arg(file).arg("/qn").arg(target))?;
+            Ok(out)
+        }
+        "dmg" => {
+            let (mount, out) = (work.join("disk"), work.join("files"));
+            std::fs::create_dir_all(&mount)?;
+            std::fs::create_dir_all(&out)?;
+            run(Command::new("hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&mount).arg(file))?;
+            let copied = run(Command::new("ditto").arg(mount.join("Nuvio.app")).arg(out.join("Nuvio.app")));
+            let _ = run(Command::new("hdiutil").args(["detach", "-force"]).arg(&mount));
+            copied?;
+            Ok(out)
+        }
+        _ => bail!("{} is not a package this system can open", file.display()),
+    }
+}
+
+/// Removes downloaded versions that are older than the one the mod was just seen working in, and their flags.
+pub fn tidy(paths: &Paths, works: &Version) {
+    State::change(paths, |s| s.flags.retain(|version, _| Version::released(version) >= *works));
+    for (tag, _) in nuvio::managed(paths) {
+        if Version::released(&tag) < *works {
+            let _ = std::fs::remove_dir_all(nuvio::managed_folder(paths).join(tag));
+        }
+    }
+    // Left by a download that was cut short.
+    for entry in std::fs::read_dir(nuvio::managed_folder(paths)).into_iter().flatten().flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(86_400));
+        if old && entry.file_name().to_string_lossy().starts_with(".new-") {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+// ---- nuvio-memento ----
+
+fn own_file() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some("nuvio-memento-linux-x86_64"),
+        ("windows", "x86_64") => Some("nuvio-memento-windows-x86_64.exe"),
+        ("macos", "aarch64") => Some("nuvio-memento-macos-arm64"),
+        ("macos", "x86_64") => Some("nuvio-memento-macos-x86_64"),
+        _ => None,
+    }
+}
+
+pub async fn update_self(http: &reqwest::Client, mode: UpdateMode, say: Say<'_>) -> Result<Outcome> {
+    let current = Version::installed(env!("CARGO_PKG_VERSION"));
+    let releases = github::releases(http, SELF).await?;
+    let newest = releases
+        .iter()
+        .filter_map(|r| Some((r, r.assets.iter().find(|a| Some(a.name.as_str()) == own_file())?)))
+        .max_by_key(|(r, _)| Version::installed(&r.tag))
+        .filter(|(r, _)| Version::installed(&r.tag) > current);
+    let Some((release, asset)) = newest else { return Ok(Outcome::Current) };
+    let tag = release.tag.trim_start_matches('v').to_string();
+    // Only the copy that `install` made is replaced. Any other belongs to a package manager or a developer.
+    if mode != UpdateMode::Auto || !install::is_installed_copy() {
+        return Ok(Outcome::Available(tag));
+    }
+    say(format!("Downloading nuvio-memento {tag}"));
+    let program = install::program();
+    let folder = program.parent().context("no folder")?.to_path_buf();
+    let work = Work::new(folder.join(format!(".nuvio-memento-{}", std::process::id())))?;
+    let file = work.0.join(program.file_name().context("no name")?);
+    github::download(http, asset, &file, &|_| ()).await?;
+    let wanted = tag.clone();
+    tokio::task::spawn_blocking(move || {
+        install::make_executable(&file)?;
+        // It has to run on this computer before it takes the place of one that does.
+        let output = Command::new(&file).arg("--version").stdin(Stdio::null()).output().context("the new version does not start")?;
+        if !String::from_utf8_lossy(&output.stdout).contains(&wanted) {
+            bail!("the new version does not start");
+        }
+        install::replace(&file, &program)
+    })
+    .await??;
+    Ok(Outcome::Ready(tag))
+}
+
+// ---- While Nuvio runs ----
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Looks for updates now and then, for as long as Nuvio is open.
+pub async fn in_background(app: Arc<App>) {
+    // Nuvio starts first.
+    tokio::time::sleep(Duration::from_secs(if cfg!(debug_assertions) { 2 } else { 15 })).await;
+    loop {
+        let settings = app.config();
+        let wait = (settings.updates.check_every_hours.max(0.25) * 3600.0) as u64;
+        let last = State::load(&app.paths).checked;
+        if last > now() || now() - last >= wait {
+            match look(&app, &settings).await {
+                Ok(()) => State::change(&app.paths, |s| s.checked = now()),
+                Err(e) => crate::log!("updates: {e:#}"),
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(900)).await;
+    }
+}
+
+async fn look(app: &Arc<App>, settings: &config::Config) -> Result<()> {
+    let say = |text: String| crate::log!("{text}");
+    let _busy = app.busy.lock().await;
+    // First itself: the new version may already follow a Nuvio that this one does not.
+    let mut renewed = false;
+    if settings.updates.app != UpdateMode::Off {
+        match update_self(&app.http, settings.updates.app, &say).await {
+            Ok(Outcome::Ready(tag)) => {
+                renewed = true;
+                State::change(&app.paths, |s| s.news.push(format!("nuvio-memento was updated to {tag}")));
+            }
+            Ok(Outcome::Available(tag)) => app.tell("info", format!("nuvio-memento {tag} is out")),
+            Ok(_) => {}
+            Err(e) => crate::log!("updates of nuvio-memento: {e:#}"),
+        }
+    }
+    if settings.updates.nuvio != UpdateMode::Off {
+        match update_nuvio(&app.http, &app.paths, &settings.nuvio.path, settings.updates.nuvio, &say).await? {
+            Outcome::Current => {}
+            Outcome::Available(tag) => app.tell("info", format!("Nuvio {tag} is out")),
+            Outcome::Ready(tag) => {
+                app.tell("info", format!("Nuvio {tag} is ready and will be used from the next start"));
+                State::change(&app.paths, |s| s.news.push(format!("Nuvio was updated to {tag}")));
+            }
+            Outcome::Flagged(version, _) => {
+                app.send_config();
+                if !renewed {
+                    flags::tell(&app.paths, &version, Some(app));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release(tag: &str) -> Release {
+        let (start, end) = nuvio_file().unwrap_or(("", ""));
+        serde_json::from_value(serde_json::json!({
+            "tag_name": tag,
+            "assets": [{"name": format!("{start}{tag}{end}"), "browser_download_url": "x", "digest": "sha256:00"}],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    #[cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", target_arch = "x86_64")))]
+    fn which_release_is_next() {
+        let releases = [release("0.1.46-beta"), release("0.1.45-beta"), release("0.1.44-beta")];
+        let copy = |v: &str| Nuvio::for_tests(Version::installed(v));
+        let tag = |copies: &[Nuvio], state: &State| next(copies, &releases, state).map(|r| r.tag.clone());
+        let mut state = State::default();
+        assert_eq!(tag(&[copy("1.1.45")], &state).as_deref(), Some("0.1.46-beta"));
+        assert_eq!(tag(&[copy("1.1.46")], &state), None);
+        assert_eq!(tag(&[], &state).as_deref(), Some("0.1.46-beta"));
+        state.flags.insert("0.1.46".into(), vec![Flag::new("page", "moved")]);
+        // The version before stays, and is fetched again when it is gone.
+        assert_eq!(tag(&[copy("1.1.45"), copy("1.1.46")], &state), None);
+        assert_eq!(tag(&[copy("1.1.46")], &state).as_deref(), Some("0.1.45-beta"));
+    }
+}

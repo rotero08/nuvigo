@@ -1,0 +1,53 @@
+[package]
+name = "nuvio-memento"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+authors = ["DelfosT"]
+description = "Japanese study tools for the Nuvio desktop player: dictionary popup, two subtitles, Anki cards"
+repository = "https://github.com/rotero08/nuvio-memento"
+build = "build.rs"
+
+[dependencies]
+anyhow = "1"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.3"
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+libloading = "0.8"
+md-5 = "0.10"
+percent-encoding = "2"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_ignored = "0.1"
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "0.9"
+toml_edit = "0.23"
+unicode-normalization = "0.1"
+webp = { version = "0.3", default-features = false }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+zstd = "0.13"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+opt-level = 2

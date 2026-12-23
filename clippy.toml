@@ -1,0 +1,2 @@
+# Tuples of rows are easier to read here than names for them.
+type-complexity-threshold = 400

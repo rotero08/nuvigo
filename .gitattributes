@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.jpg binary
+*.mkv binary
+*.mp3 binary

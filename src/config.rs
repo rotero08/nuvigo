@@ -1,0 +1,423 @@
+//! The config file: its shape, its defaults, reading it and writing single values back.
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub const DEFAULT: &str = include_str!("../assets/default-config.toml");
+
+macro_rules! choice {
+    ($name:ident { $($variant:ident),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "kebab-case")]
+        pub enum $name { $($variant),+ }
+    };
+}
+
+choice!(SearchMethod { Hover, Modifier });
+choice!(Modifier { Shift, Ctrl, Alt, Super });
+choice!(Nested { Hover, Modifier, Click, Off });
+choice!(Theme { Dark, Black, Light });
+choice!(GlossaryStyle { Bullets, Lines, Pipes });
+choice!(Visibility { Always, Hover, Paused, PausedOrHover, Hidden });
+choice!(Edge { Top, Bottom });
+choice!(Side { Left, Right });
+choice!(SourceType { File, Json });
+choice!(Duplicates { Deny, AllowOtherDeck, Allow });
+choice!(ImageFormat { Jpg, Webp, Png });
+choice!(AudioFormat { Mp3, Opus, Ogg, M4a, Flac, Wav });
+choice!(Encoder { Auto, Mpv, Ffmpeg });
+choice!(UpdateMode { Auto, Notify, Off });
+
+macro_rules! section {
+    ($(#[$meta:meta])* $name:ident { $($field:ident : $type:ty),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, Serialize, Deserialize)]
+        #[serde(rename_all = "kebab-case")]
+        pub struct $name { $(pub $field: $type),+ }
+    };
+}
+
+section!(Config {
+    search: Search,
+    popup: Popup,
+    subtitle: Subtitle,
+    subtitle_list: SubtitleList,
+    player: Player,
+    keys: BTreeMap<String, KeyValue>,
+    audio: Audio,
+    anki: Anki,
+    media: Media,
+    dictionaries: Dictionaries,
+    mpv: Mpv,
+    nuvio: Nuvio,
+    updates: Updates,
+    ocr: Ocr,
+});
+
+section!(Search {
+    method: SearchMethod,
+    modifier: Modifier,
+    delay: u32,
+    middle_click: bool,
+    while_playing: bool,
+    pause_on_hover: bool,
+    resume_after_hover: bool,
+    secondary: bool,
+    nested: Nested,
+    max_length: usize,
+    max_results: usize,
+    kanji: bool,
+});
+
+section!(Popup {
+    width: u32,
+    height: u32,
+    theme: Theme,
+    accent: String,
+    glossary_style: GlossaryStyle,
+    show_conjugation: bool,
+    show_tags: bool,
+    show_frequencies: bool,
+    show_pitch: bool,
+    show_checkboxes: bool,
+    auto_play_audio: bool,
+    font: String,
+    expression_font: String,
+    expression_size: f32,
+    reading_size: f32,
+    conjugation_size: f32,
+    tag_size: f32,
+    glossary_size: f32,
+    kanji_font: String,
+    kanji_size: f32,
+    custom_css: String,
+});
+
+section!(Subtitle {
+    enabled: bool,
+    hide_native: bool,
+    remove: Vec<String>,
+    join_lines: bool,
+    line_separator: String,
+    double_click_copies: bool,
+    auto_copy: bool,
+    pause_at_end: bool,
+    primary: SubtitleStyle,
+    secondary: SecondarySubtitle,
+});
+
+section!(SubtitleStyle {
+    visibility: Visibility,
+    blur: bool,
+    position: Edge,
+    offset: f64,
+    size: f64,
+    font: String,
+    bold: bool,
+    color: String,
+    background: String,
+    outline_color: String,
+    outline: f64,
+    line_spacing: f64,
+    furigana: bool,
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct SecondarySubtitle {
+    pub enabled: bool,
+    pub languages: Vec<String>,
+    #[serde(flatten)]
+    pub style: SubtitleStyle,
+}
+
+section!(SubtitleList { side: Side, width: f64, text_size: f32, timestamps: bool, ignore_whitespace: bool, search_seeks: bool });
+
+section!(Player { hide_pause_screen: bool, button: bool });
+
+/// One key, several keys, or the table of keys that run mpv commands.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum KeyValue {
+    One(String),
+    Many(Vec<String>),
+    Commands(BTreeMap<String, String>),
+}
+
+section!(Audio { volume: f64, sources: Vec<AudioSource> });
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct AudioSource {
+    pub name: String,
+    pub url: String,
+    #[serde(rename = "type", default = "file_type")]
+    pub kind: SourceType,
+    #[serde(default)]
+    pub skip_md5: String,
+}
+
+fn file_type() -> SourceType {
+    SourceType::File
+}
+
+section!(Anki {
+    enabled: bool,
+    url: String,
+    api_key: String,
+    profile: String,
+    profiles: BTreeMap<String, AnkiProfile>,
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct AnkiProfile {
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default = "deny")]
+    pub duplicates: Duplicates,
+    #[serde(default = "line_break")]
+    pub newline: String,
+    #[serde(default)]
+    pub term: CardModel,
+    #[serde(default)]
+    pub kanji: CardModel,
+}
+
+fn deny() -> Duplicates {
+    Duplicates::Deny
+}
+
+fn line_break() -> String {
+    "<br>".into()
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct CardModel {
+    pub deck: String,
+    pub model: String,
+    pub fields: BTreeMap<String, String>,
+}
+
+section!(Media {
+    screenshot_format: ImageFormat,
+    screenshot_quality: u8,
+    audio_format: AudioFormat,
+    audio_bitrate: u32,
+    audio_pad_start: f64,
+    audio_pad_end: f64,
+    audio_normalize: bool,
+    audio_db: f64,
+    video_height: u32,
+    encoder: Encoder,
+});
+
+section!(Dictionaries {
+    order: Vec<String>,
+    disabled: Vec<String>,
+    collapsed: Vec<String>,
+    not_on_cards: Vec<String>,
+    sort_by_frequency: String,
+});
+
+section!(Mpv { config_file: String, scripts: Vec<String>, options: BTreeMap<String, toml::Value> });
+
+section!(Nuvio { path: String });
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Updates {
+    pub nuvio: UpdateMode,
+    #[serde(rename = "self")]
+    pub app: UpdateMode,
+    pub check_every_hours: f64,
+}
+
+section!(Ocr { command: Vec<String> });
+
+pub struct Loaded {
+    pub config: Config,
+    /// Things that were ignored: unknown names, bad expressions.
+    pub warnings: Vec<String>,
+}
+
+pub fn parse(text: &str) -> Result<Loaded> {
+    // The defaults are the default file itself, so the two can never disagree.
+    let mut merged: toml::Table = toml::from_str(DEFAULT).expect("default config is valid");
+    let user: toml::Table = toml::from_str(text)?;
+    let known = merged.clone();
+    overlay(&mut merged, user, "");
+
+    let mut warnings = Vec::new();
+    let config: Config = serde_ignored::deserialize(toml::Value::Table(merged), |path| {
+        warnings.push(format!("\"{path}\" is not a setting"));
+    })
+    .map_err(|e| anyhow::anyhow!("{}", e.to_string().trim()))?;
+
+    let known_keys = known["keys"].as_table().expect("keys");
+    for (name, value) in &config.keys {
+        if !known_keys.contains_key(name) {
+            warnings.push(format!("\"keys.{name}\" is not an action"));
+        } else if matches!(value, KeyValue::Commands(_)) != (name == "mpv") {
+            bail!("keys.{name} has the wrong kind of value");
+        }
+    }
+    for expression in &config.subtitle.remove {
+        if let Err(e) = regex::Regex::new(expression) {
+            warnings.push(format!("subtitle.remove: {e}"));
+        }
+    }
+    if config.anki.enabled && !config.anki.profiles.contains_key(&config.anki.profile) {
+        warnings.push(format!("anki.profile: there is no profile called \"{}\"", config.anki.profile));
+    }
+    Ok(Loaded { config, warnings })
+}
+
+/// Tables are merged, everything else is replaced. Anki profiles, their fields and the audio
+/// sources belong to the user as a whole: defaults are not mixed into them.
+fn overlay(base: &mut toml::Table, user: toml::Table, path: &str) {
+    for (key, value) in user {
+        let here = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(old)), toml::Value::Table(new)) if here != "anki.profiles" => {
+                overlay(old, new, &here);
+            }
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        parse("").expect("default config is valid").config
+    }
+}
+
+impl Config {
+    pub fn anki_profile(&self) -> Option<&AnkiProfile> {
+        self.anki.profiles.get(&self.anki.profile)
+    }
+}
+
+pub fn load(path: &Path) -> Result<Loaded> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("could not read {}", path.display()))?;
+    parse(&text)
+}
+
+/// Writes the commented default file the first time.
+pub fn ensure(path: &Path) -> Result<bool> {
+    if path.exists() {
+        return Ok(false);
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(path, DEFAULT)?;
+    Ok(true)
+}
+
+/// Changes one value and keeps the comments and layout of the file.
+pub fn set(path: &Path, setting: &str, value: toml_edit::Value) -> Result<()> {
+    let text = std::fs::read_to_string(path)?;
+    let text = set_in(&text, setting, value)?;
+    parse(&text)?;
+    write_atomic(path, text.as_bytes())
+}
+
+pub fn set_in(text: &str, setting: &str, value: toml_edit::Value) -> Result<String> {
+    let mut document: toml_edit::DocumentMut = text.parse()?;
+    let mut parts: Vec<&str> = setting.split('.').collect();
+    let last = parts.pop().context("empty setting")?;
+    let mut table = document.as_table_mut();
+    for part in parts {
+        table = table
+            .entry(part)
+            .or_insert_with(|| {
+                let mut new = toml_edit::Table::new();
+                new.set_implicit(true);
+                toml_edit::Item::Table(new)
+            })
+            .as_table_mut()
+            .with_context(|| format!("{setting} cannot be changed here"))?;
+    }
+    match table.get_mut(last) {
+        Some(toml_edit::Item::Value(old)) => {
+            let decor = old.decor().clone();
+            *old = value;
+            *old.decor_mut() = decor;
+        }
+        _ => {
+            table.insert(last, toml_edit::Item::Value(value));
+        }
+    }
+    Ok(document.to_string())
+}
+
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+    // A config that is a link (dotfiles) stays a link.
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut temporary = target.clone().into_os_string();
+    temporary.push(".new");
+    let temporary = PathBuf::from(temporary);
+    std::fs::write(&temporary, data)?;
+    if let Ok(meta) = std::fs::metadata(&target) {
+        let _ = std::fs::set_permissions(&temporary, meta.permissions());
+    }
+    std::fs::rename(&temporary, &target)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_file_is_complete_and_clean() {
+        let loaded = parse(DEFAULT).unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        assert_eq!(loaded.config.popup.width, 500);
+        assert_eq!(loaded.config.subtitle.secondary.style.position, Edge::Top);
+    }
+
+    #[test]
+    fn user_values_win_and_the_rest_stays() {
+        let c = parse("[popup]\nwidth = 700\n[subtitle.secondary]\nlanguages = [\"es\"]").unwrap().config;
+        assert_eq!((c.popup.width, c.popup.height), (700, 400));
+        assert_eq!(c.subtitle.secondary.languages, ["es"]);
+        assert_eq!(c.audio.sources.len(), 1);
+    }
+
+    #[test]
+    fn profiles_are_not_mixed_with_the_default_one() {
+        let c = parse(
+            "[anki]\nprofile = \"mine\"\n[anki.profiles.mine.term]\ndeck = \"D\"\nmodel = \"M\"\n[anki.profiles.mine.term.fields]\nWord = \"{expression}\"",
+        )
+        .unwrap()
+        .config;
+        assert_eq!(c.anki.profiles.len(), 1);
+        assert_eq!(c.anki_profile().unwrap().term.fields.len(), 1);
+    }
+
+    #[test]
+    fn mistakes_are_reported() {
+        assert!(parse("[popup]\nwidth = \"wide\"").is_err());
+        assert!(parse("[popup]\ntheme = \"pink\"").err().unwrap().to_string().contains("dark"));
+        let w = parse("[popup]\nwitdh = 3\n[keys]\nfly = \"F9\"\n[subtitle]\nremove = [\"(\"]").unwrap().warnings;
+        assert_eq!(w.len(), 3, "{w:?}");
+    }
+
+    #[test]
+    fn setting_a_value_keeps_comments() {
+        let text = set_in(DEFAULT, "subtitle.primary.size", 0.07.into()).unwrap();
+        assert!(text.contains("size = 0.07                # text size") || text.contains("size = 0.07"), "{text}");
+        assert!(text.contains("# text size, of the window height"));
+        assert_eq!(parse(&text).unwrap().config.subtitle.primary.size, 0.07);
+        let text = set_in("", "subtitle.primary.size", 0.07.into()).unwrap();
+        assert_eq!(parse(&text).unwrap().config.subtitle.primary.size, 0.07);
+    }
+}

@@ -1,0 +1,227 @@
+# Builds and tests every change. A tag like v0.1.0 becomes a release. Once a day the newest Nuvio is
+# looked up, and if the study tools do not work in it, an issue with the prompt for a repair is opened.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      nuvio:
+        description: Version of Nuvio to check, for example 0.1.45-beta
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  nuvio:
+    name: Look up Nuvio
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      # The schedule has nothing to do for a version that it has seen.
+      skip: ${{ github.event_name == 'schedule' && steps.seen.outputs.cache-hit == 'true' }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.nuvio }}
+        run: echo "version=${WANTED:-$(gh api repos/NuvioMedia/NuvioDesktop/releases/latest --jq .tag_name)}" >> "$GITHUB_OUTPUT"
+      - id: seen
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v6
+        with:
+          path: seen
+          key: seen-nuvio-${{ steps.version.outputs.version }}
+          lookup-only: true
+
+  agent:
+    name: Build the agent
+    needs: nuvio
+    if: needs.nuvio.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: agent/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agent
+          path: agent/build/agent.jar
+
+  build:
+    name: Build ${{ matrix.file }}
+    needs: agent
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # As old as the oldest Linux that Nuvio runs on.
+          - file: nuvio-memento-linux-x86_64
+            runner: ubuntu-latest
+            container: almalinux:9
+          - file: nuvio-memento-windows-x86_64.exe
+            runner: windows-latest
+          - file: nuvio-memento-macos-arm64
+            runner: macos-latest
+          - file: nuvio-memento-macos-x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Install Rust
+        if: matrix.container
+        run: |
+          dnf install -y -q gcc gcc-c++ git
+          curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: agent
+          path: agent/build
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: cargo build --locked --release
+      - name: Name the files
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir out debug
+          cp target/release/nuvio-memento${{ runner.os == 'Windows' && '.exe' || '' }} "out/$FILE"
+          cp target/debug/nuvio-memento${{ runner.os == 'Windows' && '.exe' || '' }} debug/
+          "out/$FILE" --version | cat
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: debug-${{ matrix.file }}
+          path: debug
+
+  player:
+    name: Use it in Nuvio (${{ matrix.runner }})
+    needs: [nuvio, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - file: nuvio-memento-linux-x86_64
+            runner: ubuntu-latest
+          - file: nuvio-memento-windows-x86_64.exe
+            runner: windows-latest
+          - file: nuvio-memento-macos-arm64
+            runner: macos-latest
+          - file: nuvio-memento-macos-x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: debug-${{ matrix.file }}
+          path: target/debug
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus ffmpeg libmpv2 libwebkit2gtk-4.1-0 libxtst6 fonts-noto-cjk
+      - if: runner.os != 'Windows'
+        run: chmod +x target/debug/nuvio-memento
+      - run: python3 tests/player/check.py --version "$VERSION"
+        env:
+          VERSION: ${{ needs.nuvio.outputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: player-check-${{ matrix.runner }}
+          path: |
+            target/player-check/pictures
+            target/player-check/nuvio.txt
+            target/player-check/prompt.md
+            target/player-check/mod/data/*.txt
+            target/player-check/mod/data/state.json
+
+  release:
+    name: Release
+    needs: [build, player]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nuvio-memento-*
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          (cd files && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" files/* --title "$GITHUB_REF_NAME" --notes "$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")"
+
+  report:
+    name: Report a Nuvio that needs a repair
+    needs: [nuvio, build, player]
+    if: always() && needs.nuvio.outputs.skip != 'true' && contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - if: needs.player.result == 'failure'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: player-check-*
+          path: checks
+      - if: needs.player.result == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The study tools need a repair for Nuvio ${{ needs.nuvio.outputs.version }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          prompt=$(find checks -name prompt.md -size +0 | sort | head -1)
+          test -n "$prompt"
+          if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
+          {
+            echo "The [check]($RUN) of this Nuvio version failed on: $(find checks -name prompt.md -size +0 | cut -d/ -f2 | sed 's/player-check-//' | paste -sd, | sed 's/,/, /g')."
+            echo "Until this is repaired, nuvio-memento keeps using the version before. The rest of this text is the prompt for an AI agent that can edit code, like Claude Code or Codex."
+            printf '\n---\n\n'
+            cat "$prompt"
+          } > issue.md
+          gh issue create --title "$TITLE" --body-file issue.md
+      - if: needs.player.result == 'success' || needs.player.result == 'failure'
+        run: mkdir -p seen && date > seen/when
+      - if: needs.player.result == 'success' || needs.player.result == 'failure'
+        uses: actions/cache/save@v6
+        with:
+          path: seen
+          key: seen-nuvio-${{ needs.nuvio.outputs.version }}
