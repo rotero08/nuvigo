@@ -25,9 +25,9 @@ const where = text => {
   return null;
 };
 
-/** Input for systems where the checks cannot use a real mouse and keyboard. */
+/** Input for systems where the checks cannot use a real mouse and keyboard, with what a browser does after it. */
 const input = {
-  x: 0, y: 0, held: {},
+  x: 0, y: 0, held: {}, buttons: 0,
   target() {
     let node = document.elementFromPoint(this.x, this.y) || document.documentElement;
     while (node.shadowRoot) {
@@ -38,7 +38,7 @@ const input = {
     return node;
   },
   fire(Type, type, more = {}) {
-    const init = { bubbles: true, cancelable: true, composed: true, clientX: this.x, clientY: this.y, view: window, pointerType: "mouse", isPrimary: true, ...this.held, ...more };
+    const init = { bubbles: true, cancelable: true, composed: true, clientX: this.x, clientY: this.y, view: window, pointerType: "mouse", isPrimary: true, buttons: this.buttons, ...this.held, ...more };
     return this.target().dispatchEvent(new Type(type, init));
   },
   move(x, y) {
@@ -46,10 +46,15 @@ const input = {
     this.fire(PointerEvent, "pointermove");
     this.fire(MouseEvent, "mousemove");
   },
+  /** The field that has the keyboard, or what else has it. */
+  focused: () => document.activeElement?.shadowRoot?.activeElement || document.activeElement || document.body,
   button(button, down, detail = 1) {
-    const buttons = down ? [1, 4, 2][button] : 0;
-    this.fire(PointerEvent, down ? "pointerdown" : "pointerup", { button, buttons });
-    this.fire(MouseEvent, down ? "mousedown" : "mouseup", { button, buttons, detail });
+    this.buttons = down ? [1, 4, 2][button] : 0;
+    this.fire(PointerEvent, down ? "pointerdown" : "pointerup", { button });
+    if (!this.fire(MouseEvent, down ? "mousedown" : "mouseup", { button, detail }) || !down) return;
+    const field = this.target().closest("input, textarea");
+    if (field) field.focus();
+    else if (this.focused().matches("input, textarea")) this.focused().blur();
   },
   click(button = 0, detail = 1) {
     this.button(button, true, detail);
@@ -58,14 +63,25 @@ const input = {
     if (button === 2) this.fire(MouseEvent, "contextmenu", { button });
     if (detail === 2) this.fire(MouseEvent, "dblclick", { button, detail });
   },
-  key(key, code, held = {}) {
-    const target = document.activeElement?.shadowRoot?.activeElement || document.activeElement || document.body;
-    for (const type of ["keydown", "keyup"]) target.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true, composed: true, ...held }));
+  key(key, held = {}) {
+    const code = { " ": "Space", ",": "Comma" }[key] || (/^\d$/.test(key) ? `Digit${key}` : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key.length > 1 ? key : "");
+    const fire = type => this.focused().dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true, composed: true, ...held }));
+    if (fire("keydown")) this.write(key, held);
+    fire("keyup");
+  },
+  /** What a key does in a text field. */
+  write(key, { ctrlKey, altKey }) {
+    const field = this.focused();
+    if (!field.matches("textarea, input:not([type=checkbox])") || altKey) return;
+    if (ctrlKey) return key === "a" && field.select();
+    const text = key === "Enter" && field.matches("textarea") ? "\n" : key;
+    if (key === "Backspace" && field.selectionStart === field.selectionEnd) field.setSelectionRange(Math.max(0, field.selectionStart - 1), field.selectionEnd);
+    if (text.length > 1 && key !== "Backspace") return;
+    field.setRangeText(key === "Backspace" ? "" : text, field.selectionStart, field.selectionEnd, "end");
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: text }));
   },
   type(text) {
-    const field = document.activeElement?.shadowRoot?.activeElement || document.activeElement;
-    field.value += text;
-    field.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: text }));
+    for (const letter of text) this.key(letter === "\n" ? "Enter" : letter);
   },
 };
 

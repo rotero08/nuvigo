@@ -306,6 +306,12 @@ def add_card(press):
     return nuvio.anki.notes[-1]["fields"] if until(lambda: len(nuvio.anki.notes) > before, 20) else None
 
 
+def enter(text):
+    """Puts another text into the field that has the keyboard."""
+    key("Ctrl+a")
+    nuvio.hands.type(text)
+
+
 def drawn(what, box, colour, least):
     """Nuvio draws the page into the video by itself, so what is in the page is not always on the screen."""
     if nuvio.hands.real:
@@ -647,6 +653,84 @@ def settings():
     configure()
 
 
+# The settings inside the player. A setting is found by its name in the settings file.
+
+ROW = "panel.rows.get({!r})?.node"
+
+
+def open_page(title):
+    """The settings, opened by their key, and one page of them by a click."""
+    if not js("panel.open"):
+        key("Ctrl+comma")
+    until(lambda: js("panel.open && panel.pages.children.length > 0 || Boolean(panel.page)"))
+    if js("panel.page"):
+        click(".settings .round")
+    until(lambda: js("!panel.page"))
+    js(f"[...panel.pages.children].find(p => p.textContent.startsWith({title!r})).setAttribute('id', 'wanted'), 0")
+    js("spot('#wanted'), panel.pages.querySelector('#wanted').scrollIntoView({block: 'center'}), 0")
+    click("#wanted")
+    opened = until(lambda: js("panel.title.textContent") == title)
+    time.sleep(0.3)
+    return opened
+
+
+def reach(setting, part=""):
+    """Moves the pointer to a part of a setting, which may be further down on the page."""
+    row = ROW.format(setting)
+    until(lambda: js(f"Boolean({row})"))
+    js(f"{row}.scrollIntoView({{ block: 'center' }}), 0")
+    go(f"(n => n && middle(n.getBoundingClientRect()))({row}{f'?.querySelector({part!r})' if part else ''})")
+
+
+def press(setting, part, button=1):
+    reach(setting, part)
+    nuvio.hands.click(button)
+
+
+def told(setting):
+    """What is wrong, as it stands at a setting."""
+    return js(f"{ROW.format(setting)}.querySelector('.error').textContent")
+
+
+def panel_opens():
+    margin = lambda: nuvio.get("video-margin-ratio-right") or 0
+    key("Ctrl+e")
+    until(lambda: js("list.open"))
+    key("Ctrl+comma")
+    check("the settings open with their key, in the place of the list", until(lambda: js("panel.open && !list.open")))
+    check("all pages are there", until(lambda: js("panel.pages.children.length") >= 12), lambda: js("panel.node.textContent"))
+    check("the video makes room for them", until(lambda: margin() > 0.3), margin)
+    drawn("the settings", "panel.node", (22, 23, 29), 0.5)
+    picture("settings")
+    key("Ctrl+comma")
+    check("the same key closes them", until(lambda: not js("panel.open") and margin() == 0), margin)
+    nuvio.hands.move(640, 250)
+    until(lambda: js("controlsShown()"))
+    click(".action[title^='Second subtitle']")
+    until(lambda: js("menu.open"))
+    click(f".menu [data-item=\"{js('menu.items.findIndex(i => i.label === `Settings`)')}\"]")
+    check("they are in the menu of our button", until(lambda: js("panel.open")))
+
+
+def panel_changes():
+    size, bold = "subtitle.primary.size", "subtitle.primary.bold"
+    height = lambda: js("Math.round(parseFloat(getComputedStyle(subs.primary.node).fontSize))")
+    open_page("First subtitle")
+    press(bold, ".switch")
+    check("a switch changes the settings file", until(lambda: setting(bold) is False), lambda: setting("subtitle"))
+    check("and the player at once", until(lambda: js("getComputedStyle(subs.primary.node).fontWeight") == "400"))
+    picture("settings-page")
+    was = height()
+    reach(size, ".knob")
+    nuvio.hands.button(1, True)
+    x, y = js(f"middle({ROW.format(size)}.querySelector('.slider').getBoundingClientRect())")
+    nuvio.hands.move(x, y)
+    check("a slider shows the new size while it moves", until(lambda: height() > was + 20) and setting(size) == {}, lambda: (was, height(), setting(size)))
+    picture("settings-slider")
+    nuvio.hands.button(1, False)
+    check("and saves it in the end", until(lambda: setting(size) != {}) and abs(setting(size) * 720 - height()) < 1, lambda: (setting(size), height()))
+
+
 def dictionaries():
     shutil.move(nuvio.dictionary("Second", [("困る", "こまる", "v5", "v5", ["a word from the second dictionary"])]), MOD / "config" / "dictionaries")
     check("a dictionary in the folder is added by itself", until(lambda: js("config.dictionaries") == 2, 10), lambda: js("config.dictionaries"))
@@ -717,7 +801,7 @@ def installing():
     check("it uninstalls itself", until(lambda: not copy.program.exists() and not copy.entry.exists(), 20), said)
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, dictionaries, flags, updates, installing]
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, dictionaries, flags, updates, installing]
 
 
 def start_again():
