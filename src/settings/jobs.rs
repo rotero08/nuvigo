@@ -78,7 +78,10 @@ impl Running {
     pub fn end(self, result: Result<String>) {
         let (level, text) = match result {
             Ok(text) => ("info", text),
-            Err(e) => ("error", format!("{e:#}")),
+            Err(e) => {
+                crate::log!("{}: {e:#}", self.id);
+                ("error", reason(&e))
+            }
         };
         if self.app.player().is_some() {
             self.app.toast(level, &text);
@@ -94,6 +97,16 @@ impl Drop for Running {
         self.app.settings.jobs.lock().unwrap().retain(|j| j.id != self.id);
         self.app.settings_changed();
     }
+}
+
+/// Why something failed, without what only programmers understand.
+pub fn reason(error: &anyhow::Error) -> String {
+    if let Some(e) = error.chain().find_map(|e| e.downcast_ref::<reqwest::Error>()).filter(|e| e.is_connect() || e.is_timeout()) {
+        let site = e.url().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| "the site".into());
+        return format!("{site} does not answer. Check your connection to the internet and try again");
+    }
+    let known = error.chain().take_while(|e| e.downcast_ref::<zip::result::ZipError>().is_none());
+    known.map(ToString::to_string).collect::<Vec<_>>().join(": ")
 }
 
 /// The words, and how much of it is done.
@@ -123,7 +136,11 @@ pub fn free_dictionaries(app: &Arc<App>) -> Result<()> {
 
 pub fn add_dictionary(app: &Arc<App>, path: &str) -> Result<()> {
     // Copied paths often come in quotes.
-    let file = crate::app::expand(path.trim().trim_matches(['"', '\'']));
+    let path = path.trim().trim_matches(['"', '\'']);
+    if path.is_empty() {
+        bail!("Type the path of a .zip file first");
+    }
+    let file = crate::app::expand(path);
     if !file.is_file() {
         bail!("There is no file at {}. Give the whole path of a .zip file", file.display());
     }
@@ -165,8 +182,8 @@ pub fn remove_dictionary(app: &Arc<App>, title: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn import_memento(app: &Arc<App>, dictionaries: bool) -> Result<()> {
-    let found = memento::find(None).context("Memento was not found on this computer")?;
+/// Takes over the settings of Memento, and its dictionaries if they are wanted too.
+pub fn import_memento(app: &Arc<App>, found: memento::Memento, dictionaries: bool) -> Result<()> {
     let job = app.begin("memento", "Reading the settings of Memento")?;
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
@@ -183,7 +200,7 @@ pub fn import_memento(app: &Arc<App>, dictionaries: bool) -> Result<()> {
             let kept = taken
                 .kept
                 .map_or(String::new(), |file| format!(" Your settings from before are in {}.", crate::log::without_home(&file.display().to_string())));
-            let notes: String = taken.notes.iter().map(|n| format!(" {n}")).collect();
+            let notes: String = taken.notes.iter().map(|n| format!(" {n}.")).collect();
             Ok(match list {
                 Some(list) => format!("The settings and {} dictionaries of Memento are here now.{kept}{notes}", list.len()),
                 None => format!("The settings of Memento are here now.{kept}{notes}"),
