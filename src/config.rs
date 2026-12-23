@@ -2,6 +2,7 @@
 
 use crate::edit::Edit;
 use anyhow::{Context, Result, bail};
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -140,13 +141,13 @@ section!(SubtitleList { side: Side, width: f64, text_size: f64, timestamps: bool
 
 section!(Player { hide_pause_screen: bool, button: bool });
 
-/// One key, several keys, or the table of keys that run mpv commands.
+/// One key, several keys, or the table of keys that run mpv commands, in the order of the file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum KeyValue {
     One(String),
     Many(Vec<String>),
-    Commands(BTreeMap<String, String>),
+    Commands(IndexMap<String, String>),
 }
 
 section!(Audio { volume: f64, sources: Vec<AudioSource> });
@@ -171,7 +172,7 @@ section!(Anki {
     url: String,
     api_key: String,
     profile: String,
-    profiles: BTreeMap<String, AnkiProfile>,
+    profiles: IndexMap<String, AnkiProfile>,
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -202,7 +203,7 @@ fn line_break() -> String {
 pub struct CardModel {
     pub deck: String,
     pub model: String,
-    pub fields: BTreeMap<String, String>,
+    pub fields: IndexMap<String, String>,
 }
 
 section!(Media {
@@ -226,7 +227,7 @@ section!(Dictionaries {
     sort_by_frequency: String,
 });
 
-section!(Mpv { config_file: String, scripts: Vec<String>, options: BTreeMap<String, toml::Value> });
+section!(Mpv { config_file: String, scripts: Vec<String>, options: IndexMap<String, toml::Value> });
 
 section!(Nuvio { path: String });
 
@@ -321,6 +322,15 @@ impl Default for Config {
 impl Config {
     pub fn anki_profile(&self) -> Option<&AnkiProfile> {
         self.anki.profiles.get(&self.anki.profile)
+    }
+
+    /// The keys that run a command of mpv, with the command.
+    pub fn commands(&self) -> impl Iterator<Item = (&str, &str)> {
+        let all = match self.keys.get("mpv") {
+            Some(KeyValue::Commands(all)) => Some(all),
+            _ => None,
+        };
+        all.into_iter().flatten().map(|(key, command)| (key.as_str(), command.as_str()))
     }
 
     /// Changes in Nuvio are repaired on this computer, with a prompt for an AI agent.

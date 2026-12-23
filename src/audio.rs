@@ -48,15 +48,8 @@ impl Audio {
 
     /// What each source offers for a word, in order. The files themselves are not checked yet.
     pub async fn list(&self, sources: &[AudioSource], term: &str, reading: &str) -> Vec<Recording> {
-        let reading = if reading.is_empty() { term } else { reading };
-        let encode = |s: &str| percent_encoding::utf8_percent_encode(s, ENCODE).to_string();
         let jobs = sources.iter().map(|source| {
-            let url = source
-                .url
-                .replace("{term}", &encode(term))
-                .replace("{expression}", &encode(term))
-                .replace("{reading}", &encode(reading))
-                .replace("{language}", "ja");
+            let url = fill(&source.url, term, reading);
             async move {
                 match source.kind {
                     SourceType::File => vec![Recording { name: source.name.clone(), url, skip_md5: source.skip_md5.clone() }],
@@ -79,6 +72,15 @@ impl Audio {
             }
         });
         futures_util::future::join_all(jobs).await.into_iter().flatten().collect()
+    }
+
+    /// What an address gives, seen with a word that everybody has.
+    pub async fn kind(&self, url: &str) -> SourceType {
+        if self.json(&fill(url, "食べる", "たべる")).await.is_ok() {
+            SourceType::Json
+        } else {
+            SourceType::File
+        }
     }
 
     async fn json(&self, url: &str) -> Result<SourceList> {
@@ -129,6 +131,15 @@ impl Audio {
         }
         bail!("the audio player does not start")
     }
+}
+
+fn fill(url: &str, term: &str, reading: &str) -> String {
+    let encode = |s: &str| percent_encoding::utf8_percent_encode(s, ENCODE).to_string();
+    let reading = if reading.is_empty() { term } else { reading };
+    url.replace("{term}", &encode(term))
+        .replace("{expression}", &encode(term))
+        .replace("{reading}", &encode(reading))
+        .replace("{language}", "ja")
 }
 
 const EXTENSIONS: [&str; 7] = ["mp3", "opus", "ogg", "m4a", "aac", "flac", "wav"];
