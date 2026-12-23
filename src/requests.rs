@@ -491,7 +491,10 @@ async fn ocr(app: &Arc<App>, r: &Value) -> Result<Value> {
     let window = [part("x"), part("y"), part("w"), part("h")];
     // The video's own picture is the sharpest. Subtitles that are pictures are not in it, nor is what is beside the video.
     let video = in_video(&player.mpv.get("osd-dimensions").await.unwrap_or_default(), window).filter(|_| !player.shows_picture_subtitle());
-    player.mpv.command(json!(["screenshot-to-file", shot.0, if video.is_some() { "video" } else { "window" }])).await?;
+    player
+        .mpv
+        .slow_command(json!(["screenshot-to-file", shot.0, if video.is_some() { "video" } else { "window" }]), std::time::Duration::from_secs(15))
+        .await?;
     app.send(&json!({"type": "picture-taken"}));
     let [x, y, w, h] = video.unwrap_or(window);
     let cut = temporary(&app.paths.cache, "png");

@@ -36,6 +36,23 @@ pub fn audio_extension(format: AudioFormat) -> &'static str {
     }
 }
 
+/// The container and the encoder that mpv writes a format with.
+fn audio_encoder(format: AudioFormat) -> (&'static str, &'static str) {
+    match format {
+        AudioFormat::Mp3 => ("mp3", "libmp3lame"),
+        AudioFormat::Opus => ("opus", "libopus"),
+        AudioFormat::Ogg => ("ogg", "libvorbis"),
+        AudioFormat::M4a => ("ipod", "aac"),
+        AudioFormat::Flac => ("flac", "flac"),
+        AudioFormat::Wav => ("wav", "pcm_s16le"),
+    }
+}
+
+/// An empty list means that mpv did not tell.
+fn has(encoders: &[String], name: &str) -> bool {
+    encoders.is_empty() || encoders.iter().any(|e| e == name)
+}
+
 pub fn image_extension(format: ImageFormat) -> &'static str {
     match format {
         ImageFormat::Jpg => "jpg",
@@ -108,7 +125,7 @@ impl Clip<'_> {
             bail!("not in the cache");
         }
         let dump = temporary(&self.paths.cache, "mkv");
-        self.mpv.command_within(json!(["dump-cache", from, to, dump.0]), Duration::from_secs(20)).await?;
+        self.mpv.slow_command(json!(["dump-cache", from, to, dump.0]), Duration::from_secs(20)).await?;
         let data = tokio::fs::read(&dump.0).await?;
         let last = mkv::last_audio(&data)?;
         drop(data);
@@ -141,11 +158,11 @@ impl Clip<'_> {
     }
 
     async fn encode(&self, options: &ClipOptions, source: &Source) -> Result<Temporary> {
-        let try_mpv = self.settings.encoder != Encoder::Ffmpeg;
-        let try_ffmpeg = self.settings.encoder != Encoder::Mpv;
+        let format = self.settings.audio_format;
+        let encoders = self.encoders().await;
         let mut failure = None;
-        if try_mpv {
-            match self.with_mpv(options, source).await {
+        if self.settings.encoder != Encoder::Ffmpeg {
+            match self.with_mpv(options, source, format, &encoders).await {
                 Ok(out) => return Ok(out),
                 Err(e) => {
                     crate::log!("mpv did not encode it: {e:#}");
@@ -153,22 +170,32 @@ impl Clip<'_> {
                 }
             }
         }
-        if try_ffmpeg {
+        if self.settings.encoder != Encoder::Mpv {
             match self.with_ffmpeg(options, source).await {
                 Ok(out) => return Ok(out),
                 Err(e) if failure.is_none() => failure = Some(e),
                 Err(_) => {}
             }
         }
+        // Nuvio's mpv for macOS writes no MP3, Opus or Vorbis. This one is part of every mpv.
+        if self.settings.encoder != Encoder::Ffmpeg && options.video.is_none() && !has(&encoders, audio_encoder(format).1) {
+            return self.with_mpv(options, source, AudioFormat::M4a, &encoders).await;
+        }
         Err(failure.context("no encoder")?)
     }
 
-    fn output(&self, options: &ClipOptions) -> Temporary {
-        temporary(&self.paths.cache, if options.video.is_some() { "mp4" } else { audio_extension(self.settings.audio_format) })
+    /// The encoders of this mpv, which differ between the systems.
+    async fn encoders(&self) -> Vec<String> {
+        let list = self.mpv.get("encoder-list").await.unwrap_or_default();
+        list.as_array().into_iter().flatten().filter_map(|e| Some(e["driver"].as_str()?.to_string())).collect()
     }
 
-    async fn with_mpv(&self, options: &ClipOptions, source: &Source) -> Result<Temporary> {
-        let out = self.output(options);
+    fn output(&self, options: &ClipOptions, format: AudioFormat) -> Temporary {
+        temporary(&self.paths.cache, if options.video.is_some() { "mp4" } else { audio_extension(format) })
+    }
+
+    async fn with_mpv(&self, options: &ClipOptions, source: &Source, format: AudioFormat, encoders: &[String]) -> Result<Temporary> {
+        let out = self.output(options, format);
         let shift = if let Source::Cache(_, shift) = source { *shift } else { 0.0 };
         let mut list: Vec<(String, String)> = Vec::new();
         let mut add = |name: &str, value: String| list.push((name.into(), value));
@@ -181,23 +208,28 @@ impl Clip<'_> {
             None => {
                 add("vid", "no".into());
                 add("sid", "no".into());
-                let (container, codec, codec_options) = match self.settings.audio_format {
-                    AudioFormat::Mp3 => ("mp3", "libmp3lame", bitrate),
-                    AudioFormat::Opus => ("opus", "libopus", bitrate),
-                    AudioFormat::Ogg => ("ogg", "libvorbis", bitrate),
-                    AudioFormat::M4a => ("ipod", "aac", bitrate),
-                    AudioFormat::Flac => ("flac", "flac", String::new()),
-                    AudioFormat::Wav => ("wav", "pcm_s16le", String::new()),
-                };
+                let (container, codec) = audio_encoder(format);
+                if !has(encoders, codec) {
+                    bail!("Nuvio's mpv has no {codec}");
+                }
                 add("of", container.into());
                 add("oac", codec.into());
-                add("oacopts", codec_options);
+                add("oacopts", if matches!(format, AudioFormat::Flac | AudioFormat::Wav) { String::new() } else { bitrate });
                 add("audio-channels", "stereo".into());
             }
             Some(video) => {
                 add("of", "mp4".into());
-                add("ovc", "libx264".into());
-                add("ovcopts", "crf=23,preset=veryfast".into());
+                if has(encoders, "libx264") {
+                    add("ovc", "libx264".into());
+                    add("ovcopts", "crf=23,preset=veryfast".into());
+                } else if has(encoders, "h264_videotoolbox") {
+                    // The one of macOS. Only newer Macs can hold a quality, so it gets a bitrate.
+                    let height = u64::from(self.settings.video_height);
+                    add("ovc", "h264_videotoolbox".into());
+                    add("ovcopts", format!("b={}k,allow_sw=1", height * height / 200));
+                } else {
+                    bail!("Nuvio's mpv cannot write H.264");
+                }
                 add("ofopts", "movflags=+faststart".into());
                 add("vf", format!("scale=-2:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p", self.settings.video_height));
                 if video.audio {
@@ -268,7 +300,7 @@ impl Clip<'_> {
         if options.video.as_ref().is_some_and(|v| v.subtitles) {
             bail!("ffmpeg clips cannot have subtitles, use encoder = \"mpv\"");
         }
-        let out = self.output(options);
+        let out = self.output(options, self.settings.audio_format);
         let mut command = tokio::process::Command::new("ffmpeg");
         command.args(["-v", "error", "-nostdin", "-y"]);
         let mut audio = "0:a:0".to_string();
@@ -321,7 +353,7 @@ impl Clip<'_> {
         if hidden {
             self.mpv.set("sub-visibility", true).await?;
         }
-        let shot = self.mpv.command(json!(["screenshot-to-file", raw.0, if subtitles { "subtitles" } else { "video" }])).await;
+        let shot = self.mpv.slow_command(json!(["screenshot-to-file", raw.0, if subtitles { "subtitles" } else { "video" }]), Duration::from_secs(15)).await;
         if hidden {
             let _ = self.mpv.set("sub-visibility", false).await;
         }

@@ -12,10 +12,19 @@ use tokio::sync::{mpsc, oneshot};
 type Pending = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Value>>>>>;
 
 pub struct Client {
+    path: String,
     out: mpsc::UnboundedSender<String>,
     /// None once the connection is gone.
     pending: Pending,
     next: AtomicU64,
+    reader: tokio::task::AbortHandle,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        // Otherwise it would wait for the player, and keep the connection open.
+        self.reader.abort();
+    }
 }
 
 impl Client {
@@ -29,17 +38,26 @@ impl Client {
 
         tokio::spawn(async move {
             while let Some(line) = outgoing.recv().await {
-                if write.write_all(line.as_bytes()).await.is_err() {
+                if let Err(e) = write.write_all(line.as_bytes()).await {
+                    crate::log!("the player does not take commands any more: {e}");
                     break;
                 }
             }
         });
         let waiting = pending.clone();
-        tokio::spawn(async move {
+        let reader = tokio::spawn(async move {
             let mut lines = BufReader::new(read);
             let mut line = Vec::new();
             // Subtitles can hold bytes that are not UTF-8, so lines are read as bytes.
-            while matches!(lines.read_until(b'\n', &mut line).await, Ok(n) if n > 0) {
+            loop {
+                match lines.read_until(b'\n', &mut line).await {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(e) => {
+                        crate::log!("the connection to the player broke: {e}");
+                        break;
+                    }
+                }
                 if let Ok(value) = serde_json::from_str::<Value>(&String::from_utf8_lossy(&line)) {
                     if value.get("event").is_some() {
                         let _ = events.send(value);
@@ -54,19 +72,27 @@ impl Client {
             }
             waiting.lock().unwrap().take();
         });
-        Ok((Arc::new(Self { out, pending, next: AtomicU64::new(1) }), incoming))
+        Ok((Arc::new(Self { path: path.into(), out, pending, next: AtomicU64::new(1), reader: reader.abort_handle() }), incoming))
     }
 
     /// Runs a command and returns its data. `command` is a JSON array.
     pub async fn command(&self, command: Value) -> Result<Value> {
-        self.command_within(command, Duration::from_secs(10)).await
+        self.ask(command, Duration::from_secs(10)).await
     }
 
-    pub async fn command_within(&self, command: Value, patience: Duration) -> Result<Value> {
+    /// For a command that takes its time. mpv answers one after the other, so this gets a connection of
+    /// its own, where it holds up nothing. (mpv's "async" is for this too, but mpv on Windows then also
+    /// sends an empty message, which cannot be told from the end of the connection.)
+    pub async fn slow_command(&self, command: Value, patience: Duration) -> Result<Value> {
+        let (own, _) = Self::connect(&self.path, Duration::from_secs(5)).await?;
+        own.ask(command, patience).await
+    }
+
+    async fn ask(&self, command: Value, patience: Duration) -> Result<Value> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
         self.pending.lock().unwrap().as_mut().context("the player is closed")?.insert(id, sender);
-        let line = format!("{}\n", json!({"command": command, "request_id": id, "async": true}));
+        let line = format!("{}\n", json!({"command": command, "request_id": id}));
         self.out.send(line).ok().context("the player is closed")?;
         let answer = tokio::time::timeout(patience, receiver).await.context("the player did not answer")?.context("the player is closed")?;
         match answer.get("error").and_then(Value::as_str) {

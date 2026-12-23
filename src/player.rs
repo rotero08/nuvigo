@@ -430,7 +430,7 @@ impl Player {
             return Ok(id);
         }
         let language = addon.language.clone().unwrap_or_default();
-        self.mpv.command_within(json!(["sub-add", addon.url, "auto", addon.name(), language]), Duration::from_secs(30)).await?;
+        self.mpv.slow_command(json!(["sub-add", addon.url, "auto", addon.name(), language]), Duration::from_secs(30)).await?;
         let list = self.mpv.get("track-list").await.unwrap_or_default();
         let tracks: Vec<Track> = list.as_array().into_iter().flatten().filter_map(track).collect();
         known(&tracks).context("mpv did not load it")
