@@ -705,6 +705,11 @@ mod tests {
     }
 
     fn field(template: &str) -> (String, Draft) {
+        let term = term();
+        filled(template, &Subject::Term { term: &term, definitions: term.definitions.iter().collect(), kana: false, selection: &["a\nb".into()] })
+    }
+
+    fn filled(template: &str, subject: &Subject) -> (String, Draft) {
         let config = Config::default();
         let moment = Moment {
             sentence: "寿司を食べた\nよ".into(),
@@ -719,9 +724,7 @@ mod tests {
         let library = Library::default();
         let builder = Builder { library: &library, profile: config.anki_profile().unwrap(), media: &config.media, moment: &moment };
         let model = CardModel { fields: [("F".to_string(), template.to_string())].into(), ..CardModel::default() };
-        let term = term();
-        let subject = Subject::Term { term: &term, definitions: term.definitions.iter().collect(), kana: false, selection: &["a\nb".into()] };
-        let mut draft = builder.build(&model, &subject);
+        let mut draft = builder.build(&model, subject);
         (draft.fields.remove("F").unwrap(), draft)
     }
 
@@ -768,6 +771,31 @@ mod tests {
         assert_eq!(draft.pictures.len(), 1);
         assert!(text.contains("src=\"nuvio_memento_d2_img_a_b.png\""), "{text}");
         assert!(!field("{glossary-brief:dict=JMdict}").0.contains("大辞林"));
+    }
+
+    #[test]
+    fn the_settings_offer_what_there_is() {
+        use crate::config::DEFAULT;
+        use crate::settings::pages::markers;
+        let kanji = Kanji { character: "食".into(), frequencies: Vec::new(), entries: Vec::new() };
+        let list = |of: &str| -> Vec<String> { markers()[of].as_array().unwrap().iter().map(|m| m["value"].as_str().unwrap().into()).collect() };
+        let (word, single) = (list("word"), list("kanji"));
+        for marker in &word {
+            assert_ne!(&field(marker).0, marker, "nothing takes the place of it");
+        }
+        for marker in &single {
+            assert_ne!(&filled(marker, &Subject::Kanji(&kanji)).0, marker, "nothing takes the place of it");
+        }
+        // The default file explains the same ones.
+        let name = regex::Regex::new(r"\{[a-z0-9-]+").unwrap();
+        let explained: String = DEFAULT.lines().skip_while(|l| !l.starts_with("# Markers:")).take_while(|l| l.starts_with('#')).collect();
+        let explained: Vec<String> = name.find_iter(&explained).map(|m| format!("{}}}", m.as_str())).collect();
+        for marker in word.iter().chain(&single) {
+            assert!(explained.contains(marker), "{marker} is not in the default file");
+        }
+        for marker in explained {
+            assert!(word.contains(&marker) || single.contains(&marker), "{marker} is not offered");
+        }
     }
 
     #[test]

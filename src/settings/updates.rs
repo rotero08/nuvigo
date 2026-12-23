@@ -1,7 +1,6 @@
 //! Versions: which ones run, what is known about newer ones, and starting over with the settings.
 
-use super::item::State as Look;
-use super::{jobs, records};
+use super::{item, jobs, records};
 use crate::app::App;
 use crate::config::{self, Config, UpdateMode};
 use crate::flags;
@@ -20,7 +19,7 @@ pub struct Versions {
     pub nuvio: String,
     pub place: String,
     /// What was found out when newer versions were last looked for, for nuvio-memento and for Nuvio.
-    pub news: [Option<(String, Option<Look>)>; 2],
+    pub news: [Option<(String, Option<item::State>)>; 2],
     /// Newer versions that can be fetched now.
     pub offers: Vec<String>,
     /// When that was, in words.
@@ -110,11 +109,11 @@ impl App {
     }
 }
 
-fn in_words(outcome: &Outcome, instead: Option<String>) -> (String, Option<Look>) {
+fn in_words(outcome: &Outcome, instead: Option<String>) -> (String, Option<item::State>) {
     match outcome {
-        Outcome::Current => ("This is the newest version.".into(), Some(Look::Ok)),
+        Outcome::Current => ("This is the newest version.".into(), Some(item::State::Ok)),
         Outcome::Available(tag) => (instead.map_or(format!("{tag} is out."), |instead| format!("{tag} is out. {instead}.")), None),
-        Outcome::Ready(tag) => (format!("{tag} is ready and will be used from the next start."), Some(Look::Ok)),
+        Outcome::Ready(tag) => (format!("{tag} is ready and will be used from the next start."), Some(item::State::Ok)),
         Outcome::Waiting(tag) => (format!("{tag} is out. It is used once nuvio-memento has been checked with it."), None),
         // It has a line of its own.
         Outcome::Flagged(..) => (String::new(), None),

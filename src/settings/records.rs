@@ -304,6 +304,24 @@ mod tests {
     }
 
     #[test]
+    fn profiles_in_other_ways_to_write_them() {
+        let fields = "{ F = \"{expression}\" }";
+        for text in [
+            format!("[anki]\nenabled = true\nprofile = \"a\"\nprofiles = {{ a = {{ term = {{ deck = \"D\", fields = {fields} }} }} }}\n"),
+            format!("[anki]\nenabled = true\nprofile = \"a\"\nprofiles.a.term.deck = \"D\"\nprofiles.a.term.fields = {fields}\n"),
+            format!("anki.enabled = true\nanki.profile = \"a\"\n[anki.profiles]\na.term = {{ deck = \"D\", fields = {fields} }}\n"),
+        ] {
+            let shown = |text: &str| config(text).anki.profiles.iter().map(|(n, p)| format!("{n} {} {}", p.term.deck, p.term.fields["F"])).collect::<Vec<_>>();
+            let two = add_profile(&config(&text), &text, "b c").unwrap();
+            assert_eq!(shown(&two), ["a D {expression}", "b c D {expression}"], "{two}");
+            let renamed = rename_profile(&config(&two), &two, "d").unwrap();
+            assert_eq!((shown(&renamed).len(), config(&renamed).anki.profile.as_str()), (2, "d"), "{renamed}");
+            let one = remove_profile(&config(&renamed), &renamed).unwrap();
+            assert_eq!((shown(&one), config(&one).anki.profile.as_str()), (vec!["a D {expression}".to_string()], "a"), "{one}");
+        }
+    }
+
+    #[test]
     fn fields_are_filled_by_their_names() {
         let fields = ["ID", "Word", "Sentence", "Notes"].map(String::from).to_vec();
         let anki = anki::Anki { models: vec!["Basic".into()], fields: [("Basic".to_string(), fields)].into(), ..anki::Anki::default() };
