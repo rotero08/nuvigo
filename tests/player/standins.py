@@ -111,8 +111,8 @@ class Site:
 
     def __init__(self):
         self.asked, self.releases = [], []
-        # A new version of nuvio-memento: the file, and the list with it.
-        self.newer, self.own = None, []
+        # A new version of nuvio-memento: the file, and the list with it. And what the checks on GitHub said.
+        self.newer, self.own, self.checked = None, [], {}
         outer = self
 
         class Handler(Server):
@@ -127,6 +127,8 @@ class Site:
                     self.answer(files.VIDEO.read_bytes(), "video/x-matroska")
                 elif path == "/newer":
                     self.answer(outer.newer.read_bytes(), "application/octet-stream")
+                elif path == "/checked":
+                    self.answer(outer.checked)
                 elif path.endswith("/nuvio-memento/releases"):
                     self.answer(outer.own)
                 elif path.endswith("/releases"):

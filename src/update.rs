@@ -4,6 +4,9 @@
 //! The mod is never written into Nuvio's files. A new version of Nuvio is unpacked next to the old
 //! one, checked for everything the mod holds on to, and only then used. If the mod does not work in
 //! it, the version before stays in use.
+//!
+//! The checks on GitHub use the mod in every new Nuvio, and people get it when they have passed.
+//! When they fail, people wait for the next nuvio-memento. Its developer is the first to try and to repair.
 
 use crate::app::App;
 use crate::config::UpdateMode;
@@ -13,6 +16,7 @@ use crate::nuvio::{self, Nuvio, State, Version};
 use crate::paths::Paths;
 use crate::{config, install};
 use anyhow::{Context, Result, bail};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -20,6 +24,11 @@ use std::time::Duration;
 
 const NUVIO: &str = "NuvioMedia/NuvioDesktop";
 const SELF: &str = "rotero08/nuvio-memento";
+/// The versions of Nuvio that were checked with a release of nuvio-memento, and whether it works in them.
+/// It is one of the files of that release, and the checks on GitHub add to it.
+const CHECKED: &str = "works-with.json";
+/// A version that nobody checked is used after this many seconds, in case the checks have stopped.
+const PATIENCE: u64 = 3 * 86_400;
 
 pub type Say<'a> = &'a (dyn Fn(String) + Sync);
 
@@ -30,6 +39,8 @@ pub enum Outcome {
     Available(String),
     /// Downloaded, used from the next start.
     Ready(String),
+    /// There is a new version, but it has not passed the checks on GitHub.
+    Waiting(String),
     /// The mod needs a repair for this version.
     Flagged(Version, Vec<Flag>),
 }
@@ -62,15 +73,40 @@ fn next<'a>(copies: &[Nuvio], releases: &'a [Release], state: &State) -> Option<
         .filter(|r| have.is_none_or(|have| Version::released(&r.tag) > *have))
 }
 
-pub async fn update_nuvio(http: &reqwest::Client, paths: &Paths, chosen: &str, mode: UpdateMode, say: Say<'_>) -> Result<Outcome> {
-    let releases = github::releases(http, NUVIO).await?;
+/// What the checks on GitHub found out for this version of nuvio-memento.
+async fn checked(http: &reqwest::Client) -> Result<BTreeMap<String, bool>> {
+    let releases = github::releases(http, SELF).await?;
+    let own = releases.iter().find(|r| r.tag.trim_start_matches('v') == env!("CARGO_PKG_VERSION"));
+    match own.and_then(|r| r.asset(CHECKED)) {
+        Some(file) => github::json(http, file).await,
+        None => Ok(BTreeMap::new()),
+    }
+}
+
+fn passed(release: &Release, checked: &BTreeMap<String, bool>) -> bool {
+    checked.get(&release.tag).copied().unwrap_or_else(|| release.age().is_none_or(|age| age > PATIENCE))
+}
+
+/// With `first`, new versions do not have to wait for the checks on GitHub.
+pub async fn update_nuvio(http: &reqwest::Client, paths: &Paths, chosen: &str, mode: UpdateMode, first: bool, say: Say<'_>) -> Result<Outcome> {
+    let all = github::releases(http, NUVIO).await?;
+    let (releases, waiting): (Vec<Release>, Vec<Release>) = if first {
+        (all, Vec::new())
+    } else {
+        let checked = checked(http).await.unwrap_or_else(|e| {
+            crate::log!("{CHECKED}: {e:#}");
+            BTreeMap::new()
+        });
+        all.into_iter().partition(|r| passed(r, &checked))
+    };
     let mut flagged = None;
     loop {
         let (place, wanted) = (paths.clone(), chosen.to_string());
         let copies = tokio::task::spawn_blocking(move || nuvio::find(&place, &wanted)).await?;
         let state = State::load(paths);
         let Some(release) = next(&copies, &releases, &state) else {
-            return Ok(flagged.unwrap_or(Outcome::Current));
+            let waits = || next(&copies, &waiting, &state).map(|r| Outcome::Waiting(r.tag.clone()));
+            return Ok(flagged.or_else(waits).unwrap_or(Outcome::Current));
         };
         // A copy the user pointed at is theirs to update, and so is the Flatpak: its settings are its own.
         if mode != UpdateMode::Auto || !chosen.trim().is_empty() || copies.first().is_some_and(Nuvio::is_flatpak) {
@@ -214,7 +250,7 @@ pub async fn update_self(http: &reqwest::Client, mode: UpdateMode, say: Say<'_>)
     let releases = github::releases(http, SELF).await?;
     let newest = releases
         .iter()
-        .filter_map(|r| Some((r, r.assets.iter().find(|a| Some(a.name.as_str()) == own_file())?)))
+        .filter_map(|r| Some((r, r.asset(own_file()?)?)))
         .max_by_key(|(r, _)| Version::installed(&r.tag))
         .filter(|(r, _)| Version::installed(&r.tag) > current);
     let Some((release, asset)) = newest else { return Ok(Outcome::Current) };
@@ -284,8 +320,9 @@ async fn look(app: &Arc<App>, settings: &config::Config) -> Result<()> {
         }
     }
     if settings.updates.nuvio != UpdateMode::Off {
-        match update_nuvio(&app.http, &app.paths, &settings.nuvio.path, settings.updates.nuvio, &say).await? {
+        match update_nuvio(&app.http, &app.paths, &settings.nuvio.path, settings.updates.nuvio, settings.develops(), &say).await? {
             Outcome::Current => {}
+            Outcome::Waiting(tag) => crate::log!("Nuvio {tag} is out. It waits for the checks on GitHub"),
             Outcome::Available(tag) => app.tell("info", format!("Nuvio {tag} is out")),
             Outcome::Ready(tag) => {
                 app.tell("info", format!("Nuvio {tag} is ready and will be used from the next start"));
@@ -329,5 +366,17 @@ mod tests {
         // The version before stays, and is fetched again when it is gone.
         assert_eq!(tag(&[copy("1.1.45"), copy("1.1.46")], &state), None);
         assert_eq!(tag(&[copy("1.1.46")], &state).as_deref(), Some("0.1.45-beta"));
+    }
+
+    #[test]
+    fn a_new_nuvio_waits_for_the_checks() {
+        let out = |time: &str| -> Release { serde_json::from_value(serde_json::json!({"tag_name": "0.1.46-beta", "published_at": time})).unwrap() };
+        let (old, new) = (out("2020-01-02T03:04:05Z"), out("2100-01-02T03:04:05Z"));
+        assert_eq!(old.age().map(|age| now() - age), Some(1_577_934_245));
+        let checked = |works: bool| BTreeMap::from([("0.1.46-beta".to_string(), works)]);
+        assert!(passed(&new, &checked(true)) && !passed(&old, &checked(false)));
+        // Without a result, time decides.
+        let other = BTreeMap::from([("0.1.45-beta".to_string(), true)]);
+        assert!(!passed(&new, &other) && passed(&old, &other));
     }
 }

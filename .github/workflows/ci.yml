@@ -1,5 +1,6 @@
-# Builds and tests every change. A tag like v0.1.0 becomes a release. Once a day the newest Nuvio is
-# looked up, and as long as the study tools do not work in it, this fails and an issue has the prompt for a repair.
+# Builds and tests every change. A tag like v0.1.0 becomes a release. Once a day the released version is
+# checked with the newest Nuvio. The result goes into works-with.json of the release, where installed copies
+# look before they use a new Nuvio. As long as it fails, an issue is open.
 name: CI
 
 on:
@@ -14,6 +15,9 @@ on:
       nuvio:
         description: Version of Nuvio to check, for example 0.1.45-beta
         required: false
+      released:
+        description: Check the released version, and tell the result to installed copies
+        type: boolean
 
 permissions:
   contents: read
@@ -27,22 +31,28 @@ jobs:
     name: Look up Nuvio
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      # The schedule has nothing to do for a version that it has seen working.
-      skip: ${{ github.event_name == 'schedule' && steps.seen.outputs.cache-hit == 'true' }}
+      version: ${{ steps.look.outputs.version }}
+      # The tag of the released version, if that is what is checked. Empty stands for the source of this run.
+      release: ${{ steps.look.outputs.release }}
+      # The schedule has nothing to do for a Nuvio that the released version works in.
+      skip: ${{ steps.look.outputs.skip }}
     steps:
-      - id: version
+      - id: look
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           WANTED: ${{ inputs.nuvio }}
-        run: echo "version=${WANTED:-$(gh api repos/NuvioMedia/NuvioDesktop/releases/latest --jq .tag_name)}" >> "$GITHUB_OUTPUT"
-      - id: seen
-        if: github.event_name == 'schedule'
-        uses: actions/cache/restore@v6
-        with:
-          path: seen
-          key: seen-nuvio-${{ steps.version.outputs.version }}
-          lookup-only: true
+          RELEASED: ${{ github.event_name == 'schedule' || inputs.released }}
+        run: |
+          version=${WANTED:-$(gh api repos/NuvioMedia/NuvioDesktop/releases/latest --jq .tag_name)}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$RELEASED" != true ]; then exit 0; fi
+          release=$(gh release view --json tagName --jq .tagName)
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          gh release download "$release" --pattern works-with.json || echo '{}' > works-with.json
+          works=$(jq --arg version "$version" '.[$version] == true' works-with.json)
+          echo "nuvio-memento $release works in Nuvio $version: $works"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then echo "skip=$works" >> "$GITHUB_OUTPUT"; fi
 
   agent:
     name: Build the agent
@@ -51,6 +61,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.nuvio.outputs.release }}
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -63,7 +75,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.file }}
-    needs: agent
+    needs: [nuvio, agent]
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +105,8 @@ jobs:
           curl --proto '=https' -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.nuvio.outputs.release }}
       - uses: actions/download-artifact@v8
         with:
           name: agent
@@ -147,6 +161,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.nuvio.outputs.release }}
       - uses: actions/download-artifact@v8
         with:
           name: debug-${{ matrix.file }}
@@ -160,9 +176,10 @@ jobs:
       # Nobody watches the daily one, so a hiccup of the network gets a second try there.
       - run: |
           check() { python3 tests/player/check.py --version "$VERSION"; }
-          check || { [ "$GITHUB_EVENT_NAME" = schedule ] && check; }
+          check || { [ -n "$RELEASE" ] && check; }
         env:
           VERSION: ${{ needs.nuvio.outputs.version }}
+          RELEASE: ${{ needs.nuvio.outputs.release }}
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONUTF8: "1"
       - if: always()
@@ -172,17 +189,18 @@ jobs:
           path: |
             target/player-check/pictures
             target/player-check/nuvio.txt
-            target/player-check/prompt.md
+            target/player-check/failed.txt
             target/player-check/mod/data/*.txt
             target/player-check/mod/data/state.json
 
   release:
     name: Release
-    needs: [build, player]
+    needs: [nuvio, build, player]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -192,49 +210,53 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          NUVIO: ${{ needs.nuvio.outputs.version }}
         run: |
           test "v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           (cd files && sha256sum * > SHA256SUMS.txt)
+          jq -n --arg version "$NUVIO" '{($version): true}' > files/works-with.json
           gh release create "$GITHUB_REF_NAME" files/* --title "$GITHUB_REF_NAME" --notes "$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")"
+          gh issue list --search "in:title \"for Nuvio $NUVIO\"" --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$GITHUB_REF_NAME works with this version."
 
   report:
-    name: Report a Nuvio that needs a repair
+    name: Tell the result
     needs: [nuvio, build, player]
-    if: always() && needs.nuvio.outputs.skip != 'true' && contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
+    if: always() && needs.nuvio.outputs.release && needs.nuvio.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TITLE: The study tools need a repair for Nuvio ${{ needs.nuvio.outputs.version }}
+      NUVIO: ${{ needs.nuvio.outputs.version }}
+      RELEASE: ${{ needs.nuvio.outputs.release }}
+      WORKS: ${{ needs.player.result == 'success' }}
+      TITLE: An update is needed for Nuvio ${{ needs.nuvio.outputs.version }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - if: needs.player.result == 'failure'
+      - if: env.WORKS != 'true'
         uses: actions/download-artifact@v8
         with:
           pattern: player-check-*
           path: checks
-      - if: needs.player.result == 'failure'
+      # Without a word from the check itself, something else is wrong, and Nuvio may be fine.
+      - if: env.WORKS != 'true'
+        run: find checks -name failed.txt -size +0 | sort | grep . > failed
+      - run: |
+          gh release download "$RELEASE" --pattern works-with.json --output old.json || echo '{}' > old.json
+          jq --arg version "$NUVIO" --argjson works "$WORKS" '.[$version] = $works' old.json | tee works-with.json
+          gh release upload "$RELEASE" works-with.json --clobber
+      - if: env.WORKS != 'true'
         run: |
-          prompt=$(find checks -name prompt.md -size +0 | sort | head -1)
-          test -n "$prompt"
           if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
           {
-            echo "The [check]($RUN) of this Nuvio version failed on: $(find checks -name prompt.md -size +0 | cut -d/ -f2 | sed 's/player-check-//' | paste -sd, | sed 's/,/, /g')."
-            echo "Until this is repaired, nuvio-memento keeps using the version before. The rest of this text is the prompt for an AI agent that can edit code, like Claude Code or Codex."
-            printf '\n---\n\n'
-            cat "$prompt"
+            echo "The [check]($RUN) of nuvio-memento $RELEASE with this version of Nuvio failed. Until there is an update for it, installed copies stay with the version before."
+            printf '\n```\n'
+            xargs cat < failed
+            printf '```\n'
           } > issue.md
           gh issue create --title "$TITLE" --body-file issue.md
-      - if: needs.player.result == 'success'
-        run: |
-          gh issue list --search "in:title \"$TITLE\"" --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "The [check]($RUN) passes with this version now."
-          mkdir -p seen && date > seen/when
-      - if: needs.player.result == 'success'
-        uses: actions/cache/save@v6
-        with:
-          path: seen
-          key: seen-nuvio-${{ needs.nuvio.outputs.version }}
+      - if: env.WORKS == 'true'
+        run: gh issue list --search "in:title \"$TITLE\"" --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "The [check]($RUN) passes with this version now."
