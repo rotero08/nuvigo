@@ -42,12 +42,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -74,6 +76,7 @@ import com.nuvio.app.core.ui.Menu
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.Slider
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.settings.ThemeColorPicker
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
@@ -99,6 +102,23 @@ private fun LeadArrows() {
         ComposePopupFocus.push(focus)
         onDispose { ComposePopupFocus.pop(focus) }
     }
+}
+
+// Nuvio's dialogs do not show which of their parts has the focus. Its rows do, and here it looks the same.
+
+@Composable
+private fun Option(
+    text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, description: String? = null, leading: (@Composable () -> Unit)? = null,
+) = DialogOption(text, selected, onClick, modifier.nuvioFocusBorder(MaterialTheme.nuvio.shapes.compactCard), description, leading = leading)
+
+@Composable
+private fun Button(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, style: DialogButtonStyle = DialogButtonStyle.Secondary, enabled: Boolean = true, loading: Boolean = false,
+) = DialogButton(text, onClick, modifier.nuvioFocusBorder(MaterialTheme.nuvio.shapes.button), style, enabled, loading)
+
+@Composable
+private fun Round(onClick: () -> Unit, icon: ImageVector, name: String) = IconButton(onClick, Modifier.nuvioFocusBorder(CircleShape)) {
+    Icon(icon, name, tint = MaterialTheme.nuvio.colors.textMuted)
 }
 
 /** What has this gets the focus as soon as it is on the screen. */
@@ -134,22 +154,19 @@ private class Saving(private val close: () -> Unit) {
 private fun SaveButtons(saving: Saving, close: () -> Unit, item: Item? = null, button: String = "Save", save: () -> Unit) {
     saving.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.nuvio.colors.danger) }
     DialogButtons {
-        if (item?.changed == true) DialogButton(text = "Use default", onClick = { saving.start { Settings.reset(item, it) } }, enabled = !saving.busy)
-        DialogButton(text = "Cancel", onClick = close)
-        DialogButton(text = button, onClick = save, style = DialogButtonStyle.Primary, loading = saving.busy)
+        if (item?.changed == true) Button(text = "Use default", onClick = { saving.start { Settings.reset(item, it) } }, enabled = !saving.busy)
+        Button(text = "Cancel", onClick = close)
+        Button(text = button, onClick = save, style = DialogButtonStyle.Primary, loading = saving.busy)
     }
 }
 
 @Composable
 internal fun ConfirmDialog(title: String, question: String, button: String, destructive: Boolean, close: () -> Unit, act: () -> Unit) =
     Dialog(title, question, close) {
+        val first = Modifier.focusRequester(rememberFirst())
         DialogButtons {
-            DialogButton(text = "Cancel", onClick = close)
-            DialogButton(
-                text = button,
-                onClick = { close(); act() },
-                style = if (destructive) DialogButtonStyle.Destructive else DialogButtonStyle.Primary,
-            )
+            Button("Cancel", close, if (destructive) first else Modifier)
+            Button(button, { close(); act() }, if (destructive) Modifier else first, if (destructive) DialogButtonStyle.Destructive else DialogButtonStyle.Primary)
         }
     }
 
@@ -189,9 +206,7 @@ internal fun Field(
         suffix = if (unit.isEmpty()) null else ({ Text(unit, style = style, color = tokens.colors.textMuted) }),
         leadingIcon = leading,
         trailingIcon = if (!secret) trailing else ({
-            IconButton(onClick = { hidden = !hidden }) {
-                Icon(if (hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, if (hidden) "Show" else "Hide", tint = tokens.colors.textMuted)
-            }
+            Round({ hidden = !hidden }, if (hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, if (hidden) "Show" else "Hide")
         }),
         visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         textStyle = style.copy(color = tokens.colors.textPrimary),
@@ -214,7 +229,7 @@ internal fun SearchField(value: TextFieldValue, onChange: (TextFieldValue) -> Un
         value, onChange, modifier, placeholder,
         leading = { Icon(Icons.Rounded.Search, null, tint = muted) },
         trailing = if (value.text.isEmpty()) null else ({
-            IconButton(onClick = { onChange(TextFieldValue()) }) { Icon(Icons.Rounded.Close, "Clear", tint = muted) }
+            Round({ onChange(TextFieldValue()) }, Icons.Rounded.Close, "Clear")
         }),
         onEnter = onEnter,
     )
@@ -259,7 +274,7 @@ internal fun TextDialog(
 private fun MarkerMenu(markers: List<Choice>, insert: (String) -> Unit) = Box {
     val tokens = MaterialTheme.nuvio
     var open by remember { mutableStateOf(false) }
-    DialogOption(
+    Option(
         text = "Insert a marker",
         description = "Markers are filled in when the card is made.",
         selected = false,
@@ -305,11 +320,11 @@ internal fun ChoiceDialog(item: Item, close: () -> Unit) = Dialog(item.title, it
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (own != null) item {
-            DialogOption(text = own, description = if (typed.isEmpty()) null else "Use this", selected = own == current, onClick = { pick(own) })
+            Option(text = own, description = if (typed.isEmpty()) null else "Use this", selected = own == current, onClick = { pick(own) })
         }
         items(found) { choice ->
             val selected = choice.value == current
-            DialogOption(
+            Option(
                 text = choice.title,
                 description = choice.note ?: "Default".takeIf { choice.value == default },
                 selected = selected,
@@ -319,7 +334,7 @@ internal fun ChoiceDialog(item: Item, close: () -> Unit) = Dialog(item.title, it
             )
         }
     }
-    DialogButtons { DialogButton(text = "Done", onClick = close) }
+    DialogButtons { Button(text = "Done", onClick = close) }
 }
 
 /** Shows what kanji, kana and letters look like in a font. */
@@ -349,17 +364,17 @@ internal fun KeyDialog(item: Item, close: () -> Unit) = Dialog(item.title, item.
             onDispose { catcher.stop() }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.focusRequester(rememberFirst()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (index in 0..keys.size) {
             if (index == place) {
-                DialogOption(text = (held + "…").joinToString(" + ").takeIf { held.isNotEmpty() } ?: "Press the keys", description = "Escape cancels", selected = true, onClick = { place = null })
+                Option(text = (held + "…").joinToString(" + ").takeIf { held.isNotEmpty() } ?: "Press the keys", description = "Escape cancels", selected = true, onClick = { place = null })
             } else if (index < keys.size) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DialogOption(text = keyText(keys[index]), description = "Choose it to press other keys", selected = false, onClick = { place = index }, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { place = null; keys = keys - keys[index] }) { Icon(Icons.Rounded.Close, "Remove", tint = tokens.colors.textMuted) }
+                    Option(text = keyText(keys[index]), description = "Choose it to press other keys", selected = false, onClick = { place = index }, modifier = Modifier.weight(1f))
+                    Round({ place = null; keys = keys - keys[index] }, Icons.Rounded.Close, "Remove")
                 }
             } else {
-                DialogOption(
+                Option(
                     text = if (keys.isEmpty()) "Off. Choose this to set keys" else "Add keys",
                     selected = false,
                     onClick = { place = index },
@@ -380,7 +395,7 @@ internal fun ColorDialog(item: Item, close: () -> Unit) = Dialog(item.title, ite
     val alpha = item.json["alpha"].flag == true
     val saving = remember { Saving(close) }
     var color by remember { mutableStateOf(readColor(Settings.value(item).text) ?: Color.White) }
-    var typed by remember { mutableStateOf(TextFieldValue(color.hex())) }
+    var typed by remember { mutableStateOf(TextFieldValue(color.hex(), TextRange(0, color.hex().length))) }
     val show = { new: Color -> color = new; typed = TextFieldValue(new.hex()); saving.problem = null }
     val save = {
         val read = readColor(typed.text)
@@ -397,12 +412,12 @@ internal fun ColorDialog(item: Item, close: () -> Unit) = Dialog(item.title, ite
             Slider(
                 value = color.alpha,
                 onValueChange = { show(color.copy(alpha = (it * 100).roundToInt() / 100f)) },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Opacity" },
+                modifier = Modifier.fillMaxWidth().focusProperties { canFocus = false }.semantics { contentDescription = "Opacity" },
                 trackBrush = Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color.copy(alpha = 1f))),
             )
         }
         Field(
-            typed, { typed = it; saving.problem = null; readColor(it.text)?.let { read -> color = read } },
+            typed, { typed = it; saving.problem = null; readColor(it.text)?.let { read -> color = read } }, Modifier.focusRequester(rememberFirst()),
             wrong = saving.problem != null, leading = { Swatch(color, 28.dp) }, onEnter = save,
         )
     }
