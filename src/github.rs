@@ -16,8 +16,23 @@ pub struct Release {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    /// Like 2026-12-20T10:00:00Z.
+    #[serde(default)]
+    published_at: Option<String>,
     #[serde(default)]
     pub assets: Vec<Asset>,
+}
+
+impl Release {
+    pub fn asset(&self, name: &str) -> Option<&Asset> {
+        self.assets.iter().find(|a| a.name == name)
+    }
+
+    /// For how many seconds it has been out.
+    pub fn age(&self) -> Option<u64> {
+        let since: u64 = rusqlite::Connection::open_in_memory().ok()?.query_row("SELECT unixepoch(?1)", [self.published_at.as_ref()?], |r| r.get(0)).ok()?;
+        Some(crate::update::now().saturating_sub(since))
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -61,6 +76,11 @@ async fn ask<T: serde::de::DeserializeOwned>(http: &reqwest::Client, what: &str)
         bail!("GitHub had too many questions from this address, and answers again in {minutes} minutes");
     }
     answer.error_for_status()?.json().await.context("GitHub's answer was not understood")
+}
+
+/// Reads a small file of a release.
+pub async fn json<T: serde::de::DeserializeOwned>(http: &reqwest::Client, asset: &Asset) -> Result<T> {
+    Ok(http.get(&asset.url).timeout(Duration::from_secs(30)).send().await?.error_for_status()?.json().await?)
 }
 
 /// Downloads a file and compares it with its checksum. `progress` gets the percentage.
