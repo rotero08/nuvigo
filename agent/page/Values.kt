@@ -20,11 +20,11 @@ import org.jetbrains.skia.FontStyle
 
 /** A number is saved as it is and shown times `scale`, for example 0.055 as 5.5 %. */
 internal class Scale(item: Item) {
-    private val factor = BigDecimal.valueOf(item.json["scale"].number?.takeIf { it > 0 } ?: 1.0)
+    private val factor = BigDecimal.valueOf(item.json["scale"].number?.takeIf { it > 1e-6 } ?: 1.0)
     private val unit = item.json["unit"].text
     val min = item.json["min"].number
     val max = item.json["max"].number
-    val step = item.json["step"].number?.takeIf { it > 0 } ?: 1.0
+    val step = item.json["step"].number?.takeIf { it > 1e-6 } ?: 1.0
     val slides = item.json["slider"].flag == true && min != null && max != null && min < max
     private val decimals = item.json["decimals"].number?.toInt()?.coerceIn(0, 6)
         ?: (BigDecimal.valueOf(step) * factor).stripTrailingZeros().scale().coerceIn(0, 6)

@@ -2,6 +2,7 @@
 """Uses the settings page with a real mouse and keyboard on a hidden display, and looks at what is saved.
 
     python3 agent/page/preview/check.py --nuvio DIR                     with this build of nuvio-memento and its config file
+    python3 agent/page/preview/check.py --nuvio DIR --standin           what a program can do wrong, played by standin.py
     python3 agent/page/preview/check.py --nuvio DIR --only keys colours
     python3 agent/page/preview/check.py --nuvio DIR --built             does not compile the page again
 
@@ -14,12 +15,18 @@ import time
 import preview
 from preview import OUT, Preview
 from program import Program
+from standin import StandIn, item
 
 CHECKS, failed = [], []
 
 
 def check(function):
-    CHECKS.append(function)
+    CHECKS.append((function, False))
+    return function
+
+
+def check_standin(function):
+    CHECKS.append((function, True))
     return function
 
 
@@ -260,6 +267,86 @@ def templates(page):
 
 
 @check
+def records(page):
+    """The dictionaries, which go by their names."""
+    page.start("Dictionaries")
+    names = lambda: page.program.saved("dictionaries", "order")
+    place = lambda name: page.reach(name)["y"]
+    report("they are sorted by name at first", place("Made-up names") < place("Made-up verbs") < place("Made-up words"))
+    page.pull((1196, place("Made-up names") + 10), (1196, place("Made-up verbs") + 24))
+    report("a record can be dragged to another place", until(lambda: names() == ["Made-up verbs", "Made-up names", "Made-up words"]), names())
+    report("and stands there", until(lambda: place("Made-up verbs") < place("Made-up names")))
+    switch = next(n for n in page.tree() if "on" in n and abs(n["y"] - page.reach("Made-up words")["y"]) < 30)
+    page.hands.move(switch["x"], switch["y"])
+    page.hands.click()
+    page.saved("its switch works in the list", "dictionaries.disabled", ["Made-up words"])
+    page.click("Made-up words")
+    page.shows("a record opens", "On cards")
+    page.click("Move up")
+    report("and moves up", until(lambda: names() == ["Made-up verbs", "Made-up words", "Made-up names"]), names())
+    page.shows("it tells its place", "Place 2 of 3")
+    page.hands.key("Return")
+    report("Enter moves it on", until(lambda: names() == ["Made-up words", "Made-up verbs", "Made-up names"]), names())
+    report("at the top the focus goes to the other way", until(lambda: page.focus == "Move down"), page.focus)
+    page.click("Remove")
+    page.shows("removing asks first", "Cancel")
+    page.hands.key("Escape")
+    page.shows("Escape keeps it", "On cards")
+    page.click("Remove")
+    page.click("Remove", last=True)
+    page.shows("a removed one leads back to the list", "Made-up words", gone=True)
+    page.shows("where the others are", "Made-up names")
+    file = page.program.home / "Made-up words.zip"
+    page.click("Add a dictionary")
+    page.write("/nothing/here.zip")
+    page.hands.key("Return")
+    page.shows("a mistake is explained in the dialog", "here.zip", exact=False)
+    page.clear()
+    page.write(str(file))
+    page.hands.key("Return")
+    page.shows("a dictionary is added from its file", "Made-up words")
+
+
+@check
+def sources(page):
+    """They go by their numbers, which change when they move."""
+    page.start("Word audio")
+    names = lambda: [s["name"] for s in page.program.saved("audio", "sources")]
+    before = names()
+    page.click("Add a source")
+    page.write("http://127.0.0.1:1/{term}.mp3")
+    page.hands.key("Return")
+    report("a source is added", until(lambda: len(names()) == len(before) + 1), names())
+    page.shows("and opens, to be filled in", "Not a recording")
+    page.click("Name")
+    page.write("Mine")
+    page.hands.key("Return")
+    report("its name can be changed", until(lambda: names()[-1] == "Mine"), names())
+    page.click("Move up")
+    report("it moves", until(lambda: names()[-2:] == ["Mine", before[-1]]), names())
+    page.shows("and the page stays with it", "http://127.0.0.1:1/{term}.mp3")
+    page.click("Remove")
+    page.click("Remove", last=True)
+    report("it is removed, and nothing else", until(lambda: names() == before), names())
+    page.shows("the list is shown again", "Add a source")
+
+
+@check
+def profiles(page):
+    """Actions that ask for a text or for a confirmation first."""
+    page.start("Cards")
+    page.click("New profile")
+    page.write("Reading")
+    page.hands.key("Return")
+    page.saved("an action gets the text it asks for", "anki.profile", "Reading")
+    page.click("This profile")
+    page.shows("another one asks whether it is meant", "Cancel")
+    report("with the focus on the button that does it", until(lambda: page.focus not in ("", "Cancel")), page.focus)
+    page.hands.key("Return")
+    page.saved("and does it", "anki.profile", "default")
+
+
+@check
 def actions(page):
     page.start("Updates and files")
     page.click("Open")
@@ -271,6 +358,7 @@ def actions(page):
 def outside(page):
     """The file is changed by hand while the page is open."""
     page.start("Looking words up")
+    page.reach("Longest text to search")
     text = page.program.config.read_text(encoding="utf-8")
     page.program.config.write_text(text.replace("max-length = 24", "max-length = 31"), encoding="utf-8")
     page.shows("a change in the file shows up", "31 characters")
@@ -334,21 +422,169 @@ def searching(page):
     page.shows("and an empty search shows the pages again", "Looking words up")
 
 
+@check_standin
+def mistakes(page):
+    """The program refuses a change."""
+    page.program.fail = {"search.pause": "The settings file cannot be written.", "popup.width": "This is too wide for the screen."}
+    page.start("Looking words up")
+    page.click("Pause while the popup is open")
+    page.shows("the reason stands next to the setting", "The settings file cannot be written.")
+    switch = next(n for n in page.tree() if n.get("on") and abs(n["y"] - page.reach("Pause while the popup is open")["y"]) < 40)
+    report("which shows what is saved", switch["on"] == "On", switch)
+    page.program.fail = {"popup.width": "This is too wide for the screen."}
+    page.click("Pause while the popup is open")
+    page.shows("the reason goes away when it works", "The settings file cannot be written.", gone=True)
+    page.start("Popup")
+    page.click("Width")
+    page.write("900")
+    page.hands.key("Return")
+    page.shows("a dialog stays open with the reason", "This is too wide for the screen.")
+    page.shows("and with what was typed", "900")
+    page.program.fail = {}
+    page.hands.key("Return")
+    page.shows("and closes when it works", "Cancel", gone=True)
+    page.shows("the new number is there", "900 px")
+
+
+@check_standin
+def tidings(page):
+    page.program.notices = [{"level": "error", "text": "Line 12 of the settings file cannot be read."}, {"level": "info", "text": "JMdict was added."}, {"text": "Without a level."}, {"level": 7}]
+    page.program.jobs = [{"id": "a", "title": "Adding JMdict", "progress": 0.4}, {"id": "b", "title": "Downloading", "progress": None}]
+    page.program.news()
+    page.start()
+    page.shows("notices are on top", "Line 12 of the settings file cannot be read.")
+    page.shows("jobs too, with how far they are", "40%")
+    page.picture("tidings")
+    page.program.jobs[0]["progress"] = 0.9
+    page.program.news()
+    page.shows("and they move on", "90%")
+    page.click("Close")
+    page.shows("good news can be closed", "JMdict was added.", gone=True)
+    page.shows("what is wrong stays", "Line 12 of the settings file cannot be read.")
+    page.program.notices, page.program.jobs = [], []
+    page.program.news()
+    page.shows("until they are done", "Downloading", gone=True)
+
+
+@check_standin
+def staying(page):
+    """News arrive while somebody is in the middle of the page."""
+    page.program.pages[1]["groups"][1]["items"] += [item("switch", f"more.{n}", f"One more, number {n}", False) for n in range(20)]
+    page.program.news()
+    page.start("Popup")
+    page.click("One more, number 15")
+    time.sleep(0.4)
+    before = page.find("One more, number 15")["y"]
+    for _ in range(3):
+        page.program.news()
+        time.sleep(0.3)
+    report("the page stays where it was scrolled to", page.find("One more, number 15")["y"] == before, (before, page.find("One more, number 15")))
+    report("and the focus stays", page.focus.startswith("One more, number 15"), page.focus)
+    page.program.requests.clear()
+    node = page.find("One more, number 15")
+    page.hands.move(node["x"], node["y"])
+    page.hands.click(times=5)
+    report("five quick clicks are five changes", until(lambda: len(page.program.requests) == 5), page.program.requests)
+    time.sleep(0.4)
+    switch = next(n for n in page.tree() if n.get("on") and abs(n["y"] - node["y"]) < 30)
+    report("and the last one counts", (switch["on"] == "On") == page.program.find("more.15")["value"], switch)
+
+
+@check_standin
+def waiting(page):
+    page.start("Updates and files")
+    page.program.requests.clear()
+    page.program.slow = 1.5
+    node = page.reach("Look now")
+    page.hands.move(node["x"], node["y"])
+    page.hands.click(times=3)
+    time.sleep(0.6)
+    report("an action that is under way does not start again", len(page.program.requests) == 1, page.program.requests)
+    page.shows("its message shows up", "Done")
+    page.program.slow = 0.2
+    page.click("Bring settings from Memento")
+    page.shows("a question comes first", "This replaces the settings here", exact=False)
+    page.click("Cancel")
+    page.click("Bring settings from Memento")
+    page.click("Import", last=True)
+    report("then it is done, once", until(lambda: page.program.requests[1:] == [{"do": "import"}]), page.program.requests)
+
+
+@check_standin
+def silence(page):
+    page.start("Looking words up")
+    page.program.close()
+    page.shows("the page says that nobody answers", "The study tools do not answer")
+    page.picture("silence")
+    page.click("Kanji only")
+    page.shows("a change that is lost says so", "nuvio-memento does not answer", exact=False)
+    page.program.start()
+    page.click("Try again")
+    page.shows("it comes back", "The study tools do not answer", gone=True)
+    page.click("Kanji only")
+    report("and works again", until(lambda: page.program.find("search.kanji-only")["value"] is True), page.program.find("search.kanji-only"))
+
+
+@check_standin
+def nonsense(page):
+    """Nothing that arrives may close Nuvio."""
+    twice = [{"id": "same", "title": "One"}, {"id": "same", "title": "Two", "items": None, "on": "nothing"}, {"title": 5}, None, {}]
+    odd = [
+        {}, None, 7, {"kind": "switch"}, item("switch", "odd.1", "Not a switch", "yes"), item("number", "odd.2", "No number", "many", min="a", max=None, step=0, slider=True),
+        item("number", "odd.3", "Upside down", 5, min=10, max=1, step=-3, slider=True, decimals=99, scale=0), item("number", "odd.4", "Huge", 1e300, min=-1e300, max=1e300, step=1e-300, slider=True),
+        item("choice", "odd.5", "Nothing to choose", "x", choices=None), item("choice", "odd.6", "Odd choices", 3, choices=[None, {}, {"value": 1}, {"value": 1}], fonts=True, free=True),
+        item("color", "odd.7", "No colour", "blue"), item("key", "odd.8", "Keys", "Ctrl+"), item("key", "odd.8", "Keys again", [None, "", "A+B+C", "+"]), item("template", "odd.9", "Markers", None, markers="none"),
+        item("text", "odd.10", "Long " * 60, "word " * 300, note="note " * 200), item("text", "odd.11", "", "", long="maybe"), item("lines", "odd.12", "Lines", "one"),
+        item("action", "odd.13", "Without a request", ask="what", confirm=True), item("dance", "odd.14", "Unknown kind", {"a": 1}), item("info", "odd.15", "Line", "a\nb\nc" * 40, state="purple"),
+        {**item("records", "odd.16", "Records"), "movable": True, "records": twice, "add": {}}, {**item("records", "odd.16", "Again"), "records": twice, "add": []}, {**item("records", "odd.17", "None"), "records": None},
+    ]
+    page.program.pages.insert(0, {"id": "odd", "title": "Odd", "note": 5, "icon": None, "groups": [{"items": odd}, {"id": "x", "title": None, "items": None}, None, {}, {"title": "Records", "items": [odd[-3]]}]})
+    page.program.pages.insert(1, {"id": "odd", "title": "Odd again", "groups": "none"})
+    page.program.pages += [None, {}, 5]
+    page.program.news()
+    page.start("Odd")
+    page.shows("an odd page is drawn", "Not a switch")
+    for title in ["Upside down", "Huge", "No number"]:
+        page.click(title)
+        page.shows(f"“{title}” opens", "Cancel")
+        page.hands.key("Escape")
+    for title in ["Nothing to choose", "Odd choices"]:
+        page.click(title)
+        page.shows(f"“{title}” opens", "Done")
+        page.hands.key("Escape")
+    for title in ["No colour", "Keys again", "Markers", "Lines"]:
+        page.click(title)
+        page.shows(f"“{title}” opens", "Save")
+        page.click("Cancel")
+    page.click("Without a request")
+    page.hands.key("Escape")
+    page.reach("Unknown kind")
+    page.click("Two", last=True)
+    page.shows("so does one of two records with the same name", "Place 1 of 4")
+    page.start()
+    page.program.pages = []
+    page.program.news()
+    page.shows("no pages at all", "Odd again", gone=True)
+    report("the window is still there", page.process.poll() is None)
+
+
 def main():
     options = argparse.ArgumentParser(usage=__doc__)
     options.add_argument("--nuvio", required=True)
     options.add_argument("--built", action="store_true")
+    options.add_argument("--standin", action="store_true")
     options.add_argument("--only", nargs="+")
     chosen = options.parse_args()
     preview.tidy()
     if not chosen.built:
         preview.build(chosen.nuvio)
-    program = Program(chosen.nuvio, OUT / f"check-{os.getpid()}")
+    program = StandIn() if chosen.standin else Program(chosen.nuvio, OUT / f"check-{os.getpid()}")
     page = None
     try:
         page = Page(chosen.nuvio, program)
-        for one in CHECKS:
-            if chosen.only and one.__name__ not in chosen.only:
+        said = (OUT / "preview.txt").read_text(encoding="utf-8", errors="replace")
+        for one, standin in CHECKS:
+            if standin != chosen.standin or chosen.only and one.__name__ not in chosen.only:
                 continue
             print(f"\n{one.__name__}")
             known = len(failed)
@@ -356,6 +592,11 @@ def main():
                 one(page)
             except Exception as problem:  # the next check can still work
                 report(one.__name__, False, repr(problem)[:600])
+            page.log.flush()
+            heard, said = said, (OUT / "preview.txt").read_text(encoding="utf-8", errors="replace")
+            wrong = [line for line in said[len(heard):].split("\n") if "Exception" in line]
+            if wrong:
+                report("nothing goes wrong inside", False, wrong[0][:300])
             if len(failed) > known:
                 page.picture(f"failed-{one.__name__}")
     finally:

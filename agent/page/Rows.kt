@@ -200,7 +200,7 @@ internal fun ActionRow(item: Item, wide: Boolean, icon: ImageVector? = null, don
     if (step == "confirm") ConfirmDialog(item.title, question, button, destructive = false, close = { step = "" }, act = act)
     if (step == "ask" && ask != null) TextDialog(
         ask["title"].text.ifEmpty { item.title }, null, start = ask["value"].text, close = { step = "" }, button = button, placeholder = ask["placeholder"].text,
-    ) { text, answered -> Settings.act(item, text) { finish(it); answered(it) } }
+    ) { text, answered -> Settings.act(item, text) { if (it == null) done?.invoke(); answered(it) } }
 }
 
 /** Nothing to press. A long text gets the whole width. */
@@ -245,8 +245,11 @@ private fun Remark(text: String, icon: ImageVector, color: Color, wide: Boolean)
 }
 
 /** Closes a part of the gap that the row above leaves. */
-private fun Modifier.pullUp(by: Dp) = layout { measurable, constraints ->
+private fun Modifier.pullUp(by: Dp) = shorter(by, up = true)
+
+/** Closes a part of the gap to what comes next, or with [up] to what is above. */
+internal fun Modifier.shorter(by: Dp, up: Boolean = false) = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
-    val up = by.roundToPx()
-    layout(placeable.width, (placeable.height - up).coerceAtLeast(0)) { placeable.place(0, -up) }
+    val less = by.roundToPx().coerceAtLeast(0)
+    layout(placeable.width, (placeable.height - less).coerceAtLeast(0)) { placeable.place(0, if (up) -less else 0) }
 }

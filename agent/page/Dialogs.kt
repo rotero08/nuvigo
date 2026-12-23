@@ -117,7 +117,7 @@ private fun Button(
 ) = DialogButton(text, onClick, modifier.nuvioFocusBorder(MaterialTheme.nuvio.shapes.button), style, enabled, loading)
 
 @Composable
-private fun Round(onClick: () -> Unit, icon: ImageVector, name: String) = IconButton(onClick, Modifier.nuvioFocusBorder(CircleShape)) {
+internal fun Round(onClick: () -> Unit, icon: ImageVector, name: String) = IconButton(onClick, Modifier.nuvioFocusBorder(CircleShape)) {
     Icon(icon, name, tint = MaterialTheme.nuvio.colors.textMuted)
 }
 

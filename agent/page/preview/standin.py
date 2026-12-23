@@ -133,7 +133,9 @@ WORD = choices(
 class StandIn:
     def __init__(self):
         self.requests, self.jobs, self.notices, self.revision = [], [], [], 1
-        self.changed, self.quiet, self.fail = threading.Condition(), False, {}
+        # Answers that are errors, by the id they are about, and how long actions take.
+        self.fail, self.slow = {}, 0.5
+        self.changed = threading.Condition()
         self.pages = [{"id": p[0], "title": p[1], "note": p[2], "icon": p[3], "groups": [{"id": g[0], "title": g[1], "note": g[2], "items": copy.deepcopy(g[3])} for g in p[4]]} for p in PAGES]
         answer = self.answer
 
@@ -148,13 +150,21 @@ class StandIn:
             def log_message(self, *_):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.handler, self.port = Handler, 0
+        self.start()
+        self.url = f"http://127.0.0.1:{self.port}/secret"
+
+    def start(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), self.handler)
         self.server.daemon_threads = True
+        self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}/secret"
 
     def close(self):
+        """Nobody answers any more. `start` brings it back."""
         self.server.shutdown()
+        self.server.server_close()
+        self.news()
 
     def settings(self):
         return {"revision": self.revision, "version": "0.2.0", "pages": self.pages, "markers": {"word": WORD, "kanji": WORD[:3]}, "jobs": self.jobs, "notices": self.notices}
@@ -196,7 +206,7 @@ class StandIn:
                 if what == "move":
                     records.insert(request["to"], record)
         else:
-            time.sleep(0.5)
+            time.sleep(self.slow)
             return {"settings": self.settings(), "message": "Done"}
         self.news()
         return {"settings": self.settings()}
