@@ -832,6 +832,41 @@ def panel_texts():
     configure()
 
 
+def panel_lists():
+    names = lambda: js("[...panel.sheet.querySelectorAll('.record .name')].filter(n => !n.closest('.inside')).map(n => n.textContent)")
+    record = ".settings .record:nth-child({})"
+    open_page("Dictionaries")
+    press("dictionaries.add", ".push")
+    until(lambda: js("Boolean(panel.answer)"))
+    nuvio.hands.type(f"{nuvio.dictionary('Fourth', files.WORDS)}\n")
+    check("a dictionary is added by the path of its file", until(lambda: names() == ["First", "Fourth"], 10), lambda: (names(), said("dictionaries.add")))
+    picture("settings-dictionaries")
+    click(f"{record.format(1)} .switch")
+    check("one is turned off", until(lambda: setting("dictionaries.disabled") == ["First"]), lambda: setting("dictionaries"))
+    click(f"{record.format(1)} .switch")
+    until(lambda: not setting("dictionaries.disabled"))
+    go(f"spot('{record.format(1)} .grip')")
+    nuvio.hands.button(1, True)
+    x, y = js(f"spot('{record.format(2)} .grip')")
+    nuvio.hands.move(x, y + 12)
+    picture("settings-moving")
+    nuvio.hands.button(1, False)
+    check("they can be put in another order", until(lambda: names() == setting("dictionaries.order") == ["Fourth", "First"]), lambda: (names(), setting("dictionaries")))
+    js(f"above.root.querySelector('{record.format(1)} .grip').focus(), 0")
+    key("Down")
+    held = lambda: js("above.root.activeElement?.closest('.record')?.querySelector('.name').textContent")
+    check("also by the keyboard, which stays with what it moves", until(lambda: names() == setting("dictionaries.order") == ["First", "Fourth"]) and held() == "Fourth", lambda: (names(), held()))
+    click(f"{record.format(2)} .handle")
+    until(lambda: js("panel.opened.size") == 1)
+    js(f"above.root.querySelector('{record.format(2)}').scrollIntoView({{ block: 'center' }}), 0")
+    click(f"{record.format(2)} .foot .push")
+    until(lambda: js("Boolean(panel.answer)"))
+    picture("settings-question")
+    click(".question .main")
+    check("and removed", until(lambda: names() == ["First"]), names)
+    configure()
+
+
 def panel_follows():
     size, bold = "subtitle.primary.size", "subtitle.primary.bold"
     open_page("First subtitle")
@@ -941,7 +976,7 @@ def installing():
     check("it uninstalls itself", until(lambda: not copy.program.exists() and not copy.entry.exists(), 20), said)
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_follows, panel_by_keyboard, dictionaries, flags, updates, installing]
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, flags, updates, installing]
 
 
 def start_again():
