@@ -14,12 +14,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,14 +56,10 @@ import com.nuvio.app.features.settings.SettingsSidebarItem
 import com.nuvio.app.features.settings.settingsSearchRootContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import nuviomemento.agent.Settings
 import nuviomemento.page.StudyTools
 import nuviomemento.page.StudyToolsPane
 
 private const val NOTE = "Looking words up, subtitles, cards and sound"
-
-/** Our pages threw an exception, so they are not offered again. */
-private var broken by mutableStateOf(false)
 
 /** Whether the study tools are open in a settings screen. It lives as long as Nuvio's own choice of a page. */
 private class Door(open: Boolean) {
@@ -77,16 +71,12 @@ private class Door(open: Boolean) {
         private set
 
     /** Every visit starts at the first page. */
-    private var visit by mutableIntStateOf(0)
+    var visit by mutableIntStateOf(0)
+        private set
 
     /** What a click on the selected category does: it leaves Nuvio's page and search. */
     var home: () -> Unit = {}
     val entry = FocusRequester()
-
-    /** Keeps what is open and typed when the window becomes narrow or wide. */
-    val pane = movableContentOf<Dp, Dp, Boolean, (() -> Unit)?> { top, bottom, narrow, leave ->
-        key(visit) { StudyToolsPane(top, bottom, narrow, leave) }
-    }
 
     fun enter(fromSearch: Boolean = false) {
         this.fromSearch = fromSearch
@@ -95,11 +85,6 @@ private class Door(open: Boolean) {
     }
 
     fun leave() {
-        open = false
-    }
-
-    fun fail() {
-        broken = true
         open = false
     }
 }
@@ -127,9 +112,9 @@ fun sidebarItem(label: String, icon: ImageVector, selected: Boolean, onClick: ()
             door.leave()
             onClick()
         },
-        modifier = if (last && !broken) Modifier.focusProperties { down = door.entry }.then(modifier) else modifier,
+        modifier = if (last && !Net.torn) Modifier.focusProperties { down = door.entry }.then(modifier) else modifier,
     )
-    if (last && !broken) {
+    if (last && !Net.torn) {
         SettingsSidebarItem(
             label = StudyTools.title,
             icon = StudyTools.icon,
@@ -156,7 +141,7 @@ fun sidebarItem(label: String, icon: ImageVector, selected: Boolean, onClick: ()
 fun content(holder: SaveableStateHolder, key: Any, content: @Composable () -> Unit, chrome: Any?, toTop: Any?, narrow: Boolean) {
     val door = LocalDoor.current
     val root = key == SettingsPage.Root.name
-    if (door.open && root) {
+    if (door.open && root && !Net.torn) {
         Open(door, chrome as Dp?, toTop as Flow<*>?, narrow)
     } else {
         // Something asked for one of Nuvio's own pages.
@@ -170,15 +155,7 @@ private fun Open(door: Door, chrome: Dp?, toTop: Flow<*>?, narrow: Boolean) {
     val insets = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val spacing = MaterialTheme.nuvio.spacing
     val leave: (() -> Unit)? = if (narrow || door.fromSearch) door::leave else null
-    // Before anything of the page is composed.
-    val net = remember { Net(door::fail) }
-    DisposableEffect(net) {
-        Settings.shown = true
-        onDispose {
-            Settings.shown = false
-            net.remove()
-        }
-    }
+    remember { Net.Page(door::leave) }
     // Before the ones of the page itself, which are asked first then.
     PlatformBackHandler(enabled = leave != null && LocalScreenActive.current, onBack = door::leave)
     // Like Nuvio does it for a page of its own that opens.
@@ -192,12 +169,10 @@ private fun Open(door: Door, chrome: Dp?, toTop: Flow<*>?, narrow: Boolean) {
     LaunchedEffect(toTop) {
         toTop?.collect { if (narrow) door.leave() else door.enter() }
     }
+    val top = chrome ?: if (narrow) spacing.screenTop + insets + nuvioPlatformExtraTopPadding else max(insets + 24.dp, 48.dp) + 64.dp
+    val bottom = if (narrow) nuvioSafeBottomPadding() else LocalNuvioBottomNavigationOverlayPadding.current
     Box(Modifier.fillMaxSize().nuvioContentEntry()) {
-        if (narrow) {
-            door.pane(chrome ?: (spacing.screenTop + insets + nuvioPlatformExtraTopPadding), nuvioSafeBottomPadding(spacing.screenBottom), true, leave)
-        } else {
-            door.pane(chrome ?: (max(insets + 24.dp, 48.dp) + 64.dp), 40.dp + LocalNuvioBottomNavigationOverlayPadding.current, false, leave)
-        }
+        key(door.visit) { StudyToolsPane(top, bottom, narrow, leave) }
     }
 }
 
@@ -207,7 +182,7 @@ fun list(list: LazyListScope): LazyListScope = object : LazyListScope by list {
         list.item(key, contentType, content)
         if (key == SettingsCategory.entries.last().name) list.item(key = "nuvio-memento") {
             val door = LocalDoor.current
-            if (!broken) SettingsGroup(isTablet = false) {
+            if (!Net.torn) SettingsGroup(isTablet = false) {
                 SettingsNavigationRow(title = StudyTools.title, description = NOTE, icon = StudyTools.icon, isTablet = false, onClick = { door.enter() })
             }
         }
@@ -231,7 +206,7 @@ internal fun LazyListScope.search(
         query = query,
         entries = {
             door = LocalDoor.current
-            if (broken) entries() else entries() + SettingsSearchEntry("nuvio-memento", StudyTools.title, NOTE, StudyTools.title, "", StudyTools.title, StudyTools.icon, ours)
+            if (Net.torn) entries() else entries() + SettingsSearchEntry("nuvio-memento", StudyTools.title, NOTE, StudyTools.title, "", StudyTools.title, StudyTools.icon, ours)
         },
         isTablet = isTablet,
         showSearchField = showSearchField,

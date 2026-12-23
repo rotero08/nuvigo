@@ -1,6 +1,10 @@
 package nuviomemento.door
 
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.awt.ComposeWindow
@@ -10,48 +14,87 @@ import javax.swing.Timer
 import nuviomemento.agent.Settings
 
 /**
- * Keeps Nuvio's window open when something in our pages throws, by closing our pages instead. Without this, Compose
- * shows the exception in a dialog and closes the window.
+ * Keeps Nuvio's window open when something in our pages throws, by closing our pages. Without this, Compose shows
+ * the exception in a dialog and closes the window.
  *
- * Exceptions while composing are held back in a mode that Compose has for tools that change a running program. It is
- * internal, so it is called by name, and without it only the exceptions of clicks and keys are caught. Exceptions
- * while measuring and drawing leave a window that cannot be used, so they stay with Compose.
+ * Compose has a mode for tools that change a running program, in which it holds back what was thrown while composing.
+ * It is internal, so it is called by name, and without it only clicks and keys are covered. After an exception while
+ * measuring or drawing the window cannot be used any more, so that stays with Compose.
  */
 @OptIn(ExperimentalComposeUiApi::class)
-internal class Net(private val close: () -> Unit) {
-    private val before = Window.getWindows().filterIsInstance<ComposeWindow>().associateWith { it.exceptionHandler }
-    private val timer = Timer(100) { errors().firstOrNull()?.let(::caught) }
+internal object Net {
+    /** Our pages could not be drawn, so they are not offered again. */
+    var torn by mutableStateOf(false)
+        private set
 
-    init {
-        live("setHotReloadEnabled", true)
-        timer.start()
-        for ((window, handler) in before) {
-            window.exceptionHandler = WindowExceptionHandler { t ->
-                if (Settings.ours(t) && fromInput(t)) caught(t) else handler?.onException(t) ?: throw t
+    private val pages = mutableListOf<Page>()
+    private var handlers = emptyMap<ComposeWindow, WindowExceptionHandler?>()
+    private val timer = Timer(100) { look() }
+    private var held: Throwable? = null
+    private var tries = 0
+    private var quiet = 0
+
+    /** Has to be remembered before anything of the page is composed. */
+    class Page(val close: () -> Unit) : RememberObserver {
+        init { if (pages.isEmpty()) spread(); pages += this }
+        override fun onRemembered() = Unit
+        override fun onForgotten() = gone()
+        override fun onAbandoned() = gone()
+        private fun gone() { if (pages.remove(this) && pages.isEmpty() && held == null) fold() }
+    }
+
+    private fun spread() {
+        Settings.shown = true
+        handlers = Window.getWindows().filterIsInstance<ComposeWindow>().associateWith { it.exceptionHandler }
+        for ((window, handler) in handlers) window.exceptionHandler = WindowExceptionHandler { t ->
+            if (Settings.ours(t) && byHand(t)) {
+                Settings.log(t)
+                pages.toList().forEach { it.close() }
+            } else {
+                handler?.onException(t) ?: throw t
             }
         }
+        live("setHotReloadEnabled", true)
+        timer.start()
     }
 
-    fun remove() {
+    private fun fold() {
         timer.stop()
-        for ((window, handler) in before) window.exceptionHandler = handler
         live("setHotReloadEnabled", false)
+        for ((window, handler) in handlers) window.exceptionHandler = handler
+        handlers = emptyMap()
+        Settings.shown = false
+        held = null
     }
 
-    private fun caught(t: Throwable) {
-        timer.stop()
-        Settings.failed(t)
-        // Compose goes on where it was, now without our pages, and draws again what it had put aside.
+    private fun look() {
+        val error = errors().firstOrNull()
+        if (error == null) {
+            if (held == null) return
+            // It goes well without our pages. Compose has put aside what it was drawing, and has to begin it again.
+            if (quiet++ == 0) live("invalidateGroupsWithKey", 0) else if (quiet > 3) fold()
+            return
+        }
+        quiet = 0
+        if (held == null) {
+            held = error
+            tries = 0
+            Settings.failed(error)
+        }
+        val handler = handlers.values.firstOrNull()
+        if (tries++ == 10) {
+            // Something else is broken, and that ends in Nuvio's own way.
+            fold()
+            handler?.onException(error)
+            return
+        }
         live("clearErrors")
-        close()
+        torn = true
         Snapshot.sendApplyNotifications()
-        live("invalidateGroupsWithKey", 0)
-        remove()
-        // Something else is broken. That is for Nuvio's own way to end.
-        errors().firstOrNull()?.let { before.values.firstOrNull()?.onException(it) }
     }
 
-    private fun fromInput(t: Throwable): Boolean {
+    /** Whether it happened in a click or a key, and not while Compose was working on what followed. */
+    private fun byHand(t: Throwable): Boolean {
         val where = t.stackTrace.map { it.methodName }
         return where.any { it in setOf("onMouseEvent", "onMouseWheelEvent", "onKeyEvent") } && where.none { "measure" in it.lowercase() || "compose" in it.lowercase() }
     }

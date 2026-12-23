@@ -6,13 +6,20 @@ import androidx.compose.ui.semantics.SemanticsOwner;
 import androidx.compose.ui.semantics.SemanticsProperties;
 import androidx.compose.ui.semantics.SemanticsPropertyKey;
 import java.awt.Window;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.MethodModel;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.ProtectionDomain;
 import java.util.List;
 import java.util.Scanner;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
@@ -25,7 +32,8 @@ public final class Probe {
                 try (Socket caller = server.accept()) {
                     String[] words = new Scanner(caller.getInputStream(), StandardCharsets.UTF_8).nextLine().split(" ");
                     AtomicReference<String> answer = new AtomicReference<>("");
-                    SwingUtilities.invokeAndWait(() -> answer.set(answer(words)));
+                    if (words[0].equals("break")) answer.set(damage(inst, words[1], words[2]));
+                    else SwingUtilities.invokeAndWait(() -> answer.set(answer(words)));
                     caller.getOutputStream().write(answer.get().getBytes(StandardCharsets.UTF_8));
                 } catch (Exception e) {
                     System.err.println("probe: " + e);
@@ -49,6 +57,36 @@ public final class Probe {
             return out.append("]").toString();
         }
         return "[]";
+    }
+
+    /** From now on this method throws, as if there was a mistake in it. Returns how many methods have the name. */
+    private static String damage(Instrumentation inst, String name, String method) throws Exception {
+        Class<?> wanted = Class.forName(name, false, ClassLoader.getSystemClassLoader());
+        AtomicInteger changed = new AtomicInteger();
+        ClassFileTransformer damage = new ClassFileTransformer() {
+            @Override
+            public byte[] transform(ClassLoader loader, String file, Class<?> known, ProtectionDomain domain, byte[] bytes) {
+                if (known != wanted) return null;
+                ClassFile format = ClassFile.of();
+                ClassDesc exception = ClassDesc.of("java.lang.IllegalStateException");
+                return format.transformClass(format.parse(bytes), (type, element) -> {
+                    if (element instanceof MethodModel m && m.methodName().equalsString(method) && m.code().isPresent()) {
+                        changed.incrementAndGet();
+                        type.withMethodBody(m.methodName(), m.methodType(), m.flags().flagsMask(), code -> code.new_(exception).dup().ldc("made by the check")
+                            .invokespecial(exception, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void.insertParameterTypes(0, ConstantDescs.CD_String)).athrow());
+                    } else {
+                        type.with(element);
+                    }
+                });
+            }
+        };
+        inst.addTransformer(damage, true);
+        try {
+            inst.retransformClasses(wanted);
+        } finally {
+            inst.removeTransformer(damage);
+        }
+        return changed.toString();
     }
 
     private static void describe(SemanticsNode node, StringBuilder out) {
