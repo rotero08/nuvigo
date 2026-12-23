@@ -129,6 +129,13 @@ const NEEDS: &[Need] = &[
         ours: "agent/src/nuviomemento/agent/UpdaterTransformer.java",
         theirs: "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/updater/AppUpdaterPlatform.desktop.kt",
     },
+    Need {
+        name: "settings",
+        vital: false,
+        expects: "Nuvio's settings screen and the building blocks of its pages, for the page \"Study tools\" in Nuvio's own settings",
+        ours: "agent/src/nuviomemento/agent/SettingsTransformer.java, agent/door/, agent/page/",
+        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ (SettingsScreen.kt, SettingsComponents.kt)",
+    },
 ];
 
 /// Something the mod needs and did not find.
