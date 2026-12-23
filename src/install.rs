@@ -318,16 +318,16 @@ mod system {
         Ok(())
     }
 
-    /// A running program cannot remove itself, so a hidden prompt does it a moment later.
+    /// A program that runs cannot be removed. Something hidden waits until the last one has ended, which
+    /// may take a while: the uninstaller keeps its window open, and Nuvio may be running.
     pub fn remove_program(program: &Path) -> Result<()> {
-        use std::os::windows::process::CommandExt;
-        const NO_WINDOW: u32 = 0x0800_0000;
-        let folder = program.parent().context("no folder")?;
-        Command::new("cmd")
-            .raw_arg(format!("/C ping -n 3 127.0.0.1 >nul & rmdir /S /Q \"{}\"", folder.display()))
-            .current_dir(std::env::temp_dir())
-            .creation_flags(NO_WINDOW)
-            .spawn()?;
+        let script = "$folder = Split-Path $env:NM_PROGRAM; \
+                      Get-Process nuvio-memento -ErrorAction SilentlyContinue | Where-Object Path -eq $env:NM_PROGRAM | Wait-Process; \
+                      foreach ($i in 1..20) { if (Test-Path $folder) { Start-Sleep -Milliseconds 300; \
+                      Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue } }";
+        let mut command = Command::new("powershell");
+        command.args(["-NoProfile", "-NonInteractive", "-Command", script]).env("NM_PROGRAM", program).current_dir(std::env::temp_dir());
+        crate::desktop::hidden(&mut command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
         Ok(())
     }
 }

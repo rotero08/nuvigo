@@ -111,7 +111,9 @@ pub fn main() -> ExitCode {
     let quiet = first.as_deref() == Some("run") || (first.is_none() && install::is_installed_copy());
     let own_window = window::open(!quiet);
     let cli = Cli::try_parse();
-    let from_menu = matches!(cli, Ok(Cli { task: None | Some(Task::Run { .. } | Task::Install) })) && !desktop::has_terminal();
+    // A double click on the downloaded file opens a window on Windows. Elsewhere nobody sees what it prints.
+    let installs = cfg!(not(windows)) && matches!(cli, Ok(Cli { task: None | Some(Task::Install) }));
+    let unseen = (quiet || installs) && !desktop::has_terminal();
     let result = cli.map_err(anyhow::Error::from).and_then(|cli| work(cli.task));
     let code = match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -121,7 +123,7 @@ pub fn main() -> ExitCode {
                 ExitCode::from(usage.exit_code() as u8)
             }
             None => {
-                if from_menu {
+                if unseen {
                     desktop::fail(&format!("{e:#}"))
                 } else {
                     eprintln!("Error: {e:#}")

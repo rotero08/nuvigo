@@ -58,13 +58,12 @@ pub fn fail(text: &str) {
     start(Command::new("notify-send").args(["--app-name", TITLE, "--icon", "dialog-error", "--urgency", "critical", TITLE, text]));
 }
 
-/// Good news after an installation started with a double click. In a terminal the text is enough.
+/// Good news after an installation started with a double click. In a terminal the text is enough,
+/// and on Windows there always is one.
 pub fn done(text: &str) {
     println!("{text}");
+    #[cfg(not(windows))]
     if !has_terminal() {
-        #[cfg(windows)]
-        message_box(text, windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION);
-        #[cfg(not(windows))]
         show(text);
     }
 }

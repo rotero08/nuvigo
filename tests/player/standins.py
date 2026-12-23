@@ -99,10 +99,12 @@ class Anki:
 
 
 class Site:
-    """The video, two recordings of every word, a subtitle file like the ones addons offer, and GitHub's list of Nuvio versions."""
+    """The video, two recordings of every word, a subtitle file like the ones addons offer, and GitHub's lists of versions."""
 
     def __init__(self):
         self.asked, self.releases = [], []
+        # A new version of nuvio-memento: the file, and the list with it.
+        self.newer, self.own = None, []
         outer = self
 
         class Handler(Server):
@@ -115,6 +117,10 @@ class Site:
                     self.answer({"type": "audioSourceList", "audioSources": sources})
                 elif path == "/test.mkv":
                     self.answer(files.VIDEO.read_bytes(), "video/x-matroska")
+                elif path == "/newer":
+                    self.answer(outer.newer.read_bytes(), "application/octet-stream")
+                elif path.endswith("/nuvio-memento/releases"):
+                    self.answer(outer.own)
                 elif path.endswith("/releases"):
                     self.answer(outer.releases)
                 elif path == "/third.srt":
