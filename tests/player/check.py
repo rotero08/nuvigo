@@ -91,6 +91,9 @@ class Nuvio:
         MOD.joinpath("config").mkdir(parents=True, exist_ok=True)
         self.config = MOD / "config" / "config.toml"
         self.settings = CONFIG.format(anki=self.anki.port, site=self.site.port, nuvio=path)
+        if LINUX:
+            # Xvfb has no refresh rate. mpv 0.41 asks for it again and again then, and hardly gets to draw.
+            self.settings += "[mpv.options]\ndisplay-fps-override = 60\n"
         self.config.write_text(self.settings, encoding="utf-8")
         web = OUT / "web"
         web.mkdir(exist_ok=True)
@@ -314,7 +317,8 @@ def drawing():
     until(lambda: js("nuvio.classList.contains('chrome-hidden')"), 8)
     check("a video without controls", js("nuvio.classList.contains('chrome-hidden')"))
     until(lambda: js("subs.primary.text").startswith("食べ"), 8)
-    drawn("a new line while the video plays", "subs.primary.chars[0]", white, 0.1)
+    # One from the middle, where Nuvio's controls have nothing white.
+    drawn("a new line while the video plays", "subs.primary.chars[7]", white, 0.1)
     picture("playing")
     key("Ctrl+s")
     drawn("the menu while the video plays", "menu.node", window, 0.5)
@@ -556,19 +560,20 @@ def nuvios_switch():
 def subtitle_list():
     margin = lambda: nuvio.get("video-margin-ratio-right") or 0
     key("Ctrl+e")
-    # Of a subtitle inside the video, only the part that was read is known.
+    # Of a subtitle inside the video, only the part that was read is known. Before mpv 0.42 it is what was shown.
     check("the list has the lines so far", until(lambda: js("list.rows.length") >= 3), lambda: js("list.rows.length"))
     check("the video makes room for it", until(lambda: margin() > 0.2), margin)
     picture("list")
+    first, last = js("list.lines[0][0]"), js("list.lines.at(-1)[2].slice(0, 2)")
     click(".line:nth-child(1)")
-    check("a click goes to the line", until(lambda: nuvio.get("time-pos") < 3), lambda: nuvio.get("time-pos"))
+    check("a click goes to the line", until(lambda: abs(nuvio.get("time-pos") - first) < 0.3), lambda: [first, nuvio.get("time-pos")])
     nuvio.hands.hold(["Ctrl"], True)
     click(".line:nth-child(2)")
     click(".line:nth-child(3)")
     nuvio.hands.hold(["Ctrl"], False)
     check("Ctrl and a click collect lines", until(lambda: js("list.picked.size") == 2), lambda: js("list.picked.size"))
     key("Ctrl+f")
-    js("list.input.value = '映画', findAll(), 0")
+    js(f"list.input.value = {last!r}, findAll(), 0")
     check("it can be searched", js("list.count.textContent") == "1 of 1", lambda: js("list.count.textContent"))
     for _ in range(4):
         if js("list.open"):
@@ -622,6 +627,18 @@ def dictionaries():
     check("a dictionary in the folder is added by itself", until(lambda: js("config.dictionaries") == 2, 10), lambda: js("config.dictionaries"))
     point(11)
     check("and used at once", until(lambda: "second dictionary" in js("view()?.node.textContent || ''")))
+
+    def shown():
+        key("Escape")
+        nuvio.hands.move(640, 250)
+        point(11)
+        return js("view()?.node.textContent || ''")
+
+    newer = nuvio.dictionary("Second", [("困る", "こまる", "v5", "v5", ["a word from its newer version"])])
+    shutil.move(newer, MOD / "config" / "dictionaries" / "Second, newer.zip")
+    check("a newer version takes its place", until(lambda: "newer version" in shown(), 10) and "second dictionary" not in shown(), shown)
+    said = nuvio.run("dict", "add", nuvio.dictionary("Third", files.WORDS)), nuvio.run("dict", "remove", "Third")
+    check("the commands add and remove one", said[0].returncode == 0 and "Removed Third" in said[1].stdout, lambda: [s.stdout + s.stderr for s in said])
 
 
 def flags():
