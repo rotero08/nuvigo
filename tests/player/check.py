@@ -331,9 +331,10 @@ def drawing():
     drawn("the menu while the video plays", "menu.node", window, 0.5)
     key("Escape")
     until(lambda: (nuvio.get("time-pos") or 0) > 18.3, 8)
-    check("no line between two lines", js("subs.primary.text") == "", lambda: js("subs.primary.text"))
     if nuvio.hands.real:
-        check("and none on the screen", until(lambda: nuvio.hands.share((440, 600, 840, 700), white) < 0.02, 0.5), lambda: nuvio.hands.share((440, 600, 840, 700), white))
+        check("no line on the screen between two lines", until(lambda: nuvio.hands.share((440, 600, 840, 700), white) < 0.02, 0.5), lambda: nuvio.hands.share((440, 600, 840, 700), white))
+    until(lambda: js("subs.primary.text").startswith("彼女"), 8)
+    check("nor in the page", js("shown")[-2] == "", lambda: js("shown"))
 
 
 def controls():

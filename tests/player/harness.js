@@ -7,6 +7,10 @@ const spot = selector => {
 };
 /** The middle of a character of a subtitle, once it is there. */
 const letter = (i, slot = "primary") => subs[slot].chars[i] ? middle(subs[slot].chars[i].getBoundingClientRect()) : null;
+/** What the first subtitle showed, one after the other. Some of it is too short for a question from outside. */
+const shown = [];
+new MutationObserver(() => shown.at(-1) === subs.primary.text || shown.push(subs.primary.text))
+  .observe(subs.primary.node, { attributes: true, childList: true, subtree: true });
 /** The middle of the first letter of a text in the popup. */
 const where = text => {
   const walker = document.createTreeWalker(popup.node, NodeFilter.SHOW_TEXT);
