@@ -200,7 +200,7 @@ pub fn import_memento(app: &Arc<App>, dictionaries: bool) -> Result<()> {
             let kept = taken
                 .kept
                 .map_or(String::new(), |file| format!(" Your settings from before are in {}.", crate::log::without_home(&file.display().to_string())));
-            let notes: String = taken.notes.iter().map(|n| format!(" {n}")).collect();
+            let notes: String = taken.notes.iter().map(|n| format!(" {n}.")).collect();
             Ok(match list {
                 Some(list) => format!("The settings and {} dictionaries of Memento are here now.{kept}{notes}", list.len()),
                 None => format!("The settings of Memento are here now.{kept}{notes}"),
