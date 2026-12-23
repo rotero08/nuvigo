@@ -1,5 +1,6 @@
 //! The config file: its shape, its defaults, reading it and writing single values back.
 
+use crate::edit::Edit;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -85,13 +86,13 @@ section!(Popup {
     auto_play_audio: bool,
     font: String,
     expression_font: String,
-    expression_size: f32,
-    reading_size: f32,
-    conjugation_size: f32,
-    tag_size: f32,
-    glossary_size: f32,
+    expression_size: f64,
+    reading_size: f64,
+    conjugation_size: f64,
+    tag_size: f64,
+    glossary_size: f64,
     kanji_font: String,
-    kanji_size: f32,
+    kanji_size: f64,
     custom_css: String,
 });
 
@@ -133,7 +134,7 @@ pub struct SecondarySubtitle {
     pub style: SubtitleStyle,
 }
 
-section!(SubtitleList { side: Side, width: f64, text_size: f32, timestamps: bool, ignore_whitespace: bool, search_seeks: bool });
+section!(SubtitleList { side: Side, width: f64, text_size: f64, timestamps: bool, ignore_whitespace: bool, search_seeks: bool });
 
 section!(Player { hide_pause_screen: bool, button: bool });
 
@@ -239,6 +240,8 @@ pub struct Updates {
 section!(Ocr { command: Vec<String> });
 
 pub struct Loaded {
+    /// The file as it is written.
+    pub text: String,
     pub config: Config,
     /// Things that were ignored: unknown names, bad expressions.
     pub warnings: Vec<String>,
@@ -247,7 +250,7 @@ pub struct Loaded {
 pub fn parse(text: &str) -> Result<Loaded> {
     // The defaults are the default file itself, so the two can never disagree.
     let mut merged: toml::Table = toml::from_str(DEFAULT).expect("default config is valid");
-    let user: toml::Table = toml::from_str(text)?;
+    let user: toml::Table = toml::from_str(text).map_err(|e| mistake(text, &e))?;
     let known = merged.clone();
     overlay(&mut merged, user, "");
 
@@ -255,7 +258,7 @@ pub fn parse(text: &str) -> Result<Loaded> {
     let config: Config = serde_ignored::deserialize(toml::Value::Table(merged), |path| {
         warnings.push(format!("\"{path}\" is not a setting"));
     })
-    .map_err(|e| anyhow::anyhow!("{}", e.to_string().trim()))?;
+    .map_err(|e| anyhow::anyhow!("{}", e.to_string().trim().lines().collect::<Vec<_>>().join(" ")))?;
 
     let known_keys = known["keys"].as_table().expect("keys");
     for (name, value) in &config.keys {
@@ -273,7 +276,14 @@ pub fn parse(text: &str) -> Result<Loaded> {
     if config.anki.enabled && !config.anki.profiles.contains_key(&config.anki.profile) {
         warnings.push(format!("anki.profile: there is no profile called \"{}\"", config.anki.profile));
     }
-    Ok(Loaded { config, warnings })
+    Ok(Loaded { text: text.into(), config, warnings })
+}
+
+/// Where the text stops being TOML.
+fn mistake(text: &str, error: &toml::de::Error) -> anyhow::Error {
+    let line = error.span().map_or(1, |s| text.get(..s.start).unwrap_or(text).matches('\n').count() + 1);
+    let words = text.lines().nth(line - 1).unwrap_or_default().trim();
+    anyhow::anyhow!("line {line}, {words}: {}", error.message().trim().lines().collect::<Vec<_>>().join(", "))
 }
 
 /// Tables are merged, everything else is replaced. Anki profiles, their fields and the audio
@@ -321,41 +331,11 @@ pub fn ensure(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Changes one value and keeps the comments and layout of the file.
-pub fn set(path: &Path, setting: &str, value: toml_edit::Value) -> Result<()> {
-    let text = std::fs::read_to_string(path)?;
-    let text = set_in(&text, setting, value)?;
-    parse(&text)?;
-    write_atomic(path, text.as_bytes())
-}
-
+/// Changes one value in the text of a config file.
 pub fn set_in(text: &str, setting: &str, value: toml_edit::Value) -> Result<String> {
-    let mut document: toml_edit::DocumentMut = text.parse()?;
-    let mut parts: Vec<&str> = setting.split('.').collect();
-    let last = parts.pop().context("empty setting")?;
-    let mut table = document.as_table_mut();
-    for part in parts {
-        table = table
-            .entry(part)
-            .or_insert_with(|| {
-                let mut new = toml_edit::Table::new();
-                new.set_implicit(true);
-                toml_edit::Item::Table(new)
-            })
-            .as_table_mut()
-            .with_context(|| format!("{setting} cannot be changed here"))?;
-    }
-    match table.get_mut(last) {
-        Some(toml_edit::Item::Value(old)) => {
-            let decor = old.decor().clone();
-            *old = value;
-            *old.decor_mut() = decor;
-        }
-        _ => {
-            table.insert(last, toml_edit::Item::Value(value));
-        }
-    }
-    Ok(document.to_string())
+    let mut edit = Edit::new(text)?;
+    edit.set(&crate::edit::parts(setting)?, value)?;
+    Ok(edit.text())
 }
 
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {

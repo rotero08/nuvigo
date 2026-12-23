@@ -373,9 +373,7 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
             }
             for d in all {
                 let off = settings.dictionaries.disabled.iter().any(|n| dict::store::matches(d.title(), n));
-                let count = [(d.info.terms, "words"), (d.info.kanji, "kanji"), (d.info.meta, "frequencies and accents")];
-                let count: Vec<String> = count.iter().filter(|c| c.0 > 0).map(|(n, what)| format!("{n} {what}")).collect();
-                println!("{}{}  ({})", d.title(), if off { "  [off]" } else { "" }, count.join(", "));
+                println!("{}{}  ({})", d.title(), if off { "  [off]" } else { "" }, d.info.contents());
             }
         }
         DictTask::Remove { names } => {
