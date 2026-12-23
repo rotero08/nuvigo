@@ -238,7 +238,7 @@ async fn dictionaries_come_and_go() {
     assert_eq!((titles(&answer, order), std::fs::read_dir(home.paths.dictionaries()).unwrap().count()), (vec!["Common".to_string()], 1));
     assert!(home.refused(json!({"do": "remove", "id": order, "record": "Words [2026-12-01]"})).await.contains("not there any more"));
 
-    for (path, reason) in [("", "Type the path"), ("/not/here.zip", "There is no file at /not/here.zip"), (file!(), "")] {
+    for (path, reason) in [("", "Type the path"), ("/not/here.zip", "There is no file at /not/here.zip"), (file!(), "is not a .zip file")] {
         assert!(home.refused(json!({"do": "add", "id": order, "value": path})).await.contains(reason));
     }
     let broken = home.folder.join("Broken.zip");
@@ -304,6 +304,30 @@ async fn anki_is_asked_in_the_background() {
         answer = tokio::time::timeout(Duration::from_secs(15), home.done(json!({"do": "get", "after": after}))).await.unwrap();
     }
     home.done(json!({"do": "set", "id": "anki.enabled", "value": false})).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memento_is_taken_over() {
+    let developer = "\n[developer]\nproject = \"/source\"\n";
+    let home = home("memento", &format!("{}{developer}", DEFAULT.replace("width = 500", "width = 600")));
+    let before = home.text();
+    let folder = home.folder.join("old");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("memento.conf"), "[interface]\nsub-scale=0.04\n\n[ocr]\nenable=true\n").unwrap();
+    let anki = json!({"enabled": false, "setProfile": "Mine", "profiles": [{"name": "Mine", "tags": ["a"], "term": {"deck": "D", "model": "M", "fields": [["F", "{expression}"]]}}]});
+    std::fs::write(folder.join("anki_connect.json"), anki.to_string()).unwrap();
+    let old = || crate::memento::find(Some(&folder)).unwrap();
+    jobs::import_memento(&home.app, old(), true).unwrap();
+    assert!(jobs::import_memento(&home.app, old(), true).unwrap_err().to_string().contains("under way"));
+    let answer = home.settled().await;
+    let config = home.config();
+    assert_eq!((config.anki.profile.as_str(), config.anki_profile().unwrap().term.deck.as_str()), ("Mine", "D"));
+    assert!(config.develops() && home.text().contains("\n[developer]\n"));
+    assert_eq!(std::fs::read_to_string(home.paths.config.join("config.before-import.toml")).unwrap(), before);
+    let notice = answer["settings"]["notices"].as_array().unwrap().last().unwrap()["text"].as_str().unwrap().to_string();
+    for part in ["The settings of Memento are here now. Your settings from before are in ", "config.before-import.toml. Reading text in the picture: "] {
+        assert!(notice.contains(part), "{notice}");
+    }
 }
 
 /// Everything that is written on the pages.

@@ -182,8 +182,8 @@ pub fn remove_dictionary(app: &Arc<App>, title: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn import_memento(app: &Arc<App>, dictionaries: bool) -> Result<()> {
-    let found = memento::find(None).context("Memento was not found on this computer")?;
+/// Takes over the settings of Memento, and its dictionaries if they are wanted too.
+pub fn import_memento(app: &Arc<App>, found: memento::Memento, dictionaries: bool) -> Result<()> {
     let job = app.begin("memento", "Reading the settings of Memento")?;
     let app = app.clone();
     tokio::task::spawn_blocking(move || {

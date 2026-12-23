@@ -16,7 +16,7 @@ pub mod records;
 pub mod updates;
 
 use crate::app::{App, Message};
-use crate::config::{self, Config, SourceType};
+use crate::config::{self, AudioSource, Config, SourceType};
 use crate::dict::store::matches;
 use crate::edit::{self, Edit};
 use anyhow::{Context, Result, anyhow, bail};
@@ -236,9 +236,14 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
             "audio.sources" => {
                 let url = text("value");
                 pages::source_address(url)?;
-                let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url));
-                app.change_config(false, |facts, text| records::add_source(&facts.config, text, url, kind))?;
-                if kind == SourceType::Json {
+                let known = records::known_source(url);
+                let source = known.unwrap_or_else(|| {
+                    let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url));
+                    AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() }
+                });
+                let gives_lists = source.kind == SourceType::Json;
+                app.change_config(false, |facts, file| records::add_source(&facts.config, file, source))?;
+                if gives_lists {
                     return Ok(Some("Added. The address gives a list of recordings".into()));
                 }
             }
@@ -278,7 +283,10 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
         "open" => jobs::open(app, text("what"))?,
         "check-updates" => updates::check(app, false)?,
         "update" => updates::check(app, true)?,
-        "import-memento" => jobs::import_memento(app, r["dictionaries"] == true)?,
+        "import-memento" => {
+            let found = crate::memento::find(None).context("Memento was not found on this computer")?;
+            jobs::import_memento(app, found, r["dictionaries"] == true)?;
+        }
         "start-over" => {
             let kept = updates::start_over(app)?;
             return Ok(Some(format!("Everything is back to the default. Your settings from before are in {kept}")));
@@ -630,6 +638,13 @@ disabled = ["JMdict"]
             let words: Vec<String> = words.into_iter().map(String::from).collect();
             assert_eq!(pages::split_command(&pages::join_command(&words)), words);
         }
+    }
+
+    #[test]
+    fn the_source_from_the_start_can_come_back() {
+        let back = |text: &str| items(&facts(text)).into_iter().find(|i| i.id == "audio.back").map(|i| i.request["value"].clone());
+        assert_eq!(back(DEFAULT), None);
+        assert_eq!(back("[audio]\nsources = []"), Some(json!(Config::default().audio.sources[0].url)));
     }
 
     #[test]
