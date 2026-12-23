@@ -3,6 +3,7 @@ import base64
 import json
 import queue
 import re
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -39,8 +40,15 @@ class Server(BaseHTTPRequestHandler):
         self.answer(b"")
 
 
+class Local(ThreadingHTTPServer):
+    def server_bind(self):
+        # The usual one asks the network for a name, and macOS asks the user whether it may.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 def serve(handler):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = Local(("127.0.0.1", 0), handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server.server_port

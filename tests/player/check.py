@@ -120,6 +120,10 @@ class Nuvio:
         }
         if WINDOWS:
             self.environment |= {"APPDATA": str(HOME), "LOCALAPPDATA": str(HOME)}
+        if sys.platform == "darwin" and "CI" in os.environ:
+            library = OUT / "software_gl.dylib"
+            subprocess.run(["cc", "-dynamiclib", "-Wno-deprecated-declarations", "-framework", "OpenGL", files.HERE / "software_gl.c", "-o", library], check=True)
+            self.environment["NUVIO_MEMENTO_INSERT"] = str(library)
         self.display, command = None, []
         if LINUX:
             self.display = driver.Display(self.log)
@@ -244,8 +248,11 @@ def picture(name):
 
 
 def seek(to):
+    """Jumps, and waits for the line that is spoken there. That takes longer on a slow computer."""
     nuvio.mpv("seek", to, "absolute+exact")
-    time.sleep(0.25)
+    time.sleep(0.15)
+    ending = next((line[2][-4:] for line in files.LINES if line[0] <= to < line[1]), "")
+    until(lambda: nuvio.get("seeking") is False and ending in js("`${subs.primary.text} ${subs.secondary.text}`"))
 
 
 def pause(on):
@@ -391,6 +398,8 @@ def card():
         file = re.search(r"nuvio_memento_[\w.-]+", fields[name])
         data = nuvio.anki.media.get(file[0], b"") if file else b""
         check(f"with media: {name}", len(data) > 500 and (start is None or data.startswith(start) or data[:1] == b"\xff"), fields[name])
+        if name == "Video":
+            check("which has a picture and sound", b"vide" in data and b"soun" in data, len(data))
     check("afterwards the button opens the card", until(lambda: js("view().can.terms[0].word === false")))
 
 
@@ -518,7 +527,7 @@ def second_subtitle():
     chosen = lambda: (nuvio.get("sid"), nuvio.get("secondary-sid"))
     first = chosen()
     check("the second subtitle is chosen by its language", first == (1, 2), first)
-    check("the page draws both", js("[subs.primary.text, subs.secondary.text]") == list(files.LINES[2][2:]), lambda: js("subs.secondary.text"))
+    check("the page draws both", until(lambda: js("[subs.primary.text, subs.secondary.text]") == list(files.LINES[2][2:])), lambda: js("[subs.primary.text, subs.secondary.text]"))
     check("mpv draws none", (nuvio.get("sub-visibility"), nuvio.get("secondary-sub-visibility")) == (False, False))
     check("Nuvio's own list has one of them selected", js("state.subtitleTracks.filter(t => t.selected).length") == 1, lambda: js("state.subtitleTracks"))
     key("Ctrl+x")
@@ -610,7 +619,7 @@ def settings():
     configure("\n[search]\npause-on-hover = true\nresume-after-hover = true\n")
     check("a change in the settings file works at once", js("config.search['pause-on-hover']"))
     nuvio.hands.move(640, 250)
-    nuvio.mpv("set_property", "pause", False)
+    pause(False)
     go("letter(3)")
     check("pointing at a subtitle pauses", until(lambda: nuvio.get("pause") is True))
     until(lambda: js("popup.open"), 1)

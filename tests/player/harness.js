@@ -5,8 +5,8 @@ const spot = selector => {
   const node = above.root.querySelector(selector) || document.querySelector(selector);
   return node && middle(node.getBoundingClientRect());
 };
-/** The middle of a character of a subtitle. */
-const letter = (i, slot = "primary") => middle(subs[slot].chars[i].getBoundingClientRect());
+/** The middle of a character of a subtitle, once it is there. */
+const letter = (i, slot = "primary") => subs[slot].chars[i] ? middle(subs[slot].chars[i].getBoundingClientRect()) : null;
 /** The middle of the first letter of a text in the popup. */
 const where = text => {
   const walker = document.createTreeWalker(popup.node, NodeFilter.SHOW_TEXT);

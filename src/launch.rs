@@ -61,6 +61,10 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         // Updates come from here, so Nuvio does not need to ask.
         nuvio.set(&mut command, "NUVIO_MEMENTO_HIDE_UPDATER", "1");
     }
+    if let Some(library) = std::env::var_os("NUVIO_MEMENTO_INSERT").filter(|_| cfg!(debug_assertions)) {
+        // For the player check on macOS. The system's own programs do not start with it.
+        command.env("DYLD_INSERT_LIBRARIES", library);
+    }
     nuvio.finish(&mut command);
     command.args(arguments);
     if std::env::current_dir().is_err() {
