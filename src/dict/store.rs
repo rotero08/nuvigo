@@ -134,7 +134,16 @@ pub fn open_all(folder: &Path) -> Vec<Dictionary> {
         })
         .collect();
     out.sort_by(|a, b| a.info.added.cmp(&b.info.added).then_with(|| a.info.title.cmp(&b.info.title)));
-    out
+    let mut kept: Vec<Dictionary> = Vec::with_capacity(out.len());
+    for dictionary in out {
+        if let Some(older) = kept.iter().position(|k| k.info.title == dictionary.info.title) {
+            // It could not be replaced while it was open. If it still is, the next start removes it.
+            let path = kept.remove(older).path.clone();
+            let _ = std::fs::remove_file(path);
+        }
+        kept.push(dictionary);
+    }
+    kept
 }
 
 /// Where a dictionary with this title is kept.
@@ -159,7 +168,43 @@ pub fn matches(title: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::matches;
+    use super::*;
+    use crate::dict::import;
+
+    #[test]
+    fn a_newer_one_takes_the_place_of_an_open_one() {
+        use std::io::Write;
+        let folder = std::env::temp_dir().join(format!("nuvio-memento-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let archive = folder.join("test.zip");
+        let add = |meaning: &str| {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            for (name, text) in [
+                ("index.json", r#"{"title": "Test", "format": 3, "revision": "1"}"#.to_string()),
+                ("term_bank_1.json", format!(r#"[["猫", "ねこ", "n", "", 0, ["{meaning}"], 1, ""]]"#)),
+            ] {
+                zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(text.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            import::yomitan(&archive, &folder, &|_| ()).unwrap();
+        };
+        let meaning = |d: &Dictionary| {
+            let packed: Vec<u8> = d.with(|c| Ok(c.query_row("SELECT glossary FROM term", [], |r| r.get(0))?)).unwrap();
+            d.unpack(&packed).unwrap()[0].as_str().unwrap().to_string()
+        };
+        add("cat");
+        let open = open_all(&folder);
+        assert_eq!(open.iter().map(meaning).collect::<Vec<_>>(), ["cat"]);
+        // The order is by the second in which they were added.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        add("a cat");
+        assert_eq!(open_all(&folder).iter().map(meaning).collect::<Vec<_>>(), ["a cat"]);
+        drop(open);
+        assert_eq!(open_all(&folder).iter().map(meaning).collect::<Vec<_>>(), ["a cat"]);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "the archive and one dictionary");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn names_in_the_config() {

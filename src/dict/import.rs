@@ -144,9 +144,16 @@ impl Writer {
         }
         connection.execute_batch("COMMIT; ANALYZE;")?;
         connection.close().map_err(|(_, e)| e)?;
-        File::open(&self.temporary)?.sync_all()?;
+        // Windows only does this for a file that is open for writing.
+        File::options().write(true).open(&self.temporary)?.sync_all()?;
         let target = store::file_for(&self.folder, &self.info.title);
-        std::fs::rename(&self.temporary, target)?;
+        if let Err(problem) = std::fs::rename(&self.temporary, &target) {
+            // Windows does not replace a file that is open. `open_all` takes the newer one of two.
+            let beside = target.with_extension(format!("{}.db", self.info.added));
+            if !target.exists() || std::fs::rename(&self.temporary, beside).is_err() {
+                return Err(problem.into());
+            }
+        }
         Ok(std::mem::take(&mut self.info))
     }
 }
