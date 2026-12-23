@@ -90,13 +90,15 @@ private fun SemanticsNode.words() = config.getOrNull(SemanticsProperties.Text).o
 
 private fun nodes(node: SemanticsNode): List<kotlinx.serialization.json.JsonObject> {
     val area = node.boundsInWindow
-    val own = if (node.words().isEmpty() && SemanticsProperties.ToggleableState !in node.config || area.width <= 0 || area.height <= 0) emptyList() else listOf(
+    val shown = listOf(SemanticsProperties.ToggleableState, SemanticsProperties.EditableText, SemanticsProperties.ProgressBarRangeInfo).any { it in node.config }
+    val own = if (node.words().isEmpty() && !shown || area.width <= 0 || area.height <= 0) emptyList() else listOf(
         buildJsonObject {
             put("text", node.words().joinToString("\n"))
             put("x", area.center.x.toInt()); put("y", area.center.y.toInt()); put("left", area.left.toInt()); put("right", area.right.toInt())
             put("top", area.top.toInt()); put("bottom", area.bottom.toInt())
             node.config.getOrNull(SemanticsProperties.ToggleableState)?.let { put("on", it.name) }
             node.config.getOrNull(SemanticsProperties.EditableText)?.let { put("field", true) }
+            node.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.let { put("range", it.current) }
         },
     )
     return own + node.children.flatMap(::nodes)

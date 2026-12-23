@@ -58,9 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
@@ -107,6 +109,8 @@ private val ICONS: Map<String, ImageVector> by lazy {
 
 /** A page, or a record opened on it. [path] is the page and then, for every record, the list it is in and its id. */
 private class Level(val path: List<String>, val title: String, val groups: List<Group>, val list: Item? = null, val record: Record? = null) {
+    val name get() = path.joinToString("\n")
+
     /** The row on the level above that leads here. */
     val row get() = path.last()
 }
@@ -132,20 +136,25 @@ fun StudyToolsPane(top: Dp, bottom: Dp, narrow: Boolean, onLeave: (() -> Unit)?)
     ScreenActivityEffect { visible -> if (visible) Settings.follow() }
     var path by rememberSaveable(stateSaver = listSaver<List<String>, String>({ it }, { it })) { mutableStateOf(emptyList()) }
     var left by remember { mutableStateOf<String?>(null) }
+    var opened by remember { mutableStateOf(false) }
     val level = Settings.described?.let { levelAt(it, path) }
+    // Going back finds a list as it was. A page that is opened again starts at its top.
+    val levels = rememberSaveableStateHolder()
     val back: (() -> Unit)? = if (level == null) onLeave else ({
+        levels.removeState(level.name)
         left = level.row
         path = level.path.dropLast(if (level.record == null) 1 else 2)
     })
     PlatformBackHandler(enabled = back != null) { back?.invoke() }
-    rememberSaveableStateHolder().SaveableStateProvider(level?.path.orEmpty().joinToString("\n")) {
-        LevelList(level, top, bottom, wide = !narrow, back, open = { left = null; path = it }, left) { left = null }
+    levels.SaveableStateProvider(level?.name.orEmpty()) {
+        LevelList(level, top, bottom, wide = !narrow, back, open = { left = null; opened = true; path = it }, left, { left = null }, opened) { opened = false }
     }
 }
 
 @Composable
 private fun LevelList(
     level: Level?, top: Dp, bottom: Dp, wide: Boolean, back: (() -> Unit)?, open: (List<String>) -> Unit, left: String?, returned: () -> Unit,
+    opened: Boolean, begun: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val described = Settings.described
@@ -155,6 +164,14 @@ private fun LevelList(
     var sought by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val order = remember { mutableStateMapOf<String, List<String>>() }
     val cards = Cards(level, wide, described?.markers.orEmpty(), order, open, left, returned)
+    val header = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    if (opened) LaunchedEffect(Unit) {
+        // The row that led here is gone and the focus with it. The arrows go on from the first row.
+        withFrameNanos { }
+        if (runCatching { header.requestFocus() }.isSuccess) focus.moveFocus(FocusDirection.Next)
+        begun()
+    }
     Box(Modifier.fillMaxSize().then(if (wide) Modifier.nuvioContentEntry() else Modifier.background(tokens.colors.background))) {
         NuvioReorderableLazyColumn(
             state = state,
@@ -165,8 +182,8 @@ private fun LevelList(
             scrollThresholdPadding = PaddingValues(top = top, bottom = bottom),
         ) {
             val title = level?.title ?: StudyTools.title
-            if (wide) item("title") { TabletPageHeader(title = title, showBack = back != null, onBack = { back?.invoke() }) }
-            else stickyHeader("title") { NuvioScreenHeader(title = title, topPadding = top, onBack = back) }
+            if (wide) item("title") { Box(Modifier.focusRequester(header)) { TabletPageHeader(title = title, showBack = back != null, onBack = { back?.invoke() }) } }
+            else stickyHeader("title") { Box(Modifier.focusRequester(header)) { NuvioScreenHeader(title = title, topPadding = top, onBack = back) } }
             news(described, wide)
             when {
                 described == null -> Unit
