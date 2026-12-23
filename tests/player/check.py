@@ -16,6 +16,7 @@ Pictures and logs are in target/player-check, or in target/player-check-1 for th
 import argparse
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -75,6 +76,8 @@ nuvio = "off"
 self = "off"
 [nuvio]
 path = '{nuvio}'
+[developer]
+project = '{project}'
 """
 
 
@@ -90,7 +93,7 @@ class Nuvio:
         (OUT / "port").write_text(str(self.page.port))
         MOD.joinpath("config").mkdir(parents=True, exist_ok=True)
         self.config = MOD / "config" / "config.toml"
-        self.settings = CONFIG.format(anki=self.anki.port, site=self.site.port, nuvio=path)
+        self.settings = CONFIG.format(anki=self.anki.port, site=self.site.port, nuvio=path, project=ROOT)
         if LINUX:
             # Xvfb has no refresh rate. mpv 0.41 asks for it again and again then, and hardly gets to draw.
             self.settings += "[mpv.options]\ndisplay-fps-override = 60\n"
@@ -137,9 +140,9 @@ class Nuvio:
         self.run("dict", "add", self.dictionary("First", files.WORDS))
         self.process = subprocess.Popen([*command, PROGRAM, "run"], env=self.environment, stdout=self.log, stderr=self.log, start_new_session=True, cwd=OUT)
 
-    def run(self, *arguments):
+    def run(self, *arguments, **environment):
         """Another command of nuvio-memento, with the same settings."""
-        return subprocess.run([PROGRAM, *map(str, arguments)], env=self.environment, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        return subprocess.run([PROGRAM, *map(str, arguments)], env=self.environment | environment, capture_output=True, text=True, encoding="utf-8", timeout=60)
 
     def chosen(self):
         return ["--nuvio", self.path] if self.path else []
@@ -163,12 +166,9 @@ class Nuvio:
                     flagged = time.time()
                     end = min(end, flagged + 12)
         if not plays:
-            print("FAIL  Nuvio plays with both subtitles")
-            for version, flags in self.raised().items():
-                for flag in flags:
-                    print(f"      flag {flag['name']} in {version}: {flag['found']}")
+            print("FAIL  Nuvio plays with both subtitles", *self.raised(), sep="\n      ")
             print(f"See {OUT / 'nuvio.txt'} and {MOD / 'data' / 'log.txt'}")
-            failed.append("start")
+            failed.append("Nuvio plays with both subtitles")
             return False
         self.hands = real = driver.Real(self.display.name) if LINUX else driver.Played(self.js)
         self.hands.fill()
@@ -181,7 +181,7 @@ class Nuvio:
     def raised():
         state = MOD / "data" / "state.json"
         flags = json.loads(state.read_text(encoding="utf-8"))["flags"] if state.exists() else {}
-        return {version: raised for version, raised in flags.items() if raised}
+        return [f"flag {flag['name']} in {version}: {flag['found']}" for version, raised in flags.items() for flag in raised]
 
     def mpv(self, *command):
         """A command for the player, past the mod."""
@@ -669,6 +669,30 @@ def flags():
     check("no flag is raised", result.returncode == 0 and not raised, "; ".join(raised) or result.stderr.strip())
 
 
+def updates():
+    """People get a new Nuvio when the checks on GitHub have passed with it. Only developers go first."""
+    site, version = f"http://127.0.0.1:{nuvio.site.port}", nuvio.run("--version").stdout.split()[-1]
+    packages = "Nuvio-Linux-x86_64-{}.AppImage", "Nuvio-Windows-x64-{}.msi", "Nuvio-macOS-arm64-{}.dmg", "Nuvio-macOS-x86_64-{}.dmg"
+    out = {"9.9.9-beta": "2100-01-01T00:00:00Z", "9.9.8-beta": "2020-01-01T00:00:00Z"}
+    nuvio.site.releases = [{"tag_name": tag, "published_at": time, "assets": [{"name": name.format(tag), "browser_download_url": site} for name in packages]} for tag, time in out.items()]
+    nuvio.site.own = [{"tag_name": f"v{version}", "assets": [{"name": "works-with.json", "browser_download_url": f"{site}/checked"}]}]
+
+    def someone(*arguments):
+        said = nuvio.run(*arguments, NUVIO_MEMENTO_HOME=str(HOME / "someone"))
+        return said.stdout + said.stderr
+
+    def expect(name, checked, text):
+        nuvio.site.checked = checked
+        said = someone("update", "--check")
+        check(name, text in said, said)
+
+    expect("a new Nuvio waits for the checks on GitHub", {}, "Nuvio 9.9.8-beta is out\n")
+    expect("it is offered when they passed", {"9.9.9-beta": True}, "Nuvio 9.9.9-beta is out\n")
+    expect("and not when they failed", {"9.9.9-beta": False, "9.9.8-beta": False}, "Nuvio 9.9.9-beta is out. It is used once")
+    said = someone("--help") + someone("repair")
+    check("prompts for a repair are for developers", "This is for developers" in said and not re.search(r"\bAI\b|prompt", said), said)
+
+
 def installing():
     if not installer.POSSIBLE:
         return
@@ -690,7 +714,7 @@ def installing():
     check("it uninstalls itself", until(lambda: not copy.program.exists() and not copy.entry.exists(), 20), said)
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, dictionaries, flags, installing]
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, dictionaries, flags, updates, installing]
 
 
 def start_again():
@@ -761,10 +785,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        if failed:
-            problem = f"tests/player/check.py on {sys.platform} fails: {'; '.join(failed)}"
-            (OUT / "prompt.md").write_text(nuvio.run("repair", *nuvio.chosen(), problem).stdout, encoding="utf-8")
-            print(f"If a change in Nuvio is the reason, the prompt for a repair is in {OUT / 'prompt.md'}")
+        (OUT / "failed.txt").write_text("\n".join([platform.platform(), *failed, *nuvio.raised(), ""]) if failed else "", encoding="utf-8")
         nuvio.close()
         sys.stdout.flush()
         # The threads of the servers do not end by themselves.
