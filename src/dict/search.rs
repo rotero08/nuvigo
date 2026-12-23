@@ -142,6 +142,10 @@ impl Library {
         *self.dictionaries.write().unwrap() = dictionaries.into_iter().map(Arc::new).collect();
     }
 
+    pub fn forget(&self, title: &str) {
+        self.dictionaries.write().unwrap().retain(|d| d.title() != title);
+    }
+
     pub fn all(&self) -> Vec<Arc<Dictionary>> {
         self.dictionaries.read().unwrap().clone()
     }
