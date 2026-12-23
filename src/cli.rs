@@ -221,16 +221,15 @@ fn run(paths: &Paths, arguments: &[String]) -> Result<()> {
             }
         }
         let tools = !state.flags.get(&version.to_string()).is_some_and(|f| f.iter().any(|f| f.name == "start"));
-        let ended = runtime.block_on(launch::run(paths, nuvio, arguments, tools))?;
+        let ended = runtime.block_on(launch::run(paths, nuvio, arguments, tools, crashed.as_ref() == Some(&version)))?;
         if ended.worked {
             update::tidy(paths, &version);
         } else if !ended.success && !proven && tools && ended.lasted < Duration::from_secs(10) {
             // Once can have many reasons. Twice is a flag, and then another copy or Nuvio on its own is started.
             let again = crashed.replace(version.clone()) == Some(version.clone());
+            let reason = ended.reason.map_or(String::new(), |r| format!(": {r}"));
             // With no other copy, the next start is without the tools.
-            if again
-                && flags::keep(paths, &version, &[Flag::new("start", format!("it ended {:.0} seconds after the start, twice", ended.lasted.as_secs_f64()))])
-            {
+            if again && flags::keep(paths, &version, &[Flag::new("start", format!("it ended after {:.1} s, twice{reason}", ended.lasted.as_secs_f64()))]) {
                 flags::tell(paths, &version, None);
             }
             continue;
