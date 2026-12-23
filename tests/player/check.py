@@ -655,41 +655,45 @@ def settings():
 
 # The settings inside the player. A setting is found by its name in the settings file.
 
-ROW = "panel.rows.get({!r})?.node"
+
+def part(setting, inside=""):
+    """An element of a setting, for code in the page."""
+    return f"panel.rows.get({setting!r})?.node" + (f"?.querySelector({inside!r})" if inside else "")
 
 
 def open_page(title):
-    """The settings, opened by their key, and one page of them by a click."""
+    """One page of the settings, with the key that opens them and a click."""
     if not js("panel.open"):
         key("Ctrl+comma")
-    until(lambda: js("panel.open && panel.pages.children.length > 0 || Boolean(panel.page)"))
-    if js("panel.page"):
+    until(lambda: js("panel.open && Boolean(panel.about)"))
+    if js("Boolean(panel.page)"):
         click(".settings .round")
-    until(lambda: js("!panel.page"))
-    js(f"[...panel.pages.children].find(p => p.textContent.startsWith({title!r})).setAttribute('id', 'wanted'), 0")
-    js("spot('#wanted'), panel.pages.querySelector('#wanted').scrollIntoView({block: 'center'}), 0")
-    click("#wanted")
-    opened = until(lambda: js("panel.title.textContent") == title)
-    time.sleep(0.3)
-    return opened
+        until(lambda: not js("panel.page"))
+    page = f"[...panel.pages.children].find(p => p.textContent.startsWith({title!r}))"
+    js(f"{page}.scrollIntoView({{ block: 'center' }}), 0")
+    time.sleep(0.25)
+    go(f"middle({page}.getBoundingClientRect())")
+    nuvio.hands.click()
+    until(lambda: js("panel.title.textContent") == title)
+    time.sleep(0.25)
 
 
-def reach(setting, part=""):
-    """Moves the pointer to a part of a setting, which may be further down on the page."""
-    row = ROW.format(setting)
-    until(lambda: js(f"Boolean({row})"))
-    js(f"{row}.scrollIntoView({{ block: 'center' }}), 0")
-    go(f"(n => n && middle(n.getBoundingClientRect()))({row}{f'?.querySelector({part!r})' if part else ''})")
+def press(setting, inside="", button=1):
+    """Goes to a part of a setting, which may be further down on the page, and clicks it."""
+    until(lambda: js(f"Boolean({part(setting, inside)})"))
+    js(f"{part(setting)}.scrollIntoView({{ block: 'center' }}), 0")
+    go(f"middle({part(setting, inside)}.getBoundingClientRect())")
+    if button:
+        nuvio.hands.click(button)
 
 
-def press(setting, part, button=1):
-    reach(setting, part)
-    nuvio.hands.click(button)
+def said(setting, what="error"):
+    """What stands at a setting when something is wrong with it."""
+    return js(f"{part(setting, f'.{what}')}?.textContent || ''")
 
 
-def told(setting):
-    """What is wrong, as it stands at a setting."""
-    return js(f"{ROW.format(setting)}.querySelector('.error').textContent")
+def typed(setting):
+    return js(f"{part(setting, '.in')}.value")
 
 
 def panel_opens():
@@ -710,25 +714,160 @@ def panel_opens():
     until(lambda: js("menu.open"))
     click(f".menu [data-item=\"{js('menu.items.findIndex(i => i.label === `Settings`)')}\"]")
     check("they are in the menu of our button", until(lambda: js("panel.open")))
+    open_page("Popup")
+    check("a sample shows what the popup looks like", until(lambda: js("popup.open && popup.sample && view().name") == "食べる"), lambda: js("[popup.open, popup.sample]"))
+    press("popup.theme", ".segments button:nth-child(3)")
+    check("and changes with its settings", until(lambda: js("above.layer.dataset.theme") == "light" and setting("popup.theme") == "light"))
+    picture("settings-popup")
+    click(".settings .round")
+    check("it goes with the page", until(lambda: not js("popup.open")))
+    click(".settings header .push")
+    check("the button closes them too", until(lambda: not js("panel.open")))
+    configure()
 
 
 def panel_changes():
-    size, bold = "subtitle.primary.size", "subtitle.primary.bold"
-    height = lambda: js("Math.round(parseFloat(getComputedStyle(subs.primary.node).fontSize))")
+    size, bold, edge, when = (f"subtitle.primary.{name}" for name in ("size", "bold", "position", "visibility"))
+    height = lambda: js("parseFloat(getComputedStyle(subs.primary.node).fontSize)")
     open_page("First subtitle")
     press(bold, ".switch")
     check("a switch changes the settings file", until(lambda: setting(bold) is False), lambda: setting("subtitle"))
     check("and the player at once", until(lambda: js("getComputedStyle(subs.primary.node).fontWeight") == "400"))
-    picture("settings-page")
     was = height()
-    reach(size, ".knob")
+    press(size, ".knob", None)
     nuvio.hands.button(1, True)
-    x, y = js(f"middle({ROW.format(size)}.querySelector('.slider').getBoundingClientRect())")
-    nuvio.hands.move(x, y)
+    nuvio.hands.move(*js(f"middle({part(size, '.slider')}.getBoundingClientRect())"))
     check("a slider shows the new size while it moves", until(lambda: height() > was + 20) and setting(size) == {}, lambda: (was, height(), setting(size)))
     picture("settings-slider")
     nuvio.hands.button(1, False)
     check("and saves it in the end", until(lambda: setting(size) != {}) and abs(setting(size) * 720 - height()) < 1, lambda: (setting(size), height()))
+    press(size, ".in")
+    enter("7,5\n")
+    check("a number can be typed", until(lambda: setting(size) == 0.075), lambda: setting(size))
+    enter("900\n")
+    check("one that is too big is refused at its place", until(lambda: "Between" in said(size)) and typed(size) == "900" and setting(size) == 0.075, lambda: (said(size), typed(size)))
+    key("Escape")
+    check("Escape takes it back", until(lambda: typed(size) == "7.5" and not said(size)), lambda: (said(size), typed(size)))
+    press(size, ".reset")
+    check("a setting goes back to its default", until(lambda: setting(size) == 0.055 and typed(size) == "5.5"), lambda: (setting(size), typed(size)))
+    press(edge, ".segments button:nth-child(2)")
+    check("one of a few choices", until(lambda: setting(edge) == "top" and js("subs.primary.node.getBoundingClientRect().top") < 200), lambda: setting(edge))
+    press(when, ".handle")
+    until(lambda: js(f"!{part(when, '.fold')}.hidden"))
+    click(".settings .option:nth-child(3)")
+    check("one of a list", until(lambda: setting(when) == "paused" and js(f"{part(when, '.fold')}.hidden")), lambda: setting(when))
+    configure()
+
+
+def panel_colors():
+    color, seen = "subtitle.primary.color", lambda: js("getComputedStyle(subs.primary.node).getPropertyValue('--color').trim()")
+    open_page("First subtitle")
+    press(color, ".swatch")
+    left, top, right, bottom = until(lambda: js(f"(r => r.height > 100 && [r.left, r.top, r.right, r.bottom].map(Math.round))({part(color, '.area')}.getBoundingClientRect())"))
+    nuvio.hands.move(left + 20, top + 20)
+    nuvio.hands.button(1, True)
+    nuvio.hands.move(right, top)
+    check("a color changes while the pointer moves", until(lambda: seen() == "#FF0000") and setting(color) == {}, lambda: (seen(), setting(color)))
+    nuvio.hands.button(1, False)
+    check("and is saved in the end", until(lambda: setting(color) == "#FF0000"), lambda: setting(color))
+    picture("settings-color")
+    press(color, ".swatches [title='#FFD700']")
+    check("some are ready", until(lambda: setting(color) == "#FFD700"), lambda: setting(color))
+    press(color, ".in")
+    enter("0fc8\n")
+    check("one can be typed, with transparency", until(lambda: setting(color) == "#00FFCC88" and seen() == "#00FFCC88"), lambda: (setting(color), said(color)))
+    enter("green\n")
+    check("and has to be one", until(lambda: "#FFCC00" in said(color)) and typed(color) == "green", lambda: said(color))
+    configure()
+
+
+def panel_keys():
+    search, find = "keys.search", "keys.find"
+    open_page("Keys")
+    press(search, ".caps")
+    until(lambda: js("Boolean(panel.recording)"))
+    picture("settings-keys")
+    key("Escape")
+    check("Escape does not become a key", until(lambda: js("!panel.recording && panel.page === 'keys'")) and setting(search) == {}, lambda: setting(search))
+    press(search, ".caps")
+    key("Ctrl+j")
+    check("pressed keys become the setting", until(lambda: setting(search) == "Ctrl+J"), lambda: setting(search))
+    until(lambda: js("config.keys.search") == "Ctrl+J")
+    key("Ctrl+j")
+    check("and work at once", until(lambda: js("Boolean(popup.input)")))
+    js("closePopup(), 0")
+    press(find, ".more")
+    key("Ctrl+j")
+    check("one thing can have several", until(lambda: setting(find) == ["Ctrl+F", "Ctrl+J"]), lambda: setting(find))
+    check("two things with the same key are told", until(lambda: "same key" in said(search, "warning") and "same key" in said(find, "warning")), lambda: said(search, "warning"))
+    press(find, ".combo:last-child .off-badge")
+    check("each can be turned off", until(lambda: setting(find) == "Ctrl+F" and not said(search, "warning")), lambda: setting(find))
+    configure()
+
+
+def panel_texts():
+    cut, field = "subtitle.remove", "anki.profiles.test.term.fields.Word"
+    open_page("Subtitles")
+    press(cut, ".in")
+    # Letters and the space are keys of Nuvio.
+    nuvio.hands.type("a problem \n(m|f")
+    check("what is typed stays in the field", typed(cut) == "a problem \n(m|f" and nuvio.get("pause") is True, lambda: (typed(cut), nuvio.get("pause")))
+    click(".settings h2")
+    check("a mistake is explained, and what was typed is kept", until(lambda: "regular expression" in said(cut)) and typed(cut).endswith("(m|f") and setting(cut) == {}, lambda: (said(cut), typed(cut)))
+    picture("settings-error")
+    press(cut, ".in")
+    enter("a problem \nit.$")
+    key("Ctrl+Return")
+    check("one entry for every line", until(lambda: setting(cut) == ["a problem ", "it.$"]), lambda: (setting(cut), said(cut)))
+    check("in use at once", until(lambda: js("subs.secondary.text") == "It'd be if I couldn't be made to eat"), lambda: js("subs.secondary.text"))
+    open_page("Cards")
+    press(field, ".in")
+    key("End")
+    press(field, ".push")
+    nuvio.hands.type("reading\n")
+    picture("settings-markers")
+    click(".settings h2")
+    check("a marker is put into a field of a card", until(lambda: setting(field) == "{expression}{reading}"), lambda: (setting(field), typed(field)))
+    configure()
+
+
+def panel_follows():
+    size, bold = "subtitle.primary.size", "subtitle.primary.bold"
+    open_page("First subtitle")
+    press(size, ".in")
+    enter("9")
+    place = js("panel.sheet.scrollTop")
+    configure("\n[subtitle.primary]\nbold = false\nsize = 0.08\n")
+    check("a change in the file shows in the settings", until(lambda: js(f"{part(bold, '.switch')}.ariaChecked") == "false"))
+    check("but does not disturb somebody who types", js(f"above.root.activeElement === {part(size, '.in')}") and typed(size) == "9" and js("panel.sheet.scrollTop") == place, lambda: (typed(size), place, js("panel.sheet.scrollTop")))
+    key("Return")
+    check("which counts in the end", until(lambda: setting(size) == 0.09), lambda: setting(size))
+    configure()
+
+
+def panel_by_keyboard():
+    held = lambda: js("above.root.activeElement?.textContent || above.root.activeElement?.ariaLabel || ''")
+    key("Ctrl+comma")
+    until(lambda: js("panel.open && Boolean(panel.about)"))
+    key("Tab")
+    until(lambda: held() == "Close")
+    key("Down")
+    nuvio.hands.type("bold")
+    check("a setting can be searched", until(lambda: js("panel.pages.children.length") == 2), lambda: js("panel.pages.textContent"))
+    key("Return")
+    check("and opened, with the keyboard on it", until(lambda: held() == "Bold"), held)
+    key("space")
+    check("the space bar turns it off", until(lambda: setting("subtitle.primary.bold") is False), lambda: setting("subtitle"))
+    key("Up")
+    key("Up")
+    before = js("config.subtitle.primary.size")
+    key("Escape")
+    check("Escape goes back to the list", until(lambda: js("panel.open && !panel.page")))
+    key("Escape")
+    key("Escape")
+    check("and out of the settings", until(lambda: not js("panel.open")))
+    check("Nuvio did not hear any of it", nuvio.get("pause") is True and js("config.subtitle.primary.size") == before)
+    configure()
 
 
 def dictionaries():
@@ -801,7 +940,7 @@ def installing():
     check("it uninstalls itself", until(lambda: not copy.program.exists() and not copy.entry.exists(), 20), said)
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, dictionaries, flags, updates, installing]
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_follows, panel_by_keyboard, dictionaries, flags, updates, installing]
 
 
 def start_again():
