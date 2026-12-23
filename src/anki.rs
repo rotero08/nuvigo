@@ -14,6 +14,10 @@ pub struct Connection<'a> {
 
 impl Connection<'_> {
     pub async fn ask(&self, action: &str, params: Value) -> Result<Value> {
+        self.ask_within(Duration::from_secs(30), action, params).await
+    }
+
+    pub async fn ask_within(&self, patience: Duration, action: &str, params: Value) -> Result<Value> {
         let mut request = json!({"action": action, "version": 6, "params": params});
         if !self.settings.api_key.is_empty() {
             request["key"] = self.settings.api_key.clone().into();
@@ -21,7 +25,7 @@ impl Connection<'_> {
         let answer: Value = self
             .http
             .post(&self.settings.url)
-            .timeout(Duration::from_secs(30))
+            .timeout(patience)
             .json(&request)
             .send()
             .await
