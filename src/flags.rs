@@ -83,7 +83,7 @@ const NEEDS: &[Need] = &[
     Need {
         name: "start",
         vital: true,
-        expects: "that Nuvio starts with -javaagent in JAVA_TOOL_OPTIONS",
+        expects: "that Nuvio brings Java 24 or newer, and starts with -javaagent in JAVA_TOOL_OPTIONS",
         ours: "src/launch.rs (run), agent/src/nuviomemento/agent/Agent.java",
         theirs: "composeApp/build.gradle.kts, for the bundled Java version and its options",
     },
