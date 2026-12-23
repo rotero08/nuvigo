@@ -43,7 +43,7 @@ impl Writer {
         let connection = Connection::open(&temporary)?;
         connection.execute_batch(
             "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA locking_mode = EXCLUSIVE;
-             PRAGMA cache_size = -65536; PRAGMA temp_store = MEMORY; BEGIN;",
+             PRAGMA cache_size = -8192; PRAGMA temp_store = MEMORY; BEGIN;",
         )?;
         connection.execute_batch(SCHEMA)?;
         connection.set_prepared_statement_cache_capacity(16);
@@ -135,6 +135,8 @@ impl Writer {
             bail!("\"{}\" has no entries", self.info.title);
         }
         let connection = self.connection.take().expect("open until finished");
+        // Sorting is what needs memory. Many dictionaries can be open at once, but only one is finished at a time.
+        connection.execute_batch("PRAGMA cache_size = -65536;")?;
         connection.execute_batch(INDEXES)?;
         connection.execute("INSERT INTO info VALUES('info', ?)", [serde_json::to_string(&self.info)?])?;
         if let Some(packing) = &self.packing {
