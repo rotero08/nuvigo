@@ -30,7 +30,8 @@ class Installed:
             self.entry = Path(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "Nuvio Memento.lnk")
         elif LINUX:
             self.program = home / ".local" / "bin" / "nuvio-memento"
-            self.entry = next(home.glob(".local/share/applications/*.desktop"), home / "no menu entry")
+            entries = home.glob(".local/share/applications/*.desktop")
+            self.entry = next((e for e in entries if "X-Nuvio-Memento" in e.read_text(encoding="utf-8")), home / "no menu entry")
         else:
             self.program = home / "Applications" / "Nuvio Memento.app" / "Contents" / "MacOS" / "nuvio-memento"
             self.entry = self.program.parents[1] / "Info.plist"
@@ -69,6 +70,22 @@ class Installed:
         time.sleep(6)
         assert self.program.exists(), "the uninstaller did not wait for Enter"
         return shell(f"Get-Process nuvio-memento | Where-Object Path -eq '{self.program}' | Stop-Process")
+
+
+class Neighbour:
+    """Another program that opens links which Nuvio can open as well, on Linux."""
+
+    LINK = "x-scheme-handler/stremio"
+
+    def __init__(self, home, environment):
+        self.environment = environment
+        folder = home / ".local" / "share" / "applications"
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.joinpath("some-player.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Some player\nExec=true %u\nMimeType={self.LINK};\n")
+        folder.joinpath("mimeinfo.cache").write_text(f"[MIME Cache]\n{self.LINK}=some-player.desktop;\n")
+
+    def opens(self):
+        return subprocess.run(["xdg-mime", "query", "default", self.LINK], env=self.environment, capture_output=True, text=True, check=False).stdout.strip()
 
 
 def newer(program, folder, address):

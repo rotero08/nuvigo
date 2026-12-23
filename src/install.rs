@@ -173,10 +173,29 @@ mod system {
             let text = unpacked.as_ref().and_then(|f| std::fs::read_to_string(f.join("Nuvio.desktop")).ok()).unwrap_or_else(|| PLAIN.into());
             let icon = paths.data.join("nuvio.png");
             let has_icon = unpacked.is_some_and(|f| std::fs::copy(f.join("Nuvio.png"), &icon).is_ok());
+            let text = without_types(&text, opens_elsewhere);
             std::fs::write(folder.join(OWN), with_us(&text, &program(), has_icon.then_some(icon.as_path())))?;
+            renew_database(&folder);
         }
-        quietly(Command::new("update-desktop-database").arg(&folder));
         Ok("Nuvio".into())
+    }
+
+    /// Desktops find the program for a link in it. Only an entry with a name of its own needs this: the
+    /// others are in the system's database, and the user's one goes before that, so writing it would
+    /// take links and files away from other programs.
+    fn renew_database(folder: &Path) {
+        quietly(Command::new("update-desktop-database").arg(folder));
+    }
+
+    fn opens_elsewhere(kind: &str) -> bool {
+        let answer = Command::new("xdg-mime").args(["query", "default", kind]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        answer.is_ok_and(|a| !matches!(String::from_utf8_lossy(&a.stdout).trim(), "" | OWN))
+    }
+
+    /// Links that another program opens stay with it.
+    fn without_types(text: &str, taken: impl Fn(&str) -> bool) -> String {
+        let keep = |types: &str| types.split_terminator(';').filter(|t| !taken(t)).map(|t| format!("{t};")).collect::<String>();
+        text.lines().map(|l| l.strip_prefix("MimeType=").map_or(l.to_string(), |types| format!("MimeType={}", keep(types))) + "\n").collect()
     }
 
     pub fn remove_menu(paths: &Paths) -> Result<()> {
@@ -193,8 +212,10 @@ mod system {
             } else {
                 std::fs::remove_file(&path)?;
             }
+            if entry.file_name() == OWN {
+                renew_database(&folder);
+            }
         }
-        quietly(Command::new("update-desktop-database").arg(&folder));
         Ok(())
     }
 
@@ -259,6 +280,15 @@ mod system {
             let flatpak =
                 "[Desktop Entry]\nExec=/usr/bin/flatpak run --command=Nuvio --file-forwarding com.nuvio.media.desktop @@u %U @@\nDBusActivatable=true\n";
             assert_eq!(with_us(flatpak, Path::new("/home/a b/n"), None), "[Desktop Entry]\nX-Nuvio-Memento=true\nExec=\"/home/a b/n\" run %U\n");
+        }
+
+        #[test]
+        fn links_stay_where_they_open() {
+            let taken = |kind: &str| kind.ends_with("/stremio");
+            assert_eq!(
+                without_types("[Desktop Entry]\nMimeType=x-scheme-handler/nuvio;x-scheme-handler/stremio;\n", taken),
+                "[Desktop Entry]\nMimeType=x-scheme-handler/nuvio;\n"
+            );
         }
     }
 }

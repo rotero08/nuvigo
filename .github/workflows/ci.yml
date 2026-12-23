@@ -152,7 +152,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb dbus ffmpeg libmpv2 libwebkit2gtk-4.1-0 libxtst6 fonts-noto-cjk
+          sudo apt-get install -y -q xvfb dbus ffmpeg libmpv2 libwebkit2gtk-4.1-0 libxtst6 fonts-noto-cjk xdg-utils desktop-file-utils
       - if: runner.os != 'Windows'
         run: chmod +x target/debug/nuvio-memento
       - run: python3 tests/player/check.py --version "$VERSION"
