@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -118,7 +119,8 @@ private fun NumberRow(item: Item, wide: Boolean) {
             enabled = item.enabled,
             valueRange = min..max,
             steps = if (steps in 1..500) steps else 0,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = edge(wide)).pullUp(18.dp).semantics { contentDescription = item.title },
+            // Nuvio keeps the arrows for moving between rows, so the keyboard types the number in the row above.
+            modifier = Modifier.fillMaxWidth().padding(horizontal = edge(wide)).pullUp(18.dp).focusProperties { canFocus = false }.semantics { contentDescription = item.title },
         )
     }
     if (open) TextDialog(

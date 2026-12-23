@@ -66,7 +66,8 @@ class Page(Preview):
 
     @property
     def focus(self):
-        return next((n["focused"] for n in self.tree() if "focused" in n), None)
+        """What has it, in the dialog if one is open."""
+        return ([n["focused"] for n in self.tree() if "focused" in n] or [""])[-1]
 
     def slider(self, title):
         return next(n for n in self.tree() if n.get("text") == title and "range" in n)
@@ -291,32 +292,33 @@ def keyboard(page):
     page.click("Search study tools")
     page.hands.key("Down")
     page.hands.key("Down")
-    report("arrows go down the list of pages", until(lambda: (page.focus or "").startswith("Popup")), page.focus)
+    report("arrows go down the list of pages", until(lambda: page.focus.startswith("Popup")), page.focus)
     page.hands.key("Return")
     page.shows("Enter opens a page", "Accent color")
     seen = []
     for _ in range(40):
         page.hands.key("Down")
         time.sleep(0.03)
-        seen.append((page.focus or "").split("\n")[0])
+        seen.append(page.focus.split("\n")[0])
     report("arrows reach the last row", "CSS file" in seen, seen)
     page.hands.key("Escape")
     page.shows("Escape leads back", "Looking words up")
-    report("to the row one came from", until(lambda: (page.focus or "").startswith("Popup")), page.focus)
+    report("to the row one came from", until(lambda: page.focus.startswith("Popup")), page.focus)
     page.hands.key("Return")
     time.sleep(0.4)
     for _ in range(40):
-        if (page.focus or "").startswith("Theme"):
+        if page.focus.startswith("Theme"):
             break
         page.hands.key("Down")
         time.sleep(0.03)
     before = page.program.saved("popup", "theme")
     page.hands.key("Return")
     page.shows("Enter opens a list", "Done")
-    page.hands.key("Down")
+    report("with the focus on the chosen one", until(lambda: page.focus.lower().startswith(before)), page.focus)
+    page.hands.key("Up" if before == "light" else "Down")
     page.hands.key("Return")
     report("an arrow and Enter choose", until(lambda: page.program.saved("popup", "theme") != before), before)
-    report("the row has the focus again", until(lambda: (page.focus or "").startswith("Theme")), page.focus)
+    report("the row has the focus again", until(lambda: page.focus.startswith("Theme")), page.focus)
 
 
 @check
