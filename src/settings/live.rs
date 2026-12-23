@@ -371,6 +371,31 @@ async fn only_a_developer_gets_the_prompt() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn newer_versions_are_offered() {
+    use crate::update::Outcome::{Available, Current, Ready, Waiting};
+    let home = home("versions", DEFAULT);
+    let new = || "0.1.46-beta".to_string();
+    let look = async |own, nuvio| {
+        home.keep_found(updates::Found { own: Some(own), nuvio: Some(nuvio) });
+        let answer = home.done(json!({"do": "get"})).await;
+        let note = |id: &str| item(&answer, id)["note"].as_str().unwrap_or_default().to_string();
+        let offer = items(&answer).into_iter().find(|i| i["id"] == "updates.fetch").map(|i| i["title"].as_str().unwrap().to_string());
+        (note("updates.version.self"), note("updates.version.nuvio"), offer)
+    };
+    let newest = "This is the newest version.".to_string();
+    // This copy of nuvio-memento was not installed, so it is not replaced.
+    let elsewhere = format!("0.1.9 is out. Get it from {}/releases.", env!("CARGO_PKG_REPOSITORY"));
+    assert_eq!(look(Available("0.1.9".into()), Available(new())).await, (elsewhere, "0.1.46-beta is out.".into(), Some("Nuvio 0.1.46-beta".into())));
+    let ready = "0.1.46-beta is ready and will be used from the next start.".to_string();
+    assert_eq!(look(Current, Ready(new())).await, (newest.clone(), ready, None));
+    let waits = "0.1.46-beta is out. It is used once nuvio-memento has been checked with it.".to_string();
+    assert_eq!(look(Current, Waiting(new())).await, (newest.clone(), waits, None));
+    home.done(json!({"do": "set", "id": "nuvio.path", "value": home.folder.to_str().unwrap()})).await;
+    let (_, note, offer) = look(Current, Available(new())).await;
+    assert!(note.contains("while the path of your Nuvio is set") && offer.is_none(), "{note} {offer:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "writes what the program answers to the file named in SETTINGS_SAMPLE, to look at the pages without Nuvio"]
 async fn sample() {
     let port = anki(0).await;
