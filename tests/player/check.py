@@ -30,6 +30,7 @@ from pathlib import Path
 
 import driver
 import files
+import installer
 import standins
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -119,9 +120,11 @@ class Nuvio:
         self.display, command = None, []
         if LINUX:
             self.display = driver.Display(self.log)
-            for name in ("WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CURRENT_DESKTOP"):
+            for name in ("WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_BIN_HOME", "XDG_CURRENT_DESKTOP"):
                 self.environment.pop(name, None)
             self.environment |= {"DISPLAY": self.display.name, "XDG_RUNTIME_DIR": self.display.folder, "GDK_BACKEND": "x11", "PULSE_SERVER": "none"}
+            # Notifications go nowhere, instead of to the desktop of whoever runs this.
+            self.environment["DBUS_SESSION_BUS_ADDRESS"] = "disabled:"
             if shutil.which("dbus-run-session"):
                 command = ["dbus-run-session", "--"]
         self.run("dict", "add", self.dictionary("First", files.WORDS))
@@ -627,7 +630,25 @@ def flags():
     check("no flag is raised", result.returncode == 0 and not raised, "; ".join(raised) or result.stderr.strip())
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, dictionaries, flags]
+def installing():
+    if not installer.POSSIBLE:
+        return
+    said = nuvio.run("install")
+    copy = installer.Installed(HOME, nuvio.environment)
+    check("the program installs itself", copy.there(), said.stdout + said.stderr)
+    does, should = copy.menu()
+    check("the menu starts the installed copy", does == should, does)
+    said = copy.run("doctor")
+    check("which finds Nuvio, its settings and Anki", 'ready, profile "test"' in said and "is used" in said and "not the installed copy" not in said, said)
+    nuvio.site.newer, version, release_of_it = installer.newer(PROGRAM, OUT, f"http://127.0.0.1:{nuvio.site.port}/newer")
+    nuvio.site.own = [release_of_it]
+    said = copy.run("update")
+    check("it updates itself", version in copy.run("--version"), said)
+    said = copy.uninstall()
+    check("it uninstalls itself", until(lambda: not copy.program.exists() and not copy.entry.exists(), 20), said)
+
+
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, dictionaries, flags, installing]
 
 
 def start_again():
