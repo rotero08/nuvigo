@@ -407,26 +407,17 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
 fn import_memento(paths: &Paths, folder: Option<PathBuf>, dictionaries: bool) -> Result<()> {
     let found = memento::find(folder.as_deref()).context("Memento's settings were not found. Add its folder to the command")?;
     println!("Reading {}", found.describe());
-    let file = paths.config_file();
-    config::ensure(&file)?;
-    let before = std::fs::read_to_string(&file)?;
-    let (mut text, notes) = memento::convert(&found, &before)?;
-    if dictionaries && found.dictionaries().is_file() {
-        let list = dict::import::memento(&found.dictionaries(), &paths.dictionaries(), &|text| progress(text))?;
+    let list = if dictionaries { found.import_dictionaries(paths, &|text| progress(text))? } else { None };
+    if let Some(list) = &list {
         progress("");
-        let off: toml_edit::Array = list.iter().filter(|d| !d.enabled).map(|d| d.title.as_str()).collect();
-        println!("Dictionaries: {}, {} of them off", list.len(), off.len());
-        text = config::set_in(&text, "dictionaries.disabled", off.into())?;
+        println!("Dictionaries: {}, {} of them off", list.len(), list.iter().filter(|d| !d.enabled).count());
     }
-    config::parse(&text)?;
-    if before != config::DEFAULT && before != text {
-        let kept = file.with_extension("before-import.toml");
-        std::fs::write(&kept, before)?;
+    let taken = found.import_settings(paths, list.as_deref())?;
+    if let Some(kept) = taken.kept {
         println!("Your settings from before are in {}", kept.display());
     }
-    config::write_atomic(&file, text.as_bytes())?;
-    println!("Settings: {}", file.display());
-    for note in notes {
+    println!("Settings: {}", paths.config_file().display());
+    for note in taken.notes {
         println!("{note}");
     }
     Ok(())

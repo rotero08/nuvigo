@@ -1,6 +1,8 @@
 //! Takes over the settings, Anki profiles and dictionaries of Memento. Its files are only read.
 
 use crate::config;
+use crate::dict::import;
+use crate::paths::Paths;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -62,8 +64,46 @@ impl Memento {
     }
 }
 
+/// What came of taking over the settings.
+pub struct Taken {
+    /// The file with the settings from before, if they were not the default ones.
+    pub kept: Option<PathBuf>,
+    /// What is left to do by hand.
+    pub notes: Vec<String>,
+}
+
+impl Memento {
+    /// None if Memento has none.
+    pub fn import_dictionaries(&self, paths: &Paths, progress: import::Progress) -> Result<Option<Vec<import::MementoDictionary>>> {
+        if !self.dictionaries().is_file() {
+            return Ok(None);
+        }
+        import::memento(&self.dictionaries(), &paths.dictionaries(), progress).map(Some)
+    }
+
+    /// Changes the config file to Memento's settings. `dictionaries` are the ones that came over.
+    pub fn import_settings(&self, paths: &Paths, dictionaries: Option<&[import::MementoDictionary]>) -> Result<Taken> {
+        let file = paths.config_file();
+        config::ensure(&file)?;
+        let before = std::fs::read_to_string(&file)?;
+        let (mut text, notes) = convert(self, &before)?;
+        if let Some(list) = dictionaries {
+            let off: Array = list.iter().filter(|d| !d.enabled).map(|d| d.title.as_str()).collect();
+            text = config::set_in(&text, "dictionaries.disabled", off.into())?;
+        }
+        config::parse(&text)?;
+        let kept = file.with_extension("before-import.toml");
+        let own = before != config::DEFAULT && before != text;
+        if own {
+            std::fs::write(&kept, before)?;
+        }
+        config::write_atomic(&file, text.as_bytes())?;
+        Ok(Taken { kept: own.then_some(kept), notes })
+    }
+}
+
 /// Changes the text of a config file to Memento's settings. Also answers with what is left to do by hand.
-pub fn convert(memento: &Memento, text: &str) -> Result<(String, Vec<String>)> {
+fn convert(memento: &Memento, text: &str) -> Result<(String, Vec<String>)> {
     let old = memento.settings();
     let anki: Value = std::fs::read(memento.anki()).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
     convert_values(&old, &anki, text)
