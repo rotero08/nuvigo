@@ -1,9 +1,10 @@
 //! What the settings pages show. Every setting of the default file has one item here, and a page
 //! that draws them needs to know none of them by name.
 
+use super::anki::{Contact, guesses, strangers};
 use super::item::{Choice, Form, Item, Kind, Record, State, number, same};
 use super::{Facts, keys};
-use crate::config::{self, AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, UpdateMode};
+use crate::config::{AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, UpdateMode};
 use crate::dict::store::matches;
 use crate::edit::{name, parts};
 use anyhow::{Result, bail};
@@ -509,7 +510,8 @@ impl Describe<'_> {
                 "More dictionaries",
                 vec![
                     Item::action("dictionaries.free", "Free dictionaries", "Download", json!({"do": "free-dictionaries"}))
-                        .note("JMdict for words and KANJIDIC for kanji, with English definitions."),
+                        .note("JMdict for words and KANJIDIC for kanji, with English definitions.")
+                        .only_if(!self.facts.busy.iter().any(|b| b == "free-dictionaries")),
                     Item::action("dictionaries.folder", "Dictionary folder", "Open", json!({"do": "open", "what": "dictionaries"}))
                         .note("Yomitan dictionaries (.zip) that you put there are added by themselves."),
                 ],
@@ -529,25 +531,42 @@ impl Describe<'_> {
         let c = &self.facts.config.anki;
         let on = c.enabled;
         let names: Vec<(&str, &str)> = c.profiles.keys().map(|n| (n.as_str(), n.as_str())).collect();
-        let mut page = Page::new("anki", "Cards", "Anki, and what goes on a card", "cards")
-            .group(
-                "connection",
-                "Connection",
-                vec![
-                    self.switch("anki.enabled", "Make cards with Anki").note("Anki has to be open, with the add-on AnkiConnect (2055492159)."),
-                    self.text("anki.url", "Address").code().placeholder("http://127.0.0.1:8765").checked(address).only_if(on),
-                    Item { secret: true, ..self.text("anki.api-key", "API key") }.note("Only if AnkiConnect is set to ask for one.").only_if(on),
-                ],
-            )
-            .group(
-                "profile",
-                "Profile",
-                vec![
-                    self.choice("anki.profile", "Profile", &names)
-                        .note("Each profile has its own decks, note types and fields. A key in the player changes to the next one.")
-                        .only_if(on),
-                ],
+        let mut connection = vec![
+            self.switch("anki.enabled", "Make cards with Anki").note("Anki has to be open, with the add-on AnkiConnect (2055492159)."),
+            self.text("anki.url", "Address").code().placeholder("http://127.0.0.1:8765").checked(address).only_if(on),
+            Item { secret: true, ..self.text("anki.api-key", "API key") }.note("Only if AnkiConnect is set to ask for one.").only_if(on),
+        ];
+        if on {
+            let (value, state, note) = match &self.facts.anki.contact {
+                None => ("Asking Anki", None, String::new()),
+                Some(Contact::Works) => ("Connected", Some(State::Ok), String::new()),
+                Some(Contact::Fails(why)) => ("Not connected", Some(State::Error), super::sentence(why)),
+            };
+            connection.insert(1, Item::info("anki.contact", "Connection", value, state).note(note));
+            connection.push(
+                Item::action("anki.ask", "Decks and note types", "Read again", json!({"do": "ask-anki"}))
+                    .note("They are read from Anki when this page is opened. This is for changes made since then."),
             );
+        }
+        let mut page = Page::new("anki", "Cards", "Anki, and what goes on a card", "cards").group("connection", "Connection", connection).group(
+            "profile",
+            "Profile",
+            vec![
+                self.choice("anki.profile", "Profile", &names)
+                    .note("Each profile has its own decks, note types and fields. A key in the player changes to the next one.")
+                    .only_if(on),
+                Item::action("anki.profile.add", "New profile", "Add", json!({"do": "add-profile"}))
+                    .note("It starts as a copy of this one.")
+                    .ask("Name of the new profile", "", "Sentences")
+                    .only_if(on && !names.is_empty()),
+                Item::action("anki.profile.rename", "Name of this profile", "Rename", json!({"do": "rename-profile"}))
+                    .ask("New name of the profile", &c.profile, "")
+                    .only_if(on && !names.is_empty()),
+                Item::action("anki.profile.remove", "This profile", "Remove", json!({"do": "remove-profile"}))
+                    .confirm(format!("Remove the profile “{}”? Its decks, note types and fields are forgotten. Cards in Anki stay.", c.profile))
+                    .only_if(on && names.len() > 1),
+            ],
+        );
         let Some(profile) = self.facts.config.anki_profile() else { return page };
         let own = |rest: &str| format!("{}.{rest}", name(&["anki", "profiles", &c.profile]));
         // Only the profile of the default file has defaults of its own. Others share what is no matter of taste.
@@ -599,6 +618,24 @@ impl Describe<'_> {
             item.markers = markers.into();
             let gone = fields.is_some_and(|f| !f.contains(field)) && !card.fields.get(field).is_none_or(String::is_empty);
             items.push(item.code().warn(gone.then(|| format!("“{}” has no field with this name.", card.model))).only_if(on));
+        }
+        let kanji = markers == "kanji";
+        let named: Vec<&str> = guesses(anki, card, kanji).into_iter().map(|g| g.0).collect();
+        if !named.is_empty() {
+            items.push(
+                Item::action(&format!("{place}.fill"), "Fill empty fields by their names", "Fill", json!({"do": "fill-fields", "kanji": kanji}))
+                    .note(format!("For {}.", named.join(", ")))
+                    .only_if(on),
+            );
+        }
+        let strange = strangers(anki, card);
+        if !strange.is_empty() {
+            items.push(
+                Item::action(&format!("{place}.drop"), "Fields of another note type", "Remove", json!({"do": "drop-fields", "kanji": kanji}))
+                    .note(format!("These are not in “{}”: {}.", card.model, strange.join(", ")))
+                    .confirm(format!("Remove what stands in these fields: {}?", strange.join(", ")))
+                    .only_if(on),
+            );
         }
         items
     }
@@ -666,7 +703,7 @@ impl Describe<'_> {
                 note: reqwest::Url::parse(&source.url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(),
                 items: vec![
                     own(self.text(&id("name"), "Name")).checked(something),
-                    own(self.text(&id("url"), "Address")).code().note("{term} and {reading} are filled in.").checked(address),
+                    own(self.text(&id("url"), "Address")).code().note("{term} and {reading} are filled in.").checked(source_address),
                     own(self.choice(&id("type"), "The address gives", &[("file", "The recording"), ("json", "A list of recordings, as for Yomitan")])),
                     own(self.text(&id("skip-md5"), "Not a recording").code().note("The MD5 of the file that some sites send when they do not have the word."))
                         .checked(md5),
@@ -704,18 +741,14 @@ impl Describe<'_> {
         for (id, title, keys) in KEYS {
             page = page.group(id, title, keys.iter().map(|(action, title, note)| self.key(action, title).note(*note)).collect());
         }
-        let commands = self.facts.config.keys.get("mpv");
-        let commands: BTreeMap<String, String> = match commands {
-            Some(config::KeyValue::Commands(all)) => all.clone(),
-            _ => BTreeMap::new(),
-        };
-        let records = commands.iter().map(|(key, command)| {
+        let records = self.facts.config.commands().enumerate().map(|(i, (key, command))| {
             let id = name(&["keys", "mpv", key]);
             let pressed = if key.is_empty() { json!([]) } else { json!([key]) };
             Record {
-                id: key.clone(),
-                title: command.clone(),
-                note: if key.is_empty() { "No key yet".into() } else { key.clone() },
+                // Its number, so that it stays open when its key changes.
+                id: i.to_string(),
+                title: command.into(),
+                note: if key.is_empty() { "No key yet".into() } else { key.into() },
                 items: vec![
                     Item { form: Form::Name, value: Some(pressed), ..Item::new(Kind::Key, format!("name:{id}"), "Key") },
                     self.text(&id, "Command").code().note("As in mpv's input.conf.").checked(something),
@@ -960,6 +993,14 @@ fn something(text: &str) -> Result<()> {
 fn address(text: &str) -> Result<()> {
     if !(text.starts_with("http://") || text.starts_with("https://")) {
         bail!("“{text}” is not an address. It has to start with http:// or https://");
+    }
+    Ok(())
+}
+
+pub fn source_address(text: &str) -> Result<()> {
+    address(text)?;
+    if !["{term}", "{expression}", "{reading}"].iter().any(|marker| text.contains(marker)) {
+        bail!("“{text}” would give the same for every word. Put {{term}} where the word goes");
     }
     Ok(())
 }
