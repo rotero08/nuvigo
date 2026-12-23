@@ -34,6 +34,12 @@ Everything the mod needs from Nuvio is an entry in `NEEDS` in `src/flags.rs`, wi
 
 Done when no flag is raised and the player check passes, with the new Nuvio and with the last one that worked.
 
+## Publishing
+
+`.github/workflows/ci.yml` builds for Linux, Windows and macOS and runs the player check on each of them, for every push. A pushed tag `vX.Y.Z` that equals the version in `Cargo.toml` becomes a release once all of them pass, with the message of the annotated tag as its text. Installed copies update themselves from there.
+
+Every day it also looks for a new Nuvio, runs the player check in it, and opens an issue with the repair prompt when that fails. GitHub pauses this after 60 days without a commit.
+
 ## Rules
 
 - Nuvio's files stay as they are. Changes happen in memory or in copies.
