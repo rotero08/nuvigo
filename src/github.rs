@@ -55,7 +55,10 @@ async fn ask<T: serde::de::DeserializeOwned>(http: &reqwest::Client, what: &str)
         .await
         .context("GitHub cannot be reached")?;
     if matches!(answer.status().as_u16(), 403 | 429) {
-        bail!("GitHub asks to wait before looking again");
+        // It answers an address 60 times an hour, and people in one house or school can share theirs.
+        let when = answer.headers().get("x-ratelimit-reset").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+        let minutes = when.map_or(60, |t| t.saturating_sub(crate::update::now()) / 60 + 1);
+        bail!("GitHub had too many questions from this address, and answers again in {minutes} minutes");
     }
     answer.error_for_status()?.json().await.context("GitHub's answer was not understood")
 }

@@ -25,7 +25,7 @@ pub fn is_installed_copy() -> bool {
     std::env::current_exe().ok().and_then(real).is_some_and(|here| real(program()) == Some(here))
 }
 
-/// Copies this program to its place and adds it to the menu. Answers with what to click on.
+/// Copies this program to its place and adds it to the menu. Answers with what to do next.
 pub fn install(paths: &Paths) -> Result<String> {
     let target = program();
     let folder = target.parent().context("no folder")?;
@@ -37,8 +37,9 @@ pub fn install(paths: &Paths) -> Result<String> {
         replace(&new, &target)?;
     }
     let name = menu(paths)?;
+    let seen = seen(paths);
     State::change(paths, |s| {
-        s.installed = env!("CARGO_PKG_VERSION").into();
+        s.installed = seen;
         // This may be a repaired build.
         s.flags.clear();
         s.checked = 0;
@@ -50,10 +51,18 @@ pub fn install(paths: &Paths) -> Result<String> {
 pub fn refresh(paths: &Paths) {
     if is_installed_copy() && State::load(paths).installed != env!("CARGO_PKG_VERSION") {
         match menu(paths) {
-            Ok(_) => State::change(paths, |s| s.installed = env!("CARGO_PKG_VERSION").into()),
+            Ok(_) => {
+                let seen = seen(paths);
+                State::change(paths, |s| s.installed = seen);
+            }
             Err(e) => crate::log!("the menu entry was not renewed: {e:#}"),
         }
     }
+}
+
+/// The version that made the menu entry. The icon is Nuvio's, so without a Nuvio it is made again later.
+fn seen(paths: &Paths) -> String {
+    if nuvio::find(paths, "").is_empty() { String::new() } else { env!("CARGO_PKG_VERSION").into() }
 }
 
 /// Settings and dictionaries stay, unless `everything` is asked for.
@@ -177,7 +186,7 @@ mod system {
             std::fs::write(folder.join(OWN), with_us(&text, &program(), has_icon.then_some(icon.as_path())))?;
             renew_database(&folder);
         }
-        Ok("Nuvio".into())
+        Ok("Start Nuvio from the menu".into())
     }
 
     /// Desktops find the program for a link in it. Only an entry with a name of its own needs this: the
@@ -336,7 +345,7 @@ mod system {
         for name in ["NoModify", "NoRepair"] {
             quietly(Command::new("reg").args(["add", LIST, "/f", "/v", name, "/t", "REG_DWORD", "/d", "1"]));
         }
-        Ok("Nuvio Memento".into())
+        Ok("Start Nuvio Memento from the start menu".into())
     }
 
     pub fn remove_menu(_: &Paths) -> Result<()> {
@@ -397,7 +406,7 @@ mod system {
         if let Some(icon) = icon {
             let _ = std::fs::copy(icon, contents.join("Resources/icon.icns"));
         }
-        Ok("Nuvio Memento, in the Applications folder of your home".into())
+        Ok("Open Nuvio Memento in the Applications folder of your home".into())
     }
 
     pub fn remove_menu(_: &Paths) -> Result<()> {
@@ -414,7 +423,7 @@ mod system {
     use super::*;
 
     pub fn menu(_: &Paths) -> Result<String> {
-        Ok("nuvio-memento".into())
+        Ok("Start nuvio-memento".into())
     }
 
     pub fn remove_menu(_: &Paths) -> Result<()> {

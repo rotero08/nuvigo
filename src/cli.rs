@@ -203,6 +203,7 @@ fn run(paths: &Paths, arguments: &[String]) -> Result<()> {
             }
             desktop::notify("Nuvio is not on this computer yet. It is being downloaded and starts by itself");
             runtime.block_on(get_nuvio(paths, &|text| crate::log!("{text}")))?;
+            install::refresh(paths);
             continue;
         };
         crate::log!("{}", nuvio.describe());
@@ -258,11 +259,14 @@ fn set_up(paths: &Paths) -> Result<()> {
     config::ensure(&paths.config_file())?;
     if nuvio::find(paths, &load(paths).nuvio.path).is_empty() {
         println!("Nuvio is not on this computer yet, so it is downloaded too.");
-        runtime()?.block_on(get_nuvio(paths, &|text| progress(&text)))?;
+        let got = runtime()?.block_on(get_nuvio(paths, &|text| progress(&text)));
         println!();
+        if let Err(e) = got {
+            println!("That did not work now: {e:#}.\nIt is tried again when you start Nuvio.\n");
+        }
     }
-    let name = install::install(paths)?;
-    desktop::done(&format!("Installed. Start {name} from the menu."));
+    let next = install::install(paths)?;
+    desktop::done(&format!("Installed. {next}."));
     println!("Settings:     {}", paths.config_file().display());
     println!("Dictionaries: {}", paths.inbox().display());
     if dict::store::open_all(&paths.dictionaries()).is_empty() {
