@@ -1,5 +1,5 @@
 # Builds and tests every change. A tag like v0.1.0 becomes a release. Once a day the newest Nuvio is
-# looked up, and if the study tools do not work in it, an issue with the prompt for a repair is opened.
+# looked up, and as long as the study tools do not work in it, this fails and an issue has the prompt for a repair.
 name: CI
 
 on:
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      # The schedule has nothing to do for a version that it has seen.
+      # The schedule has nothing to do for a version that it has seen working.
       skip: ${{ github.event_name == 'schedule' && steps.seen.outputs.cache-hit == 'true' }}
     steps:
       - id: version
@@ -157,7 +157,10 @@ jobs:
           sudo apt-get install -y -q xvfb dbus ffmpeg libmpv2 libwebkit2gtk-4.1-0 libxtst6 fonts-noto-cjk xdg-utils desktop-file-utils
       - if: runner.os != 'Windows'
         run: chmod +x target/debug/nuvio-memento
-      - run: python3 tests/player/check.py --version "$VERSION"
+      # Nobody watches the daily one, so a hiccup of the network gets a second try there.
+      - run: |
+          check() { python3 tests/player/check.py --version "$VERSION"; }
+          check || { [ "$GITHUB_EVENT_NAME" = schedule ] && check; }
         env:
           VERSION: ${{ needs.nuvio.outputs.version }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -203,6 +206,11 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: The study tools need a repair for Nuvio ${{ needs.nuvio.outputs.version }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - if: needs.player.result == 'failure'
         uses: actions/download-artifact@v8
@@ -210,11 +218,6 @@ jobs:
           pattern: player-check-*
           path: checks
       - if: needs.player.result == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TITLE: The study tools need a repair for Nuvio ${{ needs.nuvio.outputs.version }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           prompt=$(find checks -name prompt.md -size +0 | sort | head -1)
           test -n "$prompt"
@@ -226,9 +229,11 @@ jobs:
             cat "$prompt"
           } > issue.md
           gh issue create --title "$TITLE" --body-file issue.md
-      - if: needs.player.result == 'success' || needs.player.result == 'failure'
-        run: mkdir -p seen && date > seen/when
-      - if: needs.player.result == 'success' || needs.player.result == 'failure'
+      - if: needs.player.result == 'success'
+        run: |
+          gh issue list --search "in:title \"$TITLE\"" --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "The [check]($RUN) passes with this version now."
+          mkdir -p seen && date > seen/when
+      - if: needs.player.result == 'success'
         uses: actions/cache/save@v6
         with:
           path: seen
