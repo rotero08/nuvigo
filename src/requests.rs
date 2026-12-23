@@ -19,6 +19,7 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
     let text = |key: &str| r[key].as_str().unwrap_or_default();
     let player = || app.player().context("nothing is playing");
     match command {
+        "settings" => return Ok(crate::settings::handle(app, &r["request"]).await),
         "search" => return search(app, r).await,
         "check" => return check(app, r).await,
         "add" => return add(app, r).await,
