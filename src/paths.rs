@@ -1,7 +1,7 @@
 //! Where things are kept on each system.
 
 use anyhow::{Context, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct Paths {
@@ -12,12 +12,23 @@ pub struct Paths {
     pub run: PathBuf,
 }
 
+/// The name of a socket can only have about a hundred letters, so a home deep down gets a place with a short name.
+fn run_of(home: &Path) -> PathBuf {
+    use sha2::Digest;
+    let run = home.join("run");
+    if cfg!(windows) || run.as_os_str().len() <= 85 {
+        return run;
+    }
+    let hash = hex::encode(sha2::Sha256::digest(home.as_os_str().as_encoded_bytes()));
+    dirs::runtime_dir().unwrap_or_else(std::env::temp_dir).join(format!("nuvio-memento-{}", &hash[..8]))
+}
+
 impl Paths {
     pub fn find() -> Result<Self> {
         // Everything in one folder, for tests and portable copies.
         if let Some(home) = std::env::var_os("NUVIO_MEMENTO_HOME").filter(|h| !h.is_empty()) {
             let home = std::path::absolute(PathBuf::from(home))?;
-            return Ok(Self { config: home.join("config"), data: home.join("data"), cache: home.join("cache"), run: home.join("run") });
+            return Ok(Self { config: home.join("config"), data: home.join("data"), cache: home.join("cache"), run: run_of(&home) });
         }
         let name = "nuvio-memento";
         let config = dirs::config_dir().context("no config folder")?.join(name);
@@ -52,5 +63,17 @@ impl Paths {
             std::fs::set_permissions(&self.run, std::fs::Permissions::from_mode(0o700))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sockets_have_short_names() {
+        assert_eq!(run_of(Path::new("/home/me/portable")), Path::new("/home/me/portable/run"));
+        let deep = run_of(&Path::new("/home/me").join("a/long/folder/".repeat(9)));
+        assert!(cfg!(windows) || deep.as_os_str().len() <= 85, "{}", deep.display());
     }
 }
