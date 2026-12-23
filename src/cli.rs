@@ -375,16 +375,17 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
             }
         }
         DictTask::Remove { names } => {
-            let all = dict::store::open_all(&paths.dictionaries());
+            // Only names and places: Windows does not remove a file that is open.
+            let all: Vec<_> = dict::store::open_all(&paths.dictionaries()).into_iter().map(|d| (d.info.title.clone(), d.path.clone())).collect();
             for name in names {
-                let found: Vec<_> = all.iter().filter(|d| dict::store::matches(d.title(), &name)).collect();
+                let found: Vec<_> = all.iter().filter(|(title, _)| dict::store::matches(title, &name)).collect();
                 match found.as_slice() {
-                    [one] => {
-                        std::fs::remove_file(&one.path)?;
-                        println!("Removed {}", one.title());
+                    [(title, path)] => {
+                        std::fs::remove_file(path).with_context(|| format!("{title} could not be removed"))?;
+                        println!("Removed {title}");
                     }
                     [] => bail!("there is no dictionary called \"{name}\""),
-                    several => bail!("\"{name}\" could be any of: {}", several.iter().map(|d| d.title()).collect::<Vec<_>>().join(", ")),
+                    several => bail!("\"{name}\" could be any of: {}", several.iter().map(|(title, _)| title.as_str()).collect::<Vec<_>>().join(", ")),
                 }
             }
         }
