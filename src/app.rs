@@ -306,7 +306,7 @@ impl App {
                 self.problems().into_iter().filter(|p| !before.contains(p)).collect()
             }
             Err(e) => {
-                let problem = ("error", format!("config.toml was not applied. {e:#}"));
+                let problem = ("error", format!("config.toml was not applied: {e:#}"));
                 self.file.lock().unwrap().1 = vec![problem.clone()];
                 self.settings_changed();
                 vec![problem]
