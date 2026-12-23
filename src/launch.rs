@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
-const AGENT: &[u8] = include_bytes!("../agent/build/agent.jar");
+pub const AGENT: &[u8] = include_bytes!("../agent/build/agent.jar");
 
 /// Runs Nuvio to its end. Without `tools` it runs as if there was no nuvio-memento. With `listen` the reason of a crash is kept.
 pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool, listen: bool) -> Result<Ended> {
