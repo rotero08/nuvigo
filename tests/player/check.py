@@ -665,7 +665,8 @@ def open_page(title):
     """One page of the settings, with the key that opens them and a click."""
     if not js("panel.open"):
         key("Ctrl+comma")
-    until(lambda: js("panel.open && Boolean(panel.about)"))
+    # It comes in from the side, and is no place to click on before it stands still.
+    until(lambda: js("panel.open && Boolean(panel.about) && panel.node.getBoundingClientRect().right <= innerWidth"))
     if js("Boolean(panel.page)"):
         click(".settings .round")
         until(lambda: not js("panel.page"))
@@ -944,7 +945,7 @@ CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, reco
 
 
 def start_again():
-    js("panel.open && panel.close(), closePopup(), closeMenu(), closeList(), 0")
+    js("panel.open && panel.close(), panel.page = '', closePopup(), closeMenu(), closeList(), 0")
     pause(True)
     seek(14)
     nuvio.hands.move(640, 250)
