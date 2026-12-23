@@ -70,7 +70,7 @@ class Real:
         self.x11, self.test = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6")
         for name in ("XOpenDisplay", "XGetImage"):
             getattr(self.x11, name).restype = ctypes.c_void_p
-        for name in ("XDefaultRootWindow", "XStringToKeysym"):
+        for name in ("XDefaultRootWindow", "XStringToKeysym", "XkbKeycodeToKeysym"):
             getattr(self.x11, name).restype = ctypes.c_ulong
         self.display = ctypes.c_void_p(self.x11.XOpenDisplay(display.encode()))
         self.root = ctypes.c_ulong(self.x11.XDefaultRootWindow(self.display))
@@ -133,7 +133,14 @@ class Real:
 
     def type(self, text):
         for letter in text:
-            self.key(letter)
+            # Plain letters are their own keysym.
+            keysym = {"\n": 0xFF0D}.get(letter, ord(letter))
+            code = self.x11.XKeysymToKeycode(self.display, ctypes.c_ulong(keysym))
+            held = ["Shift"] * (self.x11.XkbKeycodeToKeysym(self.display, ctypes.c_ubyte(code), 0, 0) != keysym)
+            self.hold(held, True)
+            for down in (1, 0):
+                self.test.XTestFakeKeyEvent(self.display, code, down, 0)
+            self.hold(held, False)
 
     def grab(self):
         """What is on the screen: four bytes for every pixel, blue first."""
@@ -147,7 +154,7 @@ class Real:
     def share(self, box, colour, away=12):
         """How much of a part of the screen has a colour, from 0 to 1."""
         data, (left, top, right, bottom) = self.grab(), box
-        points = [(y * SIZE[0] + x) * 4 for y in range(top, bottom) for x in range(left, right)]
+        points = [(y * SIZE[0] + x) * 4 for y in range(max(top, 0), min(bottom, SIZE[1])) for x in range(max(left, 0), min(right, SIZE[0]))]
         near = sum(all(abs(data[p + 2 - i] - colour[i]) <= away for i in range(3)) for p in points)
         return near / max(len(points), 1)
 
@@ -169,8 +176,7 @@ class Played:
     """The same as events inside the page. It cannot tell whether the system's input reaches the page."""
 
     real = False
-    NAMES = {"Left": "ArrowLeft", "Right": "ArrowRight", "space": " "}
-    CODES = {" ": "Space"}
+    NAMES = {"Left": "ArrowLeft", "Right": "ArrowRight", "Up": "ArrowUp", "Down": "ArrowDown", "Return": "Enter", "BackSpace": "Backspace", "space": " ", "comma": ","}
 
     def __init__(self, js):
         self.js, self.held = js, []
@@ -195,10 +201,8 @@ class Played:
 
     def key(self, combination):
         *held, name = combination.split("+")
-        key = self.NAMES.get(name, name)
-        code = self.CODES.get(key) or (f"Digit{key}" if key.isdigit() else f"Key{key.upper()}" if len(key) == 1 else key)
         keys = {"Ctrl": "ctrlKey", "Shift": "shiftKey", "Alt": "altKey"}
-        self.js(f"input.key({key!r}, {code!r}, {{ {', '.join(f'{keys[h]}: true' for h in held)} }}), 0")
+        self.js(f"input.key({self.NAMES.get(name, name)!r}, {{ {', '.join(f'{keys[h]}: true' for h in held)} }}), 0")
         time.sleep(0.05)
 
     def type(self, text):
