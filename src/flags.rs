@@ -33,6 +33,7 @@ pub struct Need {
 const BRIDGE: &str = "com/nuvio/app/features/player/desktop/NativePlayerBridge.class";
 const SUBTITLES: &str = "com/nuvio/app/features/player/SubtitleRepository.class";
 const UPDATER: &str = "com/nuvio/app/features/updater/AppUpdaterPlatform.class";
+const SETTINGS: &str = "com/nuvio/app/features/settings/SettingsScreenKt";
 
 const BRIDGE_SOURCE: &str = "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/player/desktop/NativePlayerBridge.kt";
 const PAGE_SOURCE: &str = "composeApp/src/desktopMain/resources/player-ui/ (controls.html, controls.js)";
@@ -134,9 +135,10 @@ const NEEDS: &[Need] = &[
     Need {
         name: "settings",
         vital: false,
-        expects: "Nuvio's settings screen and the building blocks of its pages, for the page \"Study tools\" in Nuvio's own settings",
+        expects: "Nuvio's settings screen with the calls that ours take the place of, and everything that our pages there use from Nuvio, Compose and Kotlin. \
+            `agent/build.sh --version TAG` compiles them against another Nuvio and says what does not fit",
         ours: "agent/src/nuviomemento/agent/SettingsTransformer.java, agent/door/, agent/page/",
-        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ (SettingsScreen.kt, SettingsComponents.kt)",
+        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ (SettingsScreen.kt, SettingsComponents.kt) and core/ui/",
     },
 ];
 
@@ -176,7 +178,7 @@ pub fn look(jars: &Path) -> Result<Vec<Flag>> {
     for file in &files {
         let mut jar = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(file)?))?;
         if jar.index_for_name(BRIDGE).is_some() {
-            return Ok(look_into(&mut jar));
+            return Ok(look_into(&mut jar, &used_in_settings()));
         }
     }
     let similar = files.iter().take(1).filter_map(|f| zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(f).ok()?)).ok());
@@ -192,7 +194,15 @@ pub fn look(jars: &Path) -> Result<Vec<Flag>> {
     )])
 }
 
-fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>) -> Vec<Flag> {
+/// What our pages in Nuvio's settings use, as the build of the agent found it. Needs.java describes the lines.
+fn used_in_settings() -> String {
+    let mut text = String::new();
+    let agent = zip::ZipArchive::new(std::io::Cursor::new(crate::launch::AGENT));
+    let _ = agent.map(|mut jar| jar.by_name("nuviomemento/needs.txt").map(|mut f| f.read_to_string(&mut text)));
+    text
+}
+
+fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, used_in_settings: &str) -> Vec<Flag> {
     let mut flags = Vec::new();
     let mut read = |name: &str| {
         let mut bytes = Vec::new();
@@ -216,6 +226,26 @@ fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>) -> Vec<Flag>
             Some(_) => flags.push(Flag::new(flag, "the class is there, the method is not")),
             None => flags.push(Flag::new(flag, "the class is not there")),
         }
+    }
+    let screen = read(&format!("{SETTINGS}.class")).unwrap_or_default();
+    let calls = ["SaveableStateProvider", "SettingsSidebarItem", "settingsRootContent", "settingsSearchRootContent"];
+    let mut gone: Vec<String> = calls.iter().filter(|call| !has(&screen, call)).map(|call| format!("the call of {call} in {SETTINGS}")).collect();
+    // Only Nuvio's own part is looked at here. The agent compares all of it when Nuvio runs.
+    let mut class = (String::new(), None);
+    for line in used_in_settings.lines() {
+        match line.split(' ').collect::<Vec<_>>()[..] {
+            [name] => {
+                class = (name.into(), read(&format!("{name}.class")).filter(|_| name.starts_with("com/nuvio/")));
+                if class.1.is_none() && name.starts_with("com/nuvio/") {
+                    gone.push(name.into());
+                }
+            }
+            ["", _, name, shape] if class.1.as_ref().is_some_and(|bytes| !has(bytes, name) || !has(bytes, shape)) => gone.push(format!("{}.{name}", class.0)),
+            _ => {}
+        }
+    }
+    if !gone.is_empty() {
+        flags.push(Flag::new("settings", format!("missing: {}", gone.join(", "))));
     }
     let pages: Vec<String> = jar.file_names().filter(|n| n.ends_with(".html")).map(String::from).collect();
     let Some(page) = pages.iter().find(|n| n.rsplit('/').next() == Some("controls.html")) else {
@@ -424,19 +454,36 @@ mod tests {
     #[test]
     fn what_is_missing_raises_its_flag() {
         let bridge = b"\x01\x00\x06create\x01\x00\x07dispose\x01\x00\x12subtitleTracksJson\x01\x00\x12setSubtitleVisible";
+        let screen = b"\x01\x00\x15SaveableStateProvider\x01\x00\x13SettingsSidebarItem\x01\x00\x13settingsRootContent\x01\x00\x19settingsSearchRootContent";
         let whole: &[(&str, &[u8])] = &[
             (BRIDGE, bridge),
+            ("com/nuvio/app/features/settings/SettingsScreenKt.class", screen),
+            ("com/nuvio/Rows.class", b"\x01\x00\x03row\x01\x00\x04(I)V"),
             (SUBTITLES, b"\x01\x00\x11getAddonSubtitles"),
             (UPDATER, b"\x01\x00\x0bisSupported"),
             ("player-ui/controls.html", HTML),
             ("player-ui/controls.js", b"chrome-hidden"),
         ];
-        assert_eq!(look_into(&mut jar(whole)), []);
-        let changed: &[(&str, &[u8])] = &[(BRIDGE, b"\x01\x00\x0acreateView\x01\x00\x07dispose\x01\x00\x12subtitleTracksJson"), ("ui/player.html", HTML)];
-        let flags = look_into(&mut jar(changed));
-        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, page");
+        let used = "com/nuvio/Rows\n class\n static row (I)V\n method name ()V from java/lang/Enum\nkotlin/Unit\n static-field INSTANCE Lkotlin/Unit;\n";
+        assert_eq!(look_into(&mut jar(whole), used), []);
+        let changed: &[(&str, &[u8])] = &[
+            (BRIDGE, b"\x01\x00\x0acreateView\x01\x00\x07dispose\x01\x00\x12subtitleTracksJson"),
+            ("com/nuvio/app/features/settings/SettingsScreenKt.class", screen),
+            ("com/nuvio/Rows.class", b"\x01\x00\x03row\x01\x00\x05(IZ)V"),
+            ("ui/player.html", HTML),
+        ];
+        let flags = look_into(&mut jar(changed), &format!("{used}com/nuvio/Slider\n class\n"));
+        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, page");
         assert_eq!(flags.iter().filter(|f| f.vital()).count(), 2);
-        assert_eq!(flags[4].found, "only ui/player.html");
+        assert_eq!(flags[4].found, "missing: com/nuvio/Rows.row, com/nuvio/Slider");
+        assert_eq!(flags[5].found, "only ui/player.html");
+    }
+
+    #[test]
+    fn the_agent_brings_the_list_of_what_its_pages_use() {
+        let used = used_in_settings();
+        assert!(used.lines().any(|l| l == "com/nuvio/app/features/settings/SettingsComponentsKt"));
+        assert!(used.lines().any(|l| l.starts_with(" static SettingsSidebarItem (Ljava/lang/String;")));
     }
 
     #[test]
