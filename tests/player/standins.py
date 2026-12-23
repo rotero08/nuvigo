@@ -1,0 +1,174 @@
+"""Servers that stand in for Anki and for a word audio site, and the line into the player page."""
+import base64
+import json
+import queue
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+import files
+
+FIELDS = {
+    "Mining": ["Word", "Reading", "Sentence", "Audio", "SentenceAudio", "Picture", "Video", "Selection", "Glossary", "Frequency", "Pitch", "Translation"],
+    "Kanji": ["Front", "Back"],
+}
+
+
+class Server(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def answer(self, data, kind="application/json"):
+        data = data if isinstance(data, bytes) else json.dumps(data).encode()
+        part = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        first, last = (int(part[1]), min(int(part[2] or len(data)), len(data) - 1)) if part else (0, len(data) - 1)
+        self.send_response(206 if part else 200)
+        if part:
+            self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+        data = data[first:last + 1]
+        for name, value in {"Content-Type": kind, "Content-Length": len(data), "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}.items():
+            self.send_header(name, str(value))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        return self.rfile.read(int(self.headers["Content-Length"])).decode()
+
+    def do_OPTIONS(self):
+        self.answer(b"")
+
+
+def serve(handler):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_port
+
+
+class Anki:
+    """Speaks like AnkiConnect and keeps what it gets."""
+
+    def __init__(self):
+        self.notes, self.media, self.browsed = [], {}, []
+        outer = self
+
+        class Handler(Server):
+            def do_POST(self):
+                request = json.loads(self.body())
+                try:
+                    self.answer({"result": outer.do(request["action"], request.get("params") or {}), "error": None})
+                except Exception as error:
+                    self.answer({"result": None, "error": str(error)})
+
+        self.port = serve(Handler)
+
+    def problem(self, note):
+        name = FIELDS[note["modelName"]][0]
+        word = note["fields"].get(name, "")
+        if not word:
+            return "cannot create note because it is empty"
+        known = any(n["modelName"] == note["modelName"] and n["fields"].get(name) == word for n in self.notes)
+        if known and not note.get("options", {}).get("allowDuplicate"):
+            return "cannot create note because it is a duplicate"
+        return None
+
+    def do(self, action, params):
+        if action == "version":
+            return 6
+        if action == "deckNames":
+            return ["Default", "Mining"]
+        if action == "modelNames":
+            return list(FIELDS)
+        if action == "modelFieldNames":
+            return FIELDS[params["modelName"]]
+        if action == "canAddNotes":
+            return [self.problem(note) is None for note in params["notes"]]
+        if action == "storeMediaFile":
+            self.media[params["filename"]] = base64.b64decode(params["data"])
+            return params["filename"]
+        if action == "addNote":
+            if problem := self.problem(params["note"]):
+                raise ValueError(problem)
+            self.notes.append(params["note"])
+            return 1000 + len(self.notes)
+        if action == "guiBrowse":
+            self.browsed.append(params["query"])
+            return []
+        raise ValueError(f"unsupported action {action}")
+
+
+class Site:
+    """The video, two recordings of every word, a subtitle file like the ones addons offer, and GitHub's list of Nuvio versions."""
+
+    def __init__(self):
+        self.asked, self.releases = [], []
+        outer = self
+
+        class Handler(Server):
+            def do_GET(self):
+                outer.asked.append(self.path)
+                path = urlparse(self.path).path
+                if path == "/list":
+                    names = {"Voice A": "a.mp3", "Voice B": "b.mp3"}
+                    sources = [{"name": name, "url": f"http://127.0.0.1:{outer.port}/{file}"} for name, file in names.items()]
+                    self.answer({"type": "audioSourceList", "audioSources": sources})
+                elif path == "/test.mkv":
+                    self.answer(files.VIDEO.read_bytes(), "video/x-matroska")
+                elif path.endswith("/releases"):
+                    self.answer(outer.releases)
+                elif path == "/third.srt":
+                    self.answer(files.srt(files.THIRD).encode(), "text/plain")
+                else:
+                    self.answer((files.HERE / "word.mp3").read_bytes(), "audio/mpeg")
+
+        self.port = serve(Handler)
+
+
+class Page:
+    """Runs code in the player page: harness.js asks for it here. POST /run is for people."""
+
+    def __init__(self):
+        self.jobs, self.results, self.changed, self.count = queue.Queue(), {}, threading.Condition(), 0
+        outer = self
+
+        class Handler(Server):
+            def do_GET(self):
+                while True:
+                    try:
+                        job = outer.jobs.get(timeout=0.5)
+                    except queue.Empty:
+                        continue
+                    try:
+                        return self.answer(job)
+                    except OSError:
+                        return outer.jobs.put(job)
+
+            def do_POST(self):
+                body = self.body()
+                if self.path == "/run":
+                    return self.answer(outer.run(body, 20).encode(), "text/plain")
+                number, result = json.loads(body)
+                with outer.changed:
+                    outer.results[number] = result
+                    outer.changed.notify_all()
+                return self.answer(b"")
+
+        self.port = serve(Handler)
+
+    def run(self, code, seconds):
+        with self.changed:
+            self.count += 1
+            number = self.count
+        self.jobs.put([number, code])
+        with self.changed:
+            if not self.changed.wait_for(lambda: number in self.results, timeout=seconds):
+                raise TimeoutError(f"no answer from the page to: {code}")
+            return self.results.pop(number)
+
+    def js(self, code, seconds=10):
+        """The value of an expression, as Python has it."""
+        answer = json.loads(self.run(code, seconds))
+        if "error" in answer:
+            raise RuntimeError(f"{code}: {answer['error']}")
+        return answer.get("value")

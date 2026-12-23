@@ -1,0 +1,673 @@
+//! One playing video: follows mpv, picks the second subtitle and tells the page what to draw.
+
+use crate::app::{App, Second, expand};
+use crate::config::{Config, Subtitle};
+use crate::mpv::Client;
+use anyhow::{Context, Result};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Primary,
+    Secondary,
+}
+
+impl Slot {
+    pub fn name(self) -> &'static str {
+        match self {
+            Slot::Primary => "primary",
+            Slot::Secondary => "secondary",
+        }
+    }
+
+    /// mpv's names for the second subtitle start with this.
+    fn prefix(self) -> &'static str {
+        match self {
+            Slot::Primary => "",
+            Slot::Secondary => "secondary-",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Line {
+    pub text: String,
+    /// In seconds of the video, with the subtitle delay applied.
+    pub time: Option<(f64, f64)>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Track {
+    pub id: i64,
+    pub title: String,
+    pub language: String,
+    pub codec: String,
+    /// Made of pictures, so there is no text to look up.
+    pub image: bool,
+    pub forced: bool,
+    pub file: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+    lines: [Line; 2],
+    tracks: Vec<Track>,
+    selected: [Option<i64>; 2],
+    delays: [f64; 2],
+    paused: bool,
+    /// Nuvio's own switch for subtitles, its V key.
+    wanted: bool,
+    /// Lines seen so far, for mpv versions that cannot list them.
+    seen: BTreeMap<(i64, i64), (f64, f64, String)>,
+    seen_second: Vec<(f64, f64, String)>,
+    /// The second subtitle was set for this video, so it is left alone.
+    settled: bool,
+    tried_addons: Vec<String>,
+    stopped_at: Option<f64>,
+    context: [Vec<(f64, f64, String)>; 2],
+}
+
+pub struct Player {
+    pub id: u32,
+    pub mpv: Arc<Client>,
+    pub libmpv: String,
+    state: Mutex<State>,
+}
+
+const OBSERVED: [&str; 13] = [
+    "pause",
+    "path",
+    "track-list",
+    "sid",
+    "secondary-sid",
+    "sub-delay",
+    "secondary-sub-delay",
+    "sub-text",
+    "secondary-sub-text",
+    "sub-visibility",
+    "secondary-sub-visibility",
+    "sub-end",
+    "time-pos",
+];
+
+impl Player {
+    /// Connects to a new player and follows it until it closes.
+    pub async fn follow(app: Arc<App>, id: u32, ipc: String, libmpv: String) -> Result<()> {
+        let (mpv, mut events) = Client::connect(&ipc, Duration::from_secs(30)).await?;
+        crate::log!("player {id}: connected");
+        app.connection_works(&app.player_worked);
+        let player = Arc::new(Self { id, mpv, libmpv, state: Mutex::new(State { wanted: true, ..State::default() }) });
+        *app.player.write().unwrap() = Some(player.clone());
+        player.apply_mpv_settings(&app.config()).await;
+        for (i, property) in OBSERVED.iter().enumerate() {
+            // The position changes with every frame, so it is only followed when it is needed.
+            if *property != "time-pos" || app.config().subtitle.pause_at_end {
+                let _ = player.mpv.command(json!(["observe_property", i + 1, property])).await;
+            }
+        }
+        player.announce(&app);
+        while let Some(event) = events.recv().await {
+            match event["event"].as_str() {
+                Some("property-change") => {
+                    let name = event["name"].as_str().unwrap_or_default();
+                    player.changed(&app, name, event.get("data").unwrap_or(&Value::Null)).await;
+                }
+                Some("seek") => {
+                    player.state.lock().unwrap().stopped_at = None;
+                    app.send(&json!({"type": "seek"}));
+                }
+                _ => {}
+            }
+        }
+        let mut current = app.player.write().unwrap();
+        if current.as_ref().is_some_and(|p| p.id == id) {
+            *current = None;
+            drop(current);
+            app.send(&json!({"type": "closed"}));
+        }
+        Ok(())
+    }
+
+    async fn apply_mpv_settings(&self, config: &Config) {
+        let c = &config.mpv;
+        if !c.config_file.trim().is_empty() {
+            let file = expand(c.config_file.trim());
+            if let Err(e) = self.mpv.command(json!(["load-config-file", file])).await {
+                crate::log!("{}: {e:#}", file.display());
+            }
+        }
+        for (name, value) in &c.options {
+            let value = match value {
+                toml::Value::Boolean(b) => json!(if *b { "yes" } else { "no" }),
+                toml::Value::String(s) => json!(s),
+                other => json!(other.to_string()),
+            };
+            if let Err(e) = self.mpv.command(json!(["set", name, value])).await {
+                crate::log!("mpv.options.{name}: {e:#}");
+            }
+        }
+        for script in &c.scripts {
+            if let Err(e) = self.mpv.command(json!(["load-script", expand(script)])).await {
+                crate::log!("{script}: {e:#}");
+            }
+        }
+    }
+
+    /// Everything a page needs to start.
+    pub fn announce(&self, app: &App) {
+        for message in self.snapshot(app) {
+            app.send(&message);
+        }
+    }
+
+    pub fn snapshot(&self, app: &App) -> Vec<Value> {
+        let state = self.state.lock().unwrap();
+        vec![
+            json!({"type": "pause", "paused": state.paused}),
+            json!({"type": "visible", "visible": state.wanted}),
+            tracks_message(app, &state),
+            json!({"type": "line", "slot": "primary", "text": state.lines[0].text}),
+            json!({"type": "line", "slot": "secondary", "text": state.lines[1].text}),
+        ]
+    }
+
+    async fn changed(self: &Arc<Self>, app: &Arc<App>, name: &str, data: &Value) {
+        let config = app.config();
+        match name {
+            "pause" => {
+                let paused = data.as_bool().unwrap_or(false);
+                self.state.lock().unwrap().paused = paused;
+                app.send(&json!({"type": "pause", "paused": paused}));
+            }
+            "path" => {
+                let mut state = self.state.lock().unwrap();
+                let (wanted, paused) = (state.wanted, state.paused);
+                let (tracks, selected) = (std::mem::take(&mut state.tracks), state.selected);
+                *state = State { wanted, paused, tracks, selected, ..State::default() };
+            }
+            "sub-delay" => self.state.lock().unwrap().delays[0] = data.as_f64().unwrap_or(0.0),
+            "secondary-sub-delay" => self.state.lock().unwrap().delays[1] = data.as_f64().unwrap_or(0.0),
+            "sub-text" => self.line_changed(app, &config, Slot::Primary, data).await,
+            "secondary-sub-text" => self.line_changed(app, &config, Slot::Secondary, data).await,
+            "sid" | "secondary-sid" => {
+                {
+                    let mut state = self.state.lock().unwrap();
+                    state.selected[(name != "sid") as usize] = data.as_i64();
+                    state.context = Default::default();
+                }
+                self.tracks_changed(app).await;
+            }
+            "track-list" => {
+                let mut tracks: Vec<Track> = data.as_array().into_iter().flatten().filter_map(track).collect();
+                {
+                    // Nuvio adds the subtitles of addons without saying what they are.
+                    let addons = app.addons.lock().unwrap();
+                    for track in tracks.iter_mut().filter(|t| t.language.is_empty()) {
+                        if let Some(addon) = addons.iter().find(|a| Some(&a.url) == track.file.as_ref()) {
+                            track.language = addon.language.clone().unwrap_or_default();
+                            track.title = addon.name();
+                        }
+                    }
+                }
+                {
+                    let mut state = self.state.lock().unwrap();
+                    if state.tracks == tracks {
+                        return;
+                    }
+                    state.tracks = tracks;
+                }
+                self.tracks_changed(app).await;
+            }
+            "sub-visibility" | "secondary-sub-visibility" => self.keep_native_hidden(app).await,
+            "time-pos" => self.maybe_stop(&config, data.as_f64()).await,
+            _ => {}
+        }
+    }
+
+    async fn line_changed(self: &Arc<Self>, app: &Arc<App>, config: &Arc<Config>, slot: Slot, data: &Value) {
+        let text = clean(data.as_str().unwrap_or_default(), &config.subtitle);
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.lines[slot as usize].text == text {
+                return;
+            }
+            state.lines[slot as usize] = Line { text: text.clone(), time: None };
+        }
+        app.send(&json!({"type": "line", "slot": slot.name(), "text": text}));
+        if text.is_empty() {
+            return;
+        }
+        let p = slot.prefix();
+        let (start, end) = (self.mpv.get_f64(&format!("{p}sub-start")).await, self.mpv.get_f64(&format!("{p}sub-end")).await);
+        if let (Some(start), Some(end)) = (start, end) {
+            let mut state = self.state.lock().unwrap();
+            let delay = state.delays[slot as usize];
+            if state.lines[slot as usize].text == text {
+                state.lines[slot as usize].time = Some((start + delay, end + delay));
+            }
+            let line = (start + delay, end + delay, text.clone());
+            if slot == Slot::Secondary && !state.seen_second.contains(&line) {
+                state.seen_second.push(line);
+            }
+            if let (Slot::Primary, Some(sid)) = (slot, state.selected[0]) {
+                state.seen.insert((sid, (start * 1000.0) as i64), (start, end, text.clone()));
+            }
+        }
+        if slot == Slot::Primary && config.subtitle.auto_copy {
+            let (app, text) = (app.clone(), text.clone());
+            tokio::task::spawn_blocking(move || app.copy(&text).inspect_err(|e| crate::log!("clipboard: {e:#}")));
+        }
+        let wants_readings = match slot {
+            Slot::Primary => config.subtitle.primary.furigana,
+            Slot::Secondary => config.subtitle.secondary.style.furigana,
+        };
+        if wants_readings {
+            let (app, config) = (app.clone(), config.clone());
+            tokio::task::spawn_blocking(move || {
+                if let Ok(ruby) = app.library.readings(&text, &config) {
+                    let parts: Vec<Value> = ruby.iter().map(|r| json!([r.text, r.reading])).collect();
+                    app.send(&json!({"type": "ruby", "slot": slot.name(), "text": text, "parts": parts}));
+                }
+            });
+        }
+    }
+
+    async fn tracks_changed(self: &Arc<Self>, app: &Arc<App>) {
+        self.keep_native_hidden(app).await;
+        {
+            let state = self.state.lock().unwrap();
+            app.send(&tracks_message(app, &state));
+            let name = |slot: usize| match state.selected[slot].map(|id| (id, state.tracks.iter().find(|t| t.id == id))) {
+                Some((id, Some(t))) => {
+                    format!("{id} ({}{})", if t.language.is_empty() { "unknown language" } else { &t.language }, if t.image { ", pictures" } else { "" })
+                }
+                Some((id, None)) => id.to_string(),
+                None => "none".into(),
+            };
+            crate::log!("player {}: subtitle {}, second {}", self.id, name(0), name(1));
+        }
+        let (player, app) = (self.clone(), app.clone());
+        tokio::spawn(async move { player.pick_second(&app).await });
+    }
+
+    /// Text subtitles are drawn by the page, so mpv must not draw them too. Pictures stay with mpv.
+    pub async fn keep_native_hidden(&self, app: &App) {
+        let config = app.config();
+        // Without a page to draw them, mpv is the only one that can.
+        let ours = config.subtitle.enabled && config.subtitle.hide_native && app.connected.load(Ordering::Relaxed) > 0;
+        let (wanted, image) = {
+            let state = self.state.lock().unwrap();
+            let image = |slot: usize| state.selected[slot].and_then(|id| state.tracks.iter().find(|t| t.id == id)).is_some_and(|t| t.image);
+            (state.wanted, [image(0), image(1)])
+        };
+        for (slot, image) in [(Slot::Primary, image[0]), (Slot::Secondary, image[1])] {
+            let show = wanted && (!ours || image);
+            let property = format!("{}sub-visibility", slot.prefix());
+            if self.mpv.get(&property).await != Some(Value::Bool(show)) {
+                let _ = self.mpv.set(&property, show).await;
+            }
+        }
+    }
+
+    /// Nuvio's V key. True when mpv's own switch must be left alone.
+    pub async fn set_visible(&self, app: &App, visible: bool) -> bool {
+        let config = app.config();
+        self.state.lock().unwrap().wanted = visible;
+        app.send(&json!({"type": "visible", "visible": visible}));
+        self.keep_native_hidden(app).await;
+        config.subtitle.enabled && config.subtitle.hide_native && app.connected.load(Ordering::Relaxed) > 0
+    }
+
+    pub async fn config_changed(self: &Arc<Self>, app: &Arc<App>) {
+        let config = app.config();
+        self.keep_native_hidden(app).await;
+        let i = OBSERVED.iter().position(|p| *p == "time-pos").unwrap_or_default() + 1;
+        let _ = self.mpv.command(json!(["unobserve_property", i])).await;
+        if config.subtitle.pause_at_end {
+            let _ = self.mpv.command(json!(["observe_property", i, "time-pos"])).await;
+        }
+        // The text may be cleaned differently now.
+        for (slot, name) in [(Slot::Primary, "sub-text"), (Slot::Secondary, "secondary-sub-text")] {
+            self.state.lock().unwrap().lines[slot as usize].text = "\0".into();
+            let text = self.mpv.get(name).await.unwrap_or_default();
+            self.line_changed(app, &config, slot, &text).await;
+        }
+        self.pick_second(app).await;
+    }
+
+    /// Stops right before the line disappears, once per line.
+    async fn maybe_stop(&self, config: &Config, position: Option<f64>) {
+        let Some(position) = position.filter(|_| config.subtitle.pause_at_end) else { return };
+        {
+            let mut state = self.state.lock().unwrap();
+            let Some((_, end)) = state.lines[0].time else { return };
+            if state.paused || state.stopped_at == Some(end) || position < end - 0.09 || position > end + 0.5 {
+                return;
+            }
+            state.stopped_at = Some(end);
+        }
+        let _ = self.mpv.set("pause", true).await;
+    }
+
+    /// Subtitles made of pictures cannot be drawn by the page, so mpv shows them.
+    pub fn shows_picture_subtitle(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        state.tracks.iter().any(|t| t.image && state.selected.contains(&Some(t.id)))
+    }
+
+    pub fn line(&self, slot: Slot) -> Line {
+        self.state.lock().unwrap().lines[slot as usize].clone()
+    }
+
+    // ---- The second subtitle ----
+
+    /// Fills the second slot when it is empty, or when its subtitle became the first one.
+    pub async fn pick_second(self: &Arc<Self>, app: &Arc<App>) {
+        let config = app.config();
+        let second = app.second.lock().unwrap().clone();
+        let languages = match &second {
+            Second::Off => return,
+            Second::Language(l) => vec![l.clone()],
+            Second::Auto => config.subtitle.secondary.languages.clone(),
+        };
+        let unseen = app.connected.load(Ordering::Relaxed) == 0;
+        if unseen || !config.subtitle.enabled || !config.subtitle.secondary.enabled || languages.is_empty() {
+            return;
+        }
+        let track = {
+            let state = self.state.lock().unwrap();
+            let has = |slot: usize| state.selected[slot].is_some_and(|id| state.tracks.iter().any(|t| t.id == id));
+            if state.settled || has(1) || !has(0) {
+                return;
+            }
+            best_track(&state.tracks, state.selected[0], &languages)
+        };
+        if let Some(id) = track {
+            let _ = self.mpv.set("secondary-sid", id).await;
+            return;
+        }
+        // Nothing inside the video: the user's addons may have one.
+        let addons = app.addons.lock().unwrap().clone();
+        let current = {
+            let state = self.state.lock().unwrap();
+            state.tracks.iter().find(|t| Some(t.id) == state.selected[0]).and_then(|t| t.file.clone())
+        };
+        for language in &languages {
+            for addon in addons.iter().filter(|a| a.language.as_deref().is_some_and(|l| same_language(l, language))) {
+                {
+                    let mut state = self.state.lock().unwrap();
+                    if state.tried_addons.contains(&addon.url) || current.as_deref() == Some(&addon.url) {
+                        continue;
+                    }
+                    if state.tried_addons.len() >= 3 {
+                        return;
+                    }
+                    state.tried_addons.push(addon.url.clone());
+                }
+                match self.add_subtitle(addon).await {
+                    Ok(id) => {
+                        let _ = self.mpv.set("secondary-sid", id).await;
+                        return;
+                    }
+                    Err(e) => crate::log!("second subtitle from {}: {e:#}", addon.addon_name.as_deref().unwrap_or("an addon")),
+                }
+            }
+        }
+    }
+
+    /// Loads an addon's subtitle without selecting it.
+    async fn add_subtitle(&self, addon: &crate::app::AddonSubtitle) -> Result<i64> {
+        let known = |tracks: &[Track]| tracks.iter().find(|t| t.file.as_deref() == Some(&addon.url)).map(|t| t.id);
+        if let Some(id) = known(&self.state.lock().unwrap().tracks) {
+            return Ok(id);
+        }
+        let language = addon.language.clone().unwrap_or_default();
+        self.mpv.command_within(json!(["sub-add", addon.url, "auto", addon.name(), language]), Duration::from_secs(30)).await?;
+        let list = self.mpv.get("track-list").await.unwrap_or_default();
+        let tracks: Vec<Track> = list.as_array().into_iter().flatten().filter_map(track).collect();
+        known(&tracks).context("mpv did not load it")
+    }
+
+    /// The user's own choice, from the menu in the player.
+    pub async fn choose_second(self: &Arc<Self>, app: &Arc<App>, choice: &Value) -> Result<()> {
+        if choice["auto"] == true {
+            *app.second.lock().unwrap() = Second::Auto;
+            {
+                let mut state = self.state.lock().unwrap();
+                state.settled = false;
+                state.tried_addons.clear();
+                state.selected[1] = None;
+            }
+            self.mpv.set("secondary-sid", "no").await?;
+            self.pick_second(app).await;
+            return Ok(());
+        }
+        let (id, language) = if let Some(url) = choice["addon"].as_str() {
+            let addon = app.addons.lock().unwrap().iter().find(|a| a.url == url).cloned().context("this subtitle is gone")?;
+            (Some(self.add_subtitle(&addon).await?), addon.language)
+        } else if let Some(id) = choice["track"].as_i64() {
+            let language = self.state.lock().unwrap().tracks.iter().find(|t| t.id == id).map(|t| t.language.clone());
+            (Some(id), language)
+        } else {
+            (None, None)
+        };
+        self.state.lock().unwrap().settled = true;
+        *app.second.lock().unwrap() = match (id, language.filter(|l| !l.is_empty())) {
+            (None, _) => Second::Off,
+            (_, Some(l)) => Second::Language(l),
+            _ => Second::Auto,
+        };
+        self.mpv.set("secondary-sid", id.map_or(json!("no"), |id| json!(id))).await
+    }
+
+    pub async fn swap(&self) -> Result<()> {
+        let [first, second] = {
+            let mut state = self.state.lock().unwrap();
+            state.settled = true;
+            state.selected
+        };
+        let second = second.context("there is no second subtitle to swap with")?;
+        // mpv refuses one track in both places, so the second one is freed first.
+        self.mpv.set("secondary-sid", "no").await?;
+        self.mpv.set("sid", second).await?;
+        if let Some(first) = first {
+            self.mpv.set("secondary-sid", first).await?;
+        }
+        Ok(())
+    }
+
+    // ---- Lines ----
+
+    /// All lines mpv knows. For subtitles inside the video these are the ones read so far.
+    pub async fn lines(&self, slot: Slot, config: &Config) -> Vec<(f64, f64, String)> {
+        let name = format!("{}sub-lines", slot.prefix());
+        let delay = self.state.lock().unwrap().delays[slot as usize];
+        if let Some(Value::Array(lines)) = self.mpv.get(&name).await {
+            let mut out: Vec<(f64, f64, String)> = lines
+                .iter()
+                .filter_map(|l| {
+                    let start = l["start"].as_f64()?;
+                    let text = clean(l["text"].as_str()?, &config.subtitle);
+                    (!text.is_empty()).then(|| (start + delay, l["end"].as_f64().unwrap_or(start + 3.0) + delay, text))
+                })
+                .collect();
+            out.sort_by(|a, b| a.0.total_cmp(&b.0));
+            out.dedup();
+            return out;
+        }
+        let state = self.state.lock().unwrap();
+        let sid = state.selected[slot as usize];
+        state.seen.iter().filter(|(k, _)| Some(k.0) == sid).map(|(_, (s, e, t))| (s + delay, e + delay, t.clone())).collect()
+    }
+
+    pub fn set_context(&self, slot: Slot, lines: Vec<(f64, f64, String)>) {
+        self.state.lock().unwrap().context[slot as usize] = lines;
+    }
+
+    pub fn context(&self, slot: Slot) -> Vec<(f64, f64, String)> {
+        self.state.lock().unwrap().context[slot as usize].clone()
+    }
+
+    /// Lines of the second subtitle seen while this part played.
+    pub fn context_overlap(&self, start: f64, end: f64) -> Vec<(f64, f64, String)> {
+        let state = self.state.lock().unwrap();
+        state.seen_second.iter().filter(|(s, e, _)| *s < end - 0.05 && *e > start + 0.05).cloned().collect()
+    }
+
+    pub async fn replay(&self) -> Result<()> {
+        let line = self.line(Slot::Primary);
+        match line.time {
+            Some((start, _)) => self.mpv.command(json!(["seek", start + 0.01, "absolute+exact"])).await?,
+            None => self.mpv.command(json!(["sub-seek", 0])).await?,
+        };
+        self.mpv.set("pause", false).await
+    }
+}
+
+fn tracks_message(app: &App, state: &State) -> Value {
+    json!({
+        "type": "tracks",
+        "tracks": state.tracks,
+        "primary": state.selected[0],
+        "secondary": state.selected[1],
+        "addons": app.addons.lock().unwrap().iter().map(|a| json!({
+            "url": a.url,
+            "language": a.language,
+            "title": a.name(),
+            "addon": a.addon_name,
+        })).collect::<Vec<_>>(),
+        "auto": *app.second.lock().unwrap() == Second::Auto,
+    })
+}
+
+fn track(value: &Value) -> Option<Track> {
+    if value["type"] != "sub" {
+        return None;
+    }
+    let text = |k: &str| value[k].as_str().unwrap_or_default().to_string();
+    let codec = text("codec");
+    Some(Track {
+        id: value["id"].as_i64()?,
+        title: text("title"),
+        language: text("lang"),
+        image: value["image"] == true || matches!(codec.as_str(), "hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub"),
+        codec,
+        forced: value["forced"] == true,
+        file: value["external-filename"].as_str().map(String::from),
+    })
+}
+
+/// The text as it is shown, looked up and put on cards.
+pub fn clean(text: &str, settings: &Subtitle) -> String {
+    let mut text = text.replace("\r\n", "\n").replace("\\N", "\n").replace(['\u{200B}', '\u{FEFF}', '\u{200E}', '\u{200F}', '\u{2060}'], "");
+    for expression in &settings.remove {
+        // Checked when the config was read; a bad one is skipped.
+        if let Ok(expression) = regex::Regex::new(expression) {
+            text = expression.replace_all(&text, "").into_owned();
+        }
+    }
+    let mut lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    // Styled subtitles draw some lines twice, one over the other.
+    lines.dedup();
+    lines.join(if settings.join_lines { &settings.line_separator } else { "\n" })
+}
+
+/// The best subtitle for the first language that has one.
+fn best_track(tracks: &[Track], primary: Option<i64>, languages: &[String]) -> Option<i64> {
+    languages.iter().find_map(|language| {
+        tracks
+            .iter()
+            .filter(|t| Some(t.id) != primary && same_language(&t.language, language))
+            .min_by_key(|t| {
+                let title = t.title.to_lowercase();
+                let partial = t.forced || ["sign", "song", "forced", "karaoke", "comment"].iter().any(|w| title.contains(w));
+                (partial, t.image, t.id)
+            })
+            .map(|t| t.id)
+    })
+}
+
+/// "en", "eng", "en-US" and "English" are the same language.
+pub fn same_language(a: &str, b: &str) -> bool {
+    fn plain(code: &str) -> String {
+        const NAMES: &[&[&str]] = &[
+            &["en", "eng", "english"],
+            &["ja", "jpn", "jp", "japanese"],
+            &["es", "spa", "spanish", "esp", "spl", "ea"],
+            &["fr", "fre", "fra", "french"],
+            &["de", "ger", "deu", "german"],
+            &["pt", "por", "pob", "pb", "portuguese"],
+            &["it", "ita", "italian"],
+            &["zh", "chi", "zho", "chinese", "zht", "ze"],
+            &["ko", "kor", "korean"],
+            &["ru", "rus", "russian"],
+            &["ar", "ara", "arabic"],
+            &["nl", "dut", "nld", "dutch"],
+            &["pl", "pol", "polish"],
+            &["tr", "tur", "turkish"],
+            &["vi", "vie", "vietnamese"],
+            &["th", "tha", "thai"],
+            &["id", "ind", "indonesian"],
+            &["sv", "swe", "swedish"],
+            &["da", "dan", "danish"],
+            &["no", "nor", "nb", "nob", "norwegian"],
+            &["fi", "fin", "finnish"],
+            &["el", "gre", "ell", "greek"],
+            &["cs", "cze", "ces", "czech"],
+            &["hu", "hun", "hungarian"],
+            &["ro", "rum", "ron", "romanian"],
+            &["uk", "ukr", "ukrainian"],
+            &["he", "heb", "hebrew"],
+            &["hi", "hin", "hindi"],
+            &["ms", "may", "msa", "malay"],
+            &["ca", "cat", "catalan"],
+            &["hr", "hrv", "croatian"],
+            &["sr", "srp", "serbian"],
+            &["bg", "bul", "bulgarian"],
+        ];
+        let code = code.trim().to_lowercase();
+        let first = code.split(['-', '_', ' ', '(']).next().unwrap_or_default();
+        NAMES.iter().find(|n| n.contains(&first)).map_or(first.into(), |n| n[0].into())
+    }
+    let (a, b) = (plain(a), plain(b));
+    !a.is_empty() && a == b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn languages() {
+        assert!(same_language("eng", "en"));
+        assert!(same_language("es-419", "spa"));
+        assert!(same_language("English", "en-GB"));
+        assert!(!same_language("", ""));
+        assert!(!same_language("ja", "en"));
+    }
+
+    #[test]
+    fn second_track() {
+        let t = |id, language: &str, title: &str, image| Track { id, language: language.into(), title: title.into(), image, ..Track::default() };
+        let tracks = [t(1, "jpn", "", false), t(2, "eng", "Signs & Songs", false), t(3, "eng", "PGS", true), t(4, "en", "Full", false), t(5, "spa", "", false)];
+        let l = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(best_track(&tracks, Some(1), &l("en")), Some(4));
+        assert_eq!(best_track(&tracks, Some(4), &l("en")), Some(3));
+        assert_eq!(best_track(&tracks, Some(1), &l("fr es en")), Some(5));
+        assert_eq!(best_track(&tracks, Some(1), &l("ja")), None);
+    }
+
+    #[test]
+    fn cleaning() {
+        let mut s = Config::default().subtitle;
+        assert_eq!(clean(" （店員）はい \n\nはい\nはい", &s), "（店員）はい\nはい");
+        s.remove = vec!["（.*?）".into(), "(".into()];
+        s.join_lines = true;
+        assert_eq!(clean("（店員）はい\nどうぞ", &s), "はい どうぞ");
+    }
+}

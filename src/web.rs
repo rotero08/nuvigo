@@ -1,0 +1,281 @@
+//! The local server: a socket for our script in the player page, and a few addresses for the agent.
+//! Only reachable from this computer, and only with the secret that is part of every address.
+
+use crate::app::{AddonSubtitle, App};
+use crate::flags::{self, Flag};
+use crate::paths::Paths;
+use crate::player::Player;
+use crate::requests;
+use anyhow::{Context, Result};
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path as Params, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+const SCRIPT: &str = include_str!("../assets/web/memento.js");
+const STYLE: &str = include_str!("../assets/web/memento.css");
+
+pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener, secret: &str) -> Result<()> {
+    let router = Router::new()
+        .route(&format!("/{secret}/ws"), get(socket))
+        .route(&format!("/{secret}/media/{{dictionary}}/{{*path}}"), get(media))
+        .route(&format!("/{secret}/agent/{{what}}"), post(agent))
+        .with_state(app);
+    axum::serve(listener, router).await.context("the local server stopped")
+}
+
+// ---- The page ----
+
+async fn socket(State(app): State<Arc<App>>, upgrade: WebSocketUpgrade) -> Response {
+    upgrade.max_message_size(4 << 20).on_upgrade(move |socket| talk(app, socket))
+}
+
+async fn talk(app: Arc<App>, socket: WebSocket) {
+    app.connection_works(&app.page_worked);
+    crate::log!("the player page is connected");
+    app.connected.fetch_add(1, Ordering::Relaxed);
+    let (mut out, mut incoming) = socket.split();
+    let (send, mut outgoing) = tokio::sync::mpsc::unbounded_channel::<Arc<str>>();
+    let mut news = app.pages.subscribe();
+
+    let mut first = vec![json!({"type": "hello", "version": env!("CARGO_PKG_VERSION"), "config": app.page_config()})];
+    if let Some(player) = app.player() {
+        player.keep_native_hidden(&app).await;
+        player.pick_second(&app).await;
+        first.extend(player.snapshot(&app));
+        first.extend(app.take_waiting_messages());
+    }
+    for message in first {
+        let _ = send.send(message.to_string().into());
+    }
+    let writer = tokio::spawn(async move {
+        loop {
+            let message = tokio::select! {
+                m = outgoing.recv() => match m { Some(m) => m, None => break },
+                m = news.recv() => match m {
+                    Ok(m) => m,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                },
+            };
+            if out.send(Message::Text(message.as_ref().into())).await.is_err() {
+                break;
+            }
+        }
+    });
+    while let Some(Ok(message)) = incoming.next().await {
+        let Message::Text(text) = message else { continue };
+        let Ok(request) = serde_json::from_str::<Value>(&text) else { continue };
+        let (app, send) = (app.clone(), send.clone());
+        tokio::spawn(async move {
+            let command = request["cmd"].as_str().unwrap_or_default();
+            let answer = match requests::handle(&app, command, &request).await {
+                Ok(data) => json!({"type": "answer", "id": request["id"], "data": data}),
+                Err(e) => json!({"type": "answer", "id": request["id"], "error": format!("{e:#}")}),
+            };
+            if !request["id"].is_null() {
+                let _ = send.send(answer.to_string().into());
+            } else if let Some(error) = answer["error"].as_str() {
+                app.toast("error", error);
+            }
+        });
+    }
+    writer.abort();
+    app.connected.fetch_sub(1, Ordering::Relaxed);
+    if let Some(player) = app.player() {
+        player.keep_native_hidden(&app).await;
+    }
+}
+
+async fn media(State(app): State<Arc<App>>, Params((dictionary, path)): Params<(String, String)>) -> Response {
+    let found = tokio::task::spawn_blocking(move || {
+        let data = app.library.by_key(&dictionary)?.media(&path).ok()??;
+        Some((content_type(&path), data))
+    })
+    .await;
+    match found {
+        Ok(Some((kind, data))) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "max-age=3600")], data).into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "tif" | "tiff" => "image/tiff",
+        _ => "application/octet-stream",
+    }
+}
+
+// ---- The agent inside Nuvio ----
+
+async fn agent(State(app): State<Arc<App>>, Params(what): Params<String>, body: Bytes) -> Response {
+    let text = String::from_utf8_lossy(&body).into_owned();
+    let value = || serde_json::from_str::<Value>(&text).unwrap_or_default();
+    match what.as_str() {
+        "flag" => {
+            let v = value();
+            flags::raise(&app, Flag::new(v["name"].as_str().unwrap_or_default(), v["found"].as_str().unwrap_or_default()));
+        }
+        "page" => {
+            return match prepare_page(&text, &page_folder(&app.paths), &app.base) {
+                Ok(url) => url.into_response(),
+                Err(e) => {
+                    flags::raise(&app, Flag::new("page", format!("{e:#}")));
+                    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+                }
+            };
+        }
+        "created" => {
+            let v = value();
+            let (Some(id), Some(ipc)) = (v["player"].as_u64(), v["ipc"].as_str()) else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            let (app, ipc) = (app.clone(), ipc.to_string());
+            let library = v["libmpv"].as_str().unwrap_or("libmpv.so.2").to_string();
+            let watched = app.clone();
+            tokio::spawn(async move {
+                if let Err(e) = Player::follow(app.clone(), id as u32, ipc, library).await {
+                    flags::raise(&app, Flag::new("mpv", format!("its connection for other programs did not open: {e:#}")));
+                }
+            });
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                let open = watched.player().is_some_and(|p| u64::from(p.id) == id);
+                if open && !watched.page_worked.load(Ordering::Relaxed) {
+                    flags::raise(&watched, Flag::new("script", "a video plays, but the script in the page did not connect within 30 seconds"));
+                }
+            });
+        }
+        "disposed" => {
+            let mut player = app.player.write().unwrap();
+            if player.as_ref().is_some_and(|p| Some(p.id as u64) == value()["player"].as_u64()) {
+                *player = None;
+            }
+        }
+        "visible" => {
+            let visible = value()["visible"].as_bool().unwrap_or(true);
+            if let Some(player) = app.player()
+                && player.set_visible(&app, visible).await
+            {
+                return "handled".into_response();
+            }
+        }
+        "addon-subtitles" => {
+            *app.addons.lock().unwrap() = serde_json::from_str::<Vec<AddonSubtitle>>(&text).unwrap_or_default();
+            if let Some(player) = app.player() {
+                player.announce(&app);
+                player.pick_second(&app).await;
+            }
+        }
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    }
+    "ok".into_response()
+}
+
+pub fn page_folder(paths: &Paths) -> PathBuf {
+    paths.cache.join(format!("page-{}", std::process::id()))
+}
+
+/// Copies Nuvio's player page and adds our script to the copy.
+pub fn prepare_page(url: &str, folder: &Path, base: &str) -> Result<String> {
+    let (script, style) = (asset("memento.js", SCRIPT), asset("memento.css", STYLE));
+    let source = path_of(url).context("not a file address")?;
+    let from = source.parent().context("the page has no folder")?;
+    let to = folder.join(from.file_name().unwrap_or_default());
+    copy_folder(from, &to)?;
+    let name = source.file_name().context("the page has no name")?;
+    let html = std::fs::read_to_string(&source)?;
+    if !html.contains("id=\"playerRoot\"") {
+        anyhow::bail!("controls.html is there, #playerRoot is not");
+    }
+    std::fs::write(to.join(name), with_script(&html, base, &style))?;
+    std::fs::write(to.join("memento.js"), &*script)?;
+    Ok(url_of(&to.join(name)))
+}
+
+/// Development builds read the page's files from a folder, to try changes without building.
+fn asset(name: &str, built_in: &'static str) -> std::borrow::Cow<'static, str> {
+    let folder = std::env::var_os("NUVIO_MEMENTO_WEB").filter(|_| cfg!(debug_assertions));
+    folder.and_then(|f| std::fs::read_to_string(Path::new(&f).join(name)).ok()).map_or(built_in.into(), Into::into)
+}
+
+fn with_script(html: &str, base: &str, style: &str) -> String {
+    let settings = json!({"base": base, "platform": std::env::consts::OS});
+    let tags = format!(
+        "<script>window.nuvioMemento = {settings}; window.nuvioMemento.css = {css};</script>\n<script src=\"memento.js\"></script>\n",
+        css = Value::from(style).to_string().replace("</", "<\\/"),
+    );
+    match html.rfind("</body>") {
+        Some(at) => format!("{}{tags}{}", &html[..at], &html[at..]),
+        None => format!("{html}{tags}"),
+    }
+}
+
+fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+fn path_of(url: &str) -> Option<PathBuf> {
+    let rest = url.trim().strip_prefix("file:")?;
+    let rest = rest.strip_prefix("//").map_or(rest, |r| r.strip_prefix("localhost").unwrap_or(r));
+    let path = percent_encoding::percent_decode_str(rest).decode_utf8().ok()?.into_owned();
+    // file:///C:/Users is C:/Users
+    let bytes = path.as_bytes();
+    let drive = bytes.len() > 2 && bytes[0] == b'/' && bytes[2] == b':';
+    Some(PathBuf::from(if drive { &path[1..] } else { &path }))
+}
+
+fn url_of(path: &Path) -> String {
+    const SET: &percent_encoding::AsciiSet =
+        &percent_encoding::CONTROLS.add(b' ').add(b'"').add(b'#').add(b'%').add(b'<').add(b'>').add(b'?').add(b'`').add(b'{').add(b'}');
+    let path = path.to_string_lossy().replace('\\', "/");
+    let slash = if path.starts_with('/') { "" } else { "/" };
+    format!("file://{slash}{}", percent_encoding::utf8_percent_encode(&path, SET))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses() {
+        assert_eq!(path_of("file:/home/a%20b/controls.html").unwrap(), Path::new("/home/a b/controls.html"));
+        assert_eq!(path_of("file:///home/x").unwrap(), Path::new("/home/x"));
+        assert_eq!(path_of("file:///C:/Users/x").unwrap(), Path::new("C:/Users/x"));
+        assert!(path_of("http://x").is_none());
+        assert_eq!(url_of(Path::new("/a b/ñ#.html")), "file:///a%20b/%C3%B1%23.html");
+    }
+
+    #[test]
+    fn the_script_goes_last() {
+        let page = with_script("<body><script src=\"controls.js\"></script></body></html>", "http://127.0.0.1:1/s", "");
+        assert!(page.find("controls.js").unwrap() < page.find("memento.js").unwrap());
+        assert!(page.trim_end().ends_with("</body></html>"));
+    }
+}

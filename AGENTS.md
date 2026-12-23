@@ -1,0 +1,52 @@
+# Working on nuvio-memento
+
+Japanese study tools inside the player of Nuvio Desktop, in three parts that talk over 127.0.0.1:
+
+- **Program** (`src/`, Rust): starts Nuvio, looks words up, makes cards, updates Nuvio and itself.
+- **Agent** (`agent/`, Java): loaded into Nuvio with `-javaagent`. It wraps the player bridge in memory, swaps the player page for a copy that has our script, and opens mpv's JSON IPC.
+- **Page script** (`assets/web/`): draws subtitles, popup, list and menus inside the player page, and asks the program for the rest over a WebSocket.
+
+Every source file starts with what it is for.
+
+## Build and prove
+
+```sh
+agent/build.sh && cargo build                   # JDK 24 or newer, or one unpacked in .toolchain/jdk
+cargo test
+python3 tests/player/check.py                   # the newest Nuvio, or --version 0.1.45-beta, or --nuvio PATH
+```
+
+The **player check** is the proof for anything that touches Nuvio. It plays a test video in the real Nuvio, with a home, a display and an Anki of its own, so the user's Nuvio account, settings and cards stay out of it. It takes about 45 seconds, or half of that as `--part 1/2` and `--part 2/2` side by side, and fails with an exit code. Add a check for whatever you repair.
+
+To look around: `--keep` leaves Nuvio open, and `--js 'popup.open'` in a second terminal runs code in its page, with every name of `memento.js` in reach. Pictures, Nuvio's output and the log are in `target/player-check`.
+
+On Linux the check uses a real mouse and keyboard on a hidden display, which needs Xvfb, or KWin with Xwayland. Elsewhere it plays the input inside the page, so it cannot tell whether real keys reach it.
+
+## Repairing after a change in Nuvio
+
+Everything the mod needs from Nuvio is an entry in `NEEDS` in `src/flags.rs`, with the code that uses it and the place in Nuvio's source. A missing one raises its flag.
+
+1. **See the flags**: `python3 tests/player/check.py --version TAG` with the flagged version, then with the last one that worked. It downloads them. A vital flag stops the check early, and the flags it prints then include the ones that only show while Nuvio runs.
+2. **Look inside**: an AppImage from https://github.com/NuvioMedia/NuvioDesktop/releases unpacks itself with `--appimage-extract`. The player page and the classes are in `lib/app/composeApp*.jar`. Installed files call version `0.1.45-beta` `1.1.45`.
+3. **Read the change** in Nuvio's source: `git diff OLD NEW -- composeApp/src/desktopMain` covers the bridge, the page and the native player.
+4. **Follow it**, and update the entry in `NEEDS` and what `look_into` searches for, so that the next change raises the right flag.
+5. **Raise the patch version** in `Cargo.toml`. Installed copies only take newer versions.
+
+Done when no flag is raised and the player check passes, with the new Nuvio and with the last one that worked.
+
+## Rules
+
+- Nuvio's files stay as they are. Changes happen in memory or in copies.
+- Nuvio always plays. The agent's hooks catch everything, and whatever fails in them leaves Nuvio's own behaviour.
+- A change in Nuvio gets a repair in the source, started by a person. While Nuvio runs, the mod raises the flag and steps aside.
+- `assets/default-config.toml` is the documentation of the settings. A new setting is a line there and a field in `src/config.rs`.
+- Memento is the model for behaviour, option names and card markers. Its code is GPL-2.0-only and this is GPL-3.0-or-later, so write your own.
+- Tests, pictures and examples use JMdict, KANJIDIC or made-up entries. Other dictionaries are not free to share.
+
+## What the source of Nuvio does not tell at once
+
+- The player page is loaded twice: a hidden copy first, then the visible one. Our script runs in both.
+- On Linux the page is painted into the video only while Nuvio thinks something of it shows. A message to the bridge whose type starts with `keyboard` keeps it painted for about two seconds, and `keepDrawing` in `memento.js` lives on that. When everything is right in the page and nothing is on the screen, look there.
+- `NUVIO_DESKTOP_SMOKE_PLAYER_URL` opens the player on a file without an account. That player ignores what the page tells Nuvio, so titles, addon subtitles and Nuvio's V key do nothing in it. The check speaks for the agent instead (`tell_agent`).
+- mpv's `sub-start`, `sub-end` and `sub-lines` leave the subtitle delay out.
+- Nuvio's CSS for `.action svg` beats SVG attributes. Inline styles win.

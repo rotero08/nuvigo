@@ -1,0 +1,712 @@
+#!/usr/bin/env python3
+"""Starts the real Nuvio with this build of nuvio-memento and uses the study tools in it.
+
+    agent/build.sh && cargo build
+    python3 tests/player/check.py                          the newest Nuvio, which is downloaded and kept
+    python3 tests/player/check.py --version 0.1.44-beta    another version
+    python3 tests/player/check.py --nuvio PATH             your own copy: a program, an AppImage or an unpacked folder
+    python3 tests/player/check.py --only lookup keys       some of the checks
+    python3 tests/player/check.py --part 1/2               the first half, while another terminal runs --part 2/2
+    python3 tests/player/check.py --keep                   leaves it open afterwards
+    python3 tests/player/check.py --js 'popup.open'        runs code in the page of the one that was left open
+
+Nuvio plays a test video without an account, with a home, a display and an Anki of its own.
+Pictures and logs are in target/player-check, or in target/player-check-1 for the first part.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.request
+from pathlib import Path
+
+import driver
+import files
+import standins
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "target" / "player-check"
+HOME, MOD, PICTURES = OUT / "home", OUT / "mod", OUT / "pictures"
+WINDOWS, LINUX = os.name == "nt", sys.platform.startswith("linux")
+PROGRAM = ROOT / "target" / "debug" / ("nuvio-memento.exe" if WINDOWS else "nuvio-memento")
+
+CONFIG = """
+[anki]
+enabled = true
+url = "http://127.0.0.1:{anki}"
+profile = "test"
+[anki.profiles.test.term]
+deck = "Mining"
+model = "Mining"
+[anki.profiles.test.term.fields]
+Word = "{{expression}}"
+Reading = "{{reading}}"
+Sentence = "{{cloze-prefix}}<b>{{cloze-body}}</b>{{cloze-suffix}}"
+Audio = "{{audio}}"
+SentenceAudio = "{{audio-media}}"
+Picture = "{{screenshot-video:max-width=400}}"
+Video = "{{video}}"
+Selection = "{{selection}}"
+Glossary = "{{glossary}}"
+Frequency = "{{frequencies}}"
+Pitch = "{{pitch-positions}}"
+Translation = "{{sentence-2}}"
+[anki.profiles.test.kanji]
+deck = "Mining"
+model = "Kanji"
+[anki.profiles.test.kanji.fields]
+Front = "{{character}}"
+Back = "{{onyomi}} {{kunyomi}} {{stroke-count}} {{glossary}}"
+[[audio.sources]]
+name = "Test voices"
+url = "http://127.0.0.1:{site}/list?term={{term}}&reading={{reading}}"
+type = "json"
+[updates]
+nuvio = "off"
+self = "off"
+[nuvio]
+path = '{nuvio}'
+"""
+
+
+class Nuvio:
+    """The running player, with the ways to look into it."""
+
+    def __init__(self, path, release):
+        """`path` is a copy of Nuvio. Without one, nuvio-memento downloads `release`."""
+        self.path = path
+        self.anki, self.site, self.page = standins.Anki(), standins.Site(), standins.Page()
+        self.site.releases = [release]
+        self.js = self.page.js
+        (OUT / "port").write_text(str(self.page.port))
+        MOD.joinpath("config").mkdir(parents=True, exist_ok=True)
+        self.config = MOD / "config" / "config.toml"
+        self.settings = CONFIG.format(anki=self.anki.port, site=self.site.port, nuvio=path)
+        self.config.write_text(self.settings, encoding="utf-8")
+        web = OUT / "web"
+        web.mkdir(exist_ok=True)
+        source = ROOT / "assets" / "web"
+        script, end = (source / "memento.js").read_text(encoding="utf-8"), "connect();\n})();"
+        assert script.count(end) == 1, "memento.js ends in another way"
+        harness = (files.HERE / "harness.js").read_text(encoding="utf-8").replace("${HARNESS}", str(self.page.port))
+        (web / "memento.js").write_text(script.replace(end, f"{harness}\n{end}"), encoding="utf-8")
+        shutil.copy(source / "memento.css", web)
+
+        self.log = open(OUT / "nuvio.txt", "wb")
+        self.environment = {
+            **os.environ,
+            "HOME": str(HOME),
+            "NUVIO_MEMENTO_HOME": str(MOD),
+            "NUVIO_MEMENTO_WEB": str(web),
+            "NUVIO_MEMENTO_DEBUG": "1",
+            "NUVIO_MEMENTO_GITHUB": f"http://127.0.0.1:{self.site.port}",
+            "NUVIO_MEMENTO_ALONE": "1",
+            "NUVIO_MPV_AUDIO_DEVICE": "null",
+            "NUVIO_DESKTOP_SMOKE_PLAYER_URL": f"http://127.0.0.1:{self.site.port}/test.mkv",
+            # Where Java looks for the home folder, on every system.
+            "JAVA_TOOL_OPTIONS": f'"-Duser.home={HOME}"',
+        }
+        if WINDOWS:
+            self.environment |= {"APPDATA": str(HOME), "LOCALAPPDATA": str(HOME)}
+        self.display, command = None, []
+        if LINUX:
+            self.display = driver.Display(self.log)
+            for name in ("WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CURRENT_DESKTOP"):
+                self.environment.pop(name, None)
+            self.environment |= {"DISPLAY": self.display.name, "XDG_RUNTIME_DIR": self.display.folder, "GDK_BACKEND": "x11", "PULSE_SERVER": "none"}
+            if shutil.which("dbus-run-session"):
+                command = ["dbus-run-session", "--"]
+        self.run("dict", "add", self.dictionary("First", files.WORDS))
+        self.process = subprocess.Popen([*command, PROGRAM, "run"], env=self.environment, stdout=self.log, stderr=self.log, start_new_session=True, cwd=OUT)
+
+    def run(self, *arguments):
+        """Another command of nuvio-memento, with the same settings."""
+        return subprocess.run([PROGRAM, *map(str, arguments)], env=self.environment, capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+    def chosen(self):
+        return ["--nuvio", self.path] if self.path else []
+
+    @staticmethod
+    def dictionary(title, words):
+        file = OUT / f"{title}.zip"
+        files.dictionary(file, title, words)
+        return file
+
+    def wait(self, simulated=False):
+        """Until the video plays and both subtitles are chosen."""
+        end = time.time() + (90 if self.path or any(MOD.glob("data/nuvio/*/complete")) else 600)
+        plays, flagged = False, None
+        while not plays and time.time() < end and self.process.poll() is None:
+            try:
+                plays = self.js("tracks.primary !== null && tracks.secondary !== null", 2)
+            except (TimeoutError, RuntimeError):
+                if self.raised() and flagged is None:
+                    # More flags may follow while the video starts.
+                    flagged = time.time()
+                    end = min(end, flagged + 12)
+        if not plays:
+            print("FAIL  Nuvio plays with both subtitles")
+            for version, flags in self.raised().items():
+                for flag in flags:
+                    print(f"      flag {flag['name']} in {version}: {flag['found']}")
+            print(f"See {OUT / 'nuvio.txt'} and {MOD / 'data' / 'log.txt'}")
+            failed.append("start")
+            return False
+        self.hands = real = driver.Real(self.display.name) if LINUX else driver.Played(self.js)
+        self.hands.fill()
+        if LINUX and simulated:
+            self.hands = driver.Played(self.js)
+            self.hands.picture = real.picture
+        return True
+
+    @staticmethod
+    def raised():
+        state = MOD / "data" / "state.json"
+        flags = json.loads(state.read_text(encoding="utf-8"))["flags"] if state.exists() else {}
+        return {version: raised for version, raised in flags.items() if raised}
+
+    def mpv(self, *command):
+        """A command for the player, past the mod."""
+        request = json.dumps({"command": command, "request_id": 1}).encode() + b"\n"
+        if WINDOWS:
+            names = [n for n in os.listdir(r"\\.\pipe") if n.startswith("nuvio-memento-")]
+            with open(rf"\\.\pipe\{names[-1]}", "r+b", buffering=0) as pipe:
+                pipe.write(request)
+                return self.answer(pipe)
+        with socket.socket(socket.AF_UNIX) as line:
+            line.connect(str(max(MOD.glob("run/mpv-*"), key=os.path.getmtime)))
+            line.sendall(request)
+            with line.makefile("rb") as pipe:
+                return self.answer(pipe)
+
+    @staticmethod
+    def answer(pipe):
+        for line in pipe:
+            answer = json.loads(line)
+            if answer.get("request_id") == 1:
+                return answer.get("data") if answer["error"] == "success" else f"ERROR {answer['error']}"
+        return None
+
+    def get(self, name):
+        return self.mpv("get_property", name)
+
+    def close(self):
+        if WINDOWS:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.process.pid)], capture_output=True, check=False)
+        else:
+            driver.end(self.process)
+        if self.display:
+            self.display.close()
+
+
+# ---- Words for the checks ----
+
+nuvio: Nuvio
+passed, failed = [], []
+
+
+def js(code):
+    return nuvio.js(code)
+
+
+def until(test, seconds=4.0):
+    """Waits for something to become true, and gives the last answer."""
+    end = time.time() + seconds
+    while not (value := test()) and time.time() < end:
+        time.sleep(0.07)
+    return value
+
+
+def check(what, value, seen=None):
+    (passed if value else failed).append(what)
+    print(f"{'pass' if value else 'FAIL'}  {what}{'' if value or seen is None else f'  (saw: {seen() if callable(seen) else seen})'}", flush=True)
+    if not value:
+        picture(f"failed-{len(failed)}")
+
+
+def picture(name):
+    time.sleep(0.4)
+    nuvio.hands.picture(PICTURES / f"{name}.png")
+
+
+def seek(to):
+    nuvio.mpv("seek", to, "absolute+exact")
+    time.sleep(0.25)
+
+
+def pause(on):
+    nuvio.mpv("set_property", "pause", on)
+    until(lambda: js("paused") == on)
+
+
+def go(code):
+    """Moves the pointer to a place that the page knows."""
+    place = until(lambda: js(code))
+    assert place, f"{code} is nowhere"
+    nuvio.hands.move(*place)
+
+
+def click(selector, button=1):
+    go(f"spot({selector!r})")
+    nuvio.hands.click(button)
+
+
+def key(name):
+    nuvio.hands.key(name)
+
+
+def point(i, slot="primary"):
+    """Points at a character of a subtitle, and waits for the popup."""
+    go(f"letter({i}, {slot!r})")
+    return until(lambda: js("popup.open"))
+
+
+def setting(path):
+    value = tomllib.loads(nuvio.config.read_text(encoding="utf-8"))
+    for name in path.split("."):
+        value = value.get(name, {})
+    return value
+
+
+def configure(more=""):
+    """Adds something to the settings and waits until it is in use. Without anything, they are as before."""
+    js("config.old = true")
+    nuvio.config.write_text(nuvio.settings + more, encoding="utf-8")
+    until(lambda: not js("config.old || false"))
+
+
+def add_card(press):
+    """Adds a card and gives what Anki got."""
+    before = len(nuvio.anki.notes)
+    press()
+    return nuvio.anki.notes[-1]["fields"] if until(lambda: len(nuvio.anki.notes) > before, 20) else None
+
+
+def drawn(what, box, colour, least):
+    """Nuvio draws the page into the video by itself, so what is in the page is not always on the screen."""
+    if nuvio.hands.real:
+        share = lambda: nuvio.hands.share(js(f"(r => [r.left, r.top, r.right, r.bottom].map(Math.round))({box}.getBoundingClientRect())"), colour)
+        check(f"on the screen: {what}", until(lambda: share() >= least), share)
+
+
+# ---- The checks ----
+
+
+def drawing():
+    window, white = (27, 28, 32), (255, 255, 255)
+    point(0)
+    drawn("the popup", "popup.node", window, 0.5)
+    js("closePopup(), 0")
+    nuvio.hands.move(640, 100)
+    seek(8)
+    pause(False)
+    until(lambda: js("nuvio.classList.contains('chrome-hidden')"), 8)
+    check("a video without controls", js("nuvio.classList.contains('chrome-hidden')"))
+    until(lambda: js("subs.primary.text").startswith("食べ"), 8)
+    drawn("a new line while the video plays", "subs.primary.chars[0]", white, 0.1)
+    picture("playing")
+    key("Ctrl+s")
+    drawn("the menu while the video plays", "menu.node", window, 0.5)
+    key("Escape")
+    until(lambda: (nuvio.get("time-pos") or 0) > 18.3, 8)
+    check("no line between two lines", js("subs.primary.text") == "", lambda: js("subs.primary.text"))
+    if nuvio.hands.real:
+        check("and none on the screen", until(lambda: nuvio.hands.share((440, 600, 840, 700), white) < 0.02, 0.5), lambda: nuvio.hands.share((440, 600, 840, 700), white))
+
+
+def controls():
+    seek(14)
+    pause(True)
+    nuvio.hands.move(640, 100)
+    low = "subs.primary.node.getBoundingClientRect().bottom"
+    bar = "document.getElementById('seek').getBoundingClientRect().top"
+    check("a line is above Nuvio's controls", until(lambda: js(f"!nuvio.classList.contains('chrome-hidden') && {low} <= {bar}")), lambda: js(f"[{low}, {bar}]"))
+    until(lambda: js("nuvio.classList.contains('chrome-hidden')"), 8)
+    check("and lower without them", until(lambda: js(f"{low} > {bar}")), lambda: js(f"[{low}, {bar}]"))
+    point(0)
+    check("under the pointer it stays, and the controls keep away", js(f"{low} > {bar} && getComputedStyle(document.querySelector('.progress')).opacity < 0.5"), lambda: js(f"[{low}, {bar}, document.documentElement.className]"))
+    key("Escape")
+    nuvio.hands.move(640, 100)
+    check("afterwards they are back", until(lambda: js(f"{low} <= {bar} && !document.documentElement.classList.contains('nuvio-memento-quiet')")), lambda: js(f"[{low}, {bar}]"))
+
+
+def lookup():
+    check("pointing at a word opens the popup", point(0) and js("view().name") == "食べる", lambda: js("view()?.name"))
+    picture("popup")
+    go("letter(11)")
+    check("another word takes its place", until(lambda: js("view()?.name") == "困る"), lambda: js("view()?.name"))
+    point(0)
+    until(lambda: js("view()?.name") == "食べる")
+    click(".popup .expression a")
+    check("a kanji in it shows the kanji", until(lambda: js("popup.views.length === 2 && view().node.querySelector('.entry').classList.contains('kanji')")))
+    key("Escape")
+    check("Escape goes back", until(lambda: js("popup.views.length === 1")))
+    key("Escape")
+    check("Escape closes the popup", until(lambda: not js("popup.open")))
+    point(0)
+    pause(False)
+    check("playing closes the popup", until(lambda: not js("popup.open")))
+    pause(True)
+    point(0)
+    seek(20)
+    check("so does seeking", until(lambda: not js("popup.open")))
+
+
+def card():
+    point(0)
+    if nuvio.hands.real:
+        (x, y), (to, _) = js("where('to eat')"), js("where('eat')")
+        nuvio.hands.move(x - 6, y)
+        nuvio.hands.button(1, True)
+        nuvio.hands.move(to + 14, y)
+        nuvio.hands.button(1, False)
+    else:
+        js("(() => { const n = popup.node.querySelector('.gloss, li'); getSelection().selectAllChildren(n); return 0; })()")
+    chosen = js("selectedText()")
+    check("text in the popup can be selected", chosen)
+    fields = add_card(lambda: key("Ctrl+d"))
+    check("a card is added", fields)
+    if not fields:
+        return
+    check("with the word, its reading and the selection", (fields["Word"], fields["Reading"], fields["Selection"]) == ("食べる", "たべる", chosen), fields)
+    check("with the sentence, and the word marked in it", fields["Sentence"] == "<b>食べさせられなかったら</b>困るよね。", fields["Sentence"])
+    check("with the other subtitle as translation", fields["Translation"] == files.LINES[2][3], fields["Translation"])
+    check("with frequency and accent", "184" in fields["Frequency"] and "2" in fields["Pitch"], fields)
+    for name, start in {"Audio": b"ID3", "SentenceAudio": None, "Picture": None, "Video": None}.items():
+        file = re.search(r"nuvio_memento_[\w.-]+", fields[name])
+        data = nuvio.anki.media.get(file[0], b"") if file else b""
+        check(f"with media: {name}", len(data) > 500 and (start is None or data.startswith(start) or data[:1] == b"\xff"), fields[name])
+    check("afterwards the button opens the card", until(lambda: js("view().can.terms[0].word === false")))
+
+
+def kanji():
+    point(0)
+    js("popup.node.querySelector('.entry.kanji').scrollIntoView(), 0")
+    fields = add_card(lambda: click(".entry.kanji [data-do=add]")) or {}
+    check("a card for a kanji", fields.get("Front") == "食" and all(part in fields["Back"] for part in ("ショク", "た.べる", "9", "eat")), fields)
+
+
+def middle_click():
+    configure('\n[search]\nmethod = "modifier"\nmiddle-click = true\n')
+    go("letter(11)")
+    time.sleep(0.6)
+    check("without the key nothing opens", not js("popup.open"))
+    nuvio.hands.click(2)
+    check("the middle button looks a word up", until(lambda: js("view()?.name")) == "困る", lambda: js("view()?.name"))
+    key("Escape")
+    configure()
+
+
+def sound():
+    start, end = files.LINES[2][:2]
+    for encoder in ["mpv"] + ["ffmpeg"] * bool(shutil.which("ffmpeg")):
+        configure(f'\n[media]\naudio-format = "wav"\nencoder = "{encoder}"\n')
+        point(11)
+        fields = add_card(lambda: key("Ctrl+d")) or {}
+        name = re.search(r"nuvio_memento_\w+\.wav", fields.get("SentenceAudio", ""))
+        found = files.moment(nuvio.anki.media[name[0]]) if name else (0, 0)
+        check(f"{encoder} records the right moment", abs(found[0] - start) < 0.05 and abs(found[1] - (end - start)) < 0.1, (found, fields.get("SentenceAudio")))
+        nuvio.anki.notes.pop()
+        key("Escape")
+    configure()
+
+
+READER = """import shutil, sys
+shutil.copy(sys.argv[-1], sys.argv[1])
+sys.stdout.buffer.write('窓を眺める'.encode())
+"""
+
+
+def ocr():
+    script, given = OUT / "ocr.py", OUT / "ocr.png"
+    script.write_text(READER, encoding="utf-8")
+    given.unlink(missing_ok=True)
+    configure(f"\n[ocr]\ncommand = ['{sys.executable}', '{script}', '{given}']\n")
+    key("Ctrl+o")
+    check("text in the picture can be marked", until(lambda: js("snip.open")))
+    nuvio.hands.move(320, 180)
+    nuvio.hands.button(1, True)
+    nuvio.hands.move(640, 300)
+    nuvio.hands.move(960, 540)
+    nuvio.hands.button(1, False)
+    check("what the OCR program reads is looked up", until(lambda: js("popup.open && view()?.name"), 8) == "窓", lambda: js("[popup.open, view()?.name, toasts.textContent]"))
+    size = struct.unpack(">II", given.read_bytes()[16:24]) if given.exists() else None
+    if nuvio.hands.real:
+        # The window is twice as big as the video.
+        check("it gets the marked part, as sharp as the video is", size == (320, 180), size)
+    check("afterwards the page is as before", js("!document.documentElement.classList.contains('nuvio-memento-snip')"))
+    key("Escape")
+    configure()
+
+
+def recordings():
+    point(11)
+    click("[data-do=audio]", 3)
+    check("a right click lists the recordings", until(lambda: js("menu.open && menu.items.filter(i => i.label?.startsWith('Voice')).length === 2")))
+    before = len(nuvio.site.asked)
+    click(".menu [data-item=\"2\"]")
+    check("and plays the chosen one", until(lambda: "/b.mp3" in nuvio.site.asked[before:]), nuvio.site.asked[before:])
+
+
+def definitions():
+    seek(20)
+    point(3)
+    check("a word with two definitions", js("view().data.terms[0].definitions.length") == 2, lambda: js("view().name"))
+    click(".entry .definition input")
+    fields = add_card(lambda: key("Ctrl+d"))
+    check("one that is not ticked stays off the card", fields and "calm" in fields["Glossary"] and "quiet" not in fields["Glossary"], fields)
+
+
+def lines():
+    go("letter(3)")
+    nuvio.hands.click(times=2)
+    check("a double click copies the line", until(lambda: js("[...toasts.children].some(t => t.textContent === 'Copied')")))
+    check("and does not start the video", nuvio.get("pause") is True)
+    time.sleep(0.4)
+    nuvio.hands.click()
+    check("a single click does", until(lambda: nuvio.get("pause") is False))
+    pause(True)
+
+
+def keys():
+    text = lambda: nuvio.get("sub-text") or ""
+    key("Ctrl+Left")
+    check("previous line", until(lambda: text().startswith("（店員）")), text)
+    key("Ctrl+Right")
+    check("next line", until(lambda: text().startswith("食べ")), text)
+    seek(15)
+    key("Ctrl+space")
+    check("the line again", until(lambda: nuvio.get("pause") is False and nuvio.get("time-pos") < 14.5), lambda: nuvio.get("time-pos"))
+    pause(True)
+    seek(14)
+    before = js("config.subtitle.primary.size")
+    key("Ctrl+2")
+    check("larger text, also in the settings file", until(lambda: (setting("subtitle.primary.size") or 0) > before), lambda: setting("subtitle.primary"))
+    key("Ctrl+1")
+    readings = lambda: js("[...subs.primary.front.querySelectorAll('rt')].map(r => r.textContent)")
+    key("Alt+a")
+    check("readings above kanji", until(lambda: readings() == ["た", "こま"]), readings)
+    picture("readings")
+    key("Alt+a")
+    until(lambda: not readings())
+    shown = lambda: js("subs.primary.node.classList.contains('shown')")
+    key("Ctrl+0")
+    check("subtitles off", until(lambda: not shown()))
+    key("Ctrl+0")
+    check("and on", until(shown))
+    key("Delete")
+    check("controls off", until(lambda: js("document.documentElement.classList.contains('nuvio-memento-bare')")))
+    key("Delete")
+
+
+def second_subtitle():
+    chosen = lambda: (nuvio.get("sid"), nuvio.get("secondary-sid"))
+    first = chosen()
+    check("the second subtitle is chosen by its language", first == (1, 2), first)
+    check("the page draws both", js("[subs.primary.text, subs.secondary.text]") == list(files.LINES[2][2:]), lambda: js("subs.secondary.text"))
+    check("mpv draws none", (nuvio.get("sub-visibility"), nuvio.get("secondary-sub-visibility")) == (False, False))
+    check("Nuvio's own list has one of them selected", js("state.subtitleTracks.filter(t => t.selected).length") == 1, lambda: js("state.subtitleTracks"))
+    key("Ctrl+x")
+    check("both can be swapped", until(lambda: chosen() == (2, 1)), chosen)
+    key("Ctrl+x")
+    until(lambda: chosen() == first)
+    offer = [{"url": f"http://127.0.0.1:{nuvio.site.port}/third.srt", "language": "spa", "display": "Third", "addonName": "Test addon"}]
+    tell_agent("addon-subtitles", offer)
+    menu = lambda label: js(f"menu.items.findIndex(i => i.label === {label!r})")
+    for label, wanted in {"Off": lambda: chosen()[1] in (None, False), "Spanish": lambda: js("subs.secondary.text") == files.THIRD[2][2], "Automatic": lambda: chosen()[1] == 2}.items():
+        key("Ctrl+s")
+        until(lambda: js("menu.open"))
+        picture("menu")
+        click(f".menu [data-item=\"{menu(label)}\"]")
+        check(f"second subtitle in the menu: {label}", until(wanted, 8), chosen)
+        if label == "Spanish":
+            js("list.slot = 'secondary', openList(), 0")
+            check("the list has every line of a subtitle from an addon", until(lambda: js("list.rows.length") == 4), lambda: js("list.rows.length"))
+            js("list.slot = 'primary', closeList(), 0")
+
+
+def tell_agent(what, data):
+    """Says something in the place of the agent, for what the test player of Nuvio does not do."""
+    request = urllib.request.Request(f"{js('base')}/agent/{what}", json.dumps(data).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=10) as answer:
+        return answer.read().decode()
+
+
+def nuvios_switch():
+    """Nuvio's V key. Its test player ignores it, so only our end can be checked."""
+    number = js("Number(state ? 1 : 0)")
+    check("Nuvio's switch is handled by us", tell_agent("visible", {"player": number, "visible": False}) == "handled")
+    check("it hides the subtitles", until(lambda: not js("visible")))
+    tell_agent("visible", {"player": number, "visible": True})
+    check("and shows them again", until(lambda: js("visible")))
+    check("mpv still draws none", nuvio.get("sub-visibility") is False)
+
+
+def subtitle_list():
+    margin = lambda: nuvio.get("video-margin-ratio-right") or 0
+    key("Ctrl+e")
+    # Of a subtitle inside the video, only the part that was read is known.
+    check("the list has the lines so far", until(lambda: js("list.rows.length") >= 3), lambda: js("list.rows.length"))
+    check("the video makes room for it", until(lambda: margin() > 0.2), margin)
+    picture("list")
+    click(".line:nth-child(1)")
+    check("a click goes to the line", until(lambda: nuvio.get("time-pos") < 3), lambda: nuvio.get("time-pos"))
+    nuvio.hands.hold(["Ctrl"], True)
+    click(".line:nth-child(2)")
+    click(".line:nth-child(3)")
+    nuvio.hands.hold(["Ctrl"], False)
+    check("Ctrl and a click collect lines", until(lambda: js("list.picked.size") == 2), lambda: js("list.picked.size"))
+    key("Ctrl+f")
+    js("list.input.value = '映画', findAll(), 0")
+    check("it can be searched", js("list.count.textContent") == "1 of 1", lambda: js("list.count.textContent"))
+    for _ in range(4):
+        if js("list.open"):
+            key("Escape")
+    check("Escape closes it", until(lambda: not js("list.open")))
+    check("the video fills the window again", until(lambda: margin() == 0), margin)
+
+
+def pause_at_end():
+    key("Ctrl+p")
+    until(lambda: js("config.subtitle['pause-at-end']"))
+    seek(17.5)
+    nuvio.mpv("set_property", "pause", False)
+    stopped = until(lambda: nuvio.get("pause") is True, 3)
+    at = nuvio.get("time-pos")
+    check("the video pauses at the end of a line", stopped and 17.8 < at < 18.1, at)
+    check("with the line still there", js("subs.primary.text").startswith("食べ"))
+    nuvio.mpv("set_property", "pause", False)
+    time.sleep(0.5)
+    check("and goes on from there", nuvio.get("pause") is False)
+    key("Ctrl+p")
+    until(lambda: not js("config.subtitle['pause-at-end']"))
+
+
+def search_box():
+    key("Ctrl+r")
+    until(lambda: js("Boolean(popup.input)"))
+    nuvio.hands.type("neko")
+    check("romaji finds words", until(lambda: js("view()?.name") == "猫"), lambda: js("[popup.input?.value, view()?.name]"))
+    key("Escape")
+
+
+def settings():
+    configure("\n[search]\npause-on-hover = true\nresume-after-hover = true\n")
+    check("a change in the settings file works at once", js("config.search['pause-on-hover']"))
+    nuvio.hands.move(640, 250)
+    nuvio.mpv("set_property", "pause", False)
+    go("letter(3)")
+    check("pointing at a subtitle pauses", until(lambda: nuvio.get("pause") is True))
+    until(lambda: js("popup.open"), 1)
+    key("Escape")
+    nuvio.hands.move(640, 250)
+    check("leaving it goes on", until(lambda: nuvio.get("pause") is False))
+    nuvio.config.write_text(nuvio.settings + "\n[subtitle]\nsize = 3\n", encoding="utf-8")
+    check("mistakes are told", until(lambda: js("[...toasts.children].some(t => t.textContent.includes('config.toml'))")))
+    configure()
+
+
+def dictionaries():
+    shutil.move(nuvio.dictionary("Second", [("困る", "こまる", "v5", "v5", ["a word from the second dictionary"])]), MOD / "config" / "dictionaries")
+    check("a dictionary in the folder is added by itself", until(lambda: js("config.dictionaries") == 2, 10), lambda: js("config.dictionaries"))
+    point(11)
+    check("and used at once", until(lambda: "second dictionary" in js("view()?.node.textContent || ''")))
+
+
+def flags():
+    result = nuvio.run("repair", "--check", *nuvio.chosen())
+    raised = [line.strip() for line in result.stdout.splitlines() if line.startswith("  ")]
+    check("no flag is raised", result.returncode == 0 and not raised, "; ".join(raised) or result.stderr.strip())
+
+
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, dictionaries, flags]
+
+
+def start_again():
+    js("closePopup(), closeMenu(), closeList(), 0")
+    pause(True)
+    seek(14)
+    nuvio.hands.move(640, 250)
+
+
+def release(version):
+    """What GitHub knows about a version of Nuvio, or about the newest one."""
+    address = "https://api.github.com/repos/NuvioMedia/NuvioDesktop/releases/"
+    request = urllib.request.Request(address + (f"tags/{version}" if version else "latest"))
+    if token := os.environ.get("GITHUB_TOKEN"):
+        request.add_header("Authorization", f"Bearer {token}")
+    return json.load(urllib.request.urlopen(request, timeout=30))
+
+
+def main():
+    global nuvio, OUT, HOME, MOD, PICTURES
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--nuvio", default="", metavar="PATH")
+    options.add_argument("--version", metavar="0.1.45-beta")
+    options.add_argument("--only", nargs="+", choices=[c.__name__ for c in CHECKS], default=[], metavar="CHECK")
+    options.add_argument("--part", metavar="1/2")
+    options.add_argument("--simulated", action="store_true", help="play the input inside the page, as it is done on Windows and macOS")
+    options.add_argument("--keep", action="store_true")
+    options.add_argument("--js", metavar="CODE")
+    chosen = options.parse_args()
+    tests = [c for c in CHECKS if not chosen.only or c.__name__ in chosen.only]
+    if chosen.part:
+        number, parts = map(int, chosen.part.split("/"))
+        tests = tests[number - 1::parts]
+        OUT = OUT.with_name(f"{OUT.name}-{number}")
+        HOME, MOD, PICTURES = OUT / "home", OUT / "mod", OUT / "pictures"
+    if chosen.js:
+        request = urllib.request.Request(f"http://127.0.0.1:{(OUT / 'port').read_text()}/run", chosen.js.encode())
+        print(urllib.request.urlopen(request, timeout=30).read().decode())
+        return
+    if not PROGRAM.exists():
+        sys.exit("Build it first: agent/build.sh && cargo build")
+    path = chosen.nuvio and os.path.abspath(chosen.nuvio)
+    wanted = {} if path else release(chosen.version)
+    # Everything starts new, except for a Nuvio that was downloaded.
+    keep = [MOD / "data", MOD / "data" / "nuvio"]
+    for place in (HOME, PICTURES, *MOD.glob("*"), *MOD.glob("data/*"), *MOD.glob("data/nuvio/*")):
+        if place not in keep and place.exists() and not (wanted and place.name == wanted["tag_name"]):
+            shutil.rmtree(place) if place.is_dir() else place.unlink()
+    for folder in (HOME, PICTURES):
+        folder.mkdir(parents=True)
+    nuvio = Nuvio(path, wanted)
+    started = time.time()
+    try:
+        if not nuvio.wait(chosen.simulated):
+            return
+        print(f"Nuvio plays after {time.time() - started:.0f} seconds, with {'real' if nuvio.hands.real else 'simulated'} input", flush=True)
+        for test in tests:
+            try:
+                start_again()
+                test()
+            except Exception as error:
+                check(f"{test.__name__} runs to its end", False, f"{type(error).__name__}: {error}")
+        print(f"\n{len(passed)} passed, {len(failed)} failed, {time.time() - started:.0f} seconds. Pictures and logs: {OUT}")
+        if chosen.keep:
+            print("Nuvio stays open until Ctrl+C.", flush=True)
+            signal.pause() if hasattr(signal, "pause") else time.sleep(1e6)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if failed:
+            problem = f"tests/player/check.py on {sys.platform} fails: {'; '.join(failed)}"
+            (OUT / "prompt.md").write_text(nuvio.run("repair", *nuvio.chosen(), problem).stdout, encoding="utf-8")
+            print(f"If a change in Nuvio is the reason, the prompt for a repair is in {OUT / 'prompt.md'}")
+        nuvio.close()
+        sys.stdout.flush()
+        # The threads of the servers do not end by themselves.
+        os._exit(1 if failed or not passed else 0)
+
+
+if __name__ == "__main__":
+    main()
