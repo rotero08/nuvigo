@@ -216,7 +216,7 @@ scripts = []                # paths of mpv scripts to load
 path = ""
 
 [updates]
-nuvio = "auto"              # "auto": download new versions and use them from the next start. "notify" or "off".
+nuvio = "auto"              # "auto": download new versions that nuvio-memento works with, and use them from the next start. "notify" or "off".
 self = "auto"               # the same for nuvio-memento
 check-every-hours = 6
 

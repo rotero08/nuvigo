@@ -42,7 +42,7 @@ The second one appears when you point at its place, or always, or when paused. B
 
 ### Follows Nuvio
 
-New versions of Nuvio are downloaded while you watch, and used from the next start. Your installed Nuvio is never modified. If a new version changes too much for the study tools, the last one that works stays in use, and you get a message with a prompt for an AI agent that can repair them (`nuvio-memento repair`).
+New versions of Nuvio are downloaded while you watch, and used from the next start. Your installed Nuvio is never modified. Each new version is first [checked](https://github.com/rotero08/nuvio-memento/actions/workflows/ci.yml) with the study tools. If it changes too much for them, the last one that works stays in use until nuvio-memento has an update for it, which installs itself as well.
 
 ## Install
 

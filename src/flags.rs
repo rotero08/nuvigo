@@ -1,12 +1,14 @@
 //! What the mod needs from Nuvio. When one of these things is gone, its flag is raised.
 //!
-//! Nothing here works around a change in Nuvio. The mod steps aside, and the user is told to give
-//! an AI agent the prompt that is made from the flags.
+//! Nothing here works around a change in Nuvio. The mod steps aside until it is repaired. Its
+//! developer is told to give an AI agent the prompt that is made from the flags. Everybody else
+//! reads that an update will come.
 
 use crate::app::App;
+use crate::config::UpdateMode;
 use crate::nuvio::{self, Nuvio, State, Version};
 use crate::paths::Paths;
-use crate::{config, desktop};
+use crate::{config, desktop, install};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -281,25 +283,39 @@ pub fn raise(app: &Arc<App>, flag: Flag) {
     });
 }
 
-/// Tells the user what to do about the flags: in the player if a video is open, or else on the desktop.
+/// Tells the user about the flags: in the player if a video is open, or else on the desktop.
 pub fn tell(paths: &Paths, version: &Version, app: Option<&App>) {
     State::change(paths, |s| s.told = crate::update::now());
     let text = notice(paths, version);
     crate::log!("{text}");
+    let develops = config::load(&paths.config_file()).is_ok_and(|l| l.config.develops());
     match app.filter(|a| a.player().is_some() && a.connected.load(Ordering::Relaxed) > 0) {
-        Some(app) => app.send(&json!({"type": "toast", "level": "warning", "text": text, "button": {"label": "Copy the prompt", "do": "repair"}})),
-        None => desktop::offer(version),
+        Some(app) if develops => app.send(&json!({"type": "toast", "level": "warning", "text": text, "button": {"label": "Copy the prompt", "do": "repair"}})),
+        Some(app) => app.send(&json!({"type": "toast", "level": "warning", "text": text})),
+        None if develops => desktop::offer(version),
+        None => desktop::show(&text),
     }
 }
 
+/// What changed, what helps, and what is used until then.
 pub fn notice(paths: &Paths, version: &Version) -> String {
     let state = State::load(paths);
     let settings = config::load(&paths.config_file()).map(|l| l.config).unwrap_or_default();
-    let other = nuvio::find(paths, &settings.nuvio.path).into_iter().find(|n| !state.is_broken(&n.version));
-    let until = other.map_or("Until then Nuvio runs without them".into(), |n| format!("Until then Nuvio {} is used", n.version));
-    format!(
-        "Nuvio {version} changed something the study tools need. An AI agent like Claude Code or Codex can repair them with a prompt that is ready for it. {until}"
-    )
+    let other = nuvio::find(paths, &settings.nuvio.path).into_iter().map(|n| n.version).find(|v| !state.is_broken(v));
+    let renews = settings.updates.app == UpdateMode::Auto && install::is_installed_copy();
+    words(version, other.as_ref(), settings.develops(), renews)
+}
+
+fn words(version: &Version, other: Option<&Version>, develops: bool, renews: bool) -> String {
+    let meanwhile = other.map_or("Nuvio runs without them".into(), |v| format!("Nuvio {v} is used"));
+    let rest = if develops {
+        format!("An AI agent like Claude Code or Codex can repair them with a prompt that is ready for it. Until then {meanwhile}")
+    } else if renews {
+        format!("Until nuvio-memento has an update for it, {meanwhile}. The update installs itself")
+    } else {
+        format!("Until nuvio-memento has an update for it, {meanwhile}. Updates are on {}/releases", env!("CARGO_PKG_REPOSITORY"))
+    };
+    format!("Nuvio {version} changed something the study tools need. {rest}")
 }
 
 // ---- The prompt ----
@@ -311,6 +327,8 @@ pub struct Repair {
     copy: Option<Nuvio>,
     works: Option<Version>,
     problem: String,
+    /// The folder with the source, from the settings.
+    project: String,
 }
 
 /// The newest Nuvio version with raised flags, vital ones first. `chosen` looks at one copy only.
@@ -335,7 +353,8 @@ pub fn repair(paths: &Paths, chosen: &str, only_this: bool, problem: &str) -> Re
     let Some(version) = newest(true).or_else(|| newest(false)).or_else(in_use) else { return Ok(None) };
     let mut flags = all.remove(&version).unwrap_or_default();
     flags.sort_by_key(|f| NEEDS.iter().position(|n| n.name == f.name));
-    Ok(Some(Repair { copy: copies.into_iter().find(|c| c.version == version), works: state.works, problem: problem.trim().into(), version, flags }))
+    let project = config::load(&paths.config_file()).map(|l| l.config.developer.project).unwrap_or_default();
+    Ok(Some(Repair { copy: copies.into_iter().find(|c| c.version == version), works: state.works, problem: problem.trim().into(), project, version, flags }))
 }
 
 impl Repair {
@@ -360,6 +379,12 @@ impl Repair {
         let version = self.version.to_string();
         let place = self.copy.as_ref().map_or_else(|| "not on this computer".into(), |c| crate::log::without_home(&c.place()));
         let works = self.works.as_ref().filter(|w| **w != self.version).map_or("none on this computer".into(), Version::to_string);
+        let project = crate::app::expand(&self.project);
+        let source = if project.join("AGENTS.md").exists() {
+            format!("Work in {}", project.display())
+        } else {
+            format!("Clone {}", env!("CARGO_PKG_REPOSITORY"))
+        };
         include_str!("../assets/repair-prompt.md")
             .replace("{flags}", raised.trim_end())
             .replace("{version}", &version)
@@ -367,7 +392,7 @@ impl Repair {
             .replace("{works}", &works)
             .replace("{own}", env!("CARGO_PKG_VERSION"))
             .replace("{system}", &format!("{} {}", std::env::consts::OS, std::env::consts::ARCH))
-            .replace("{repository}", env!("CARGO_PKG_REPOSITORY"))
+            .replace("{source}", &source)
     }
 
     /// Writes the prompt to a file and puts it in the clipboard.
@@ -415,9 +440,23 @@ mod tests {
     }
 
     #[test]
+    fn only_a_developer_reads_about_prompts() {
+        let (new, old) = (Version::installed("1.1.47"), Version::installed("1.1.46"));
+        let prompt = words(&new, Some(&old), true, true);
+        assert!(prompt.contains("Nuvio 0.1.47 changed") && prompt.contains("a prompt") && prompt.ends_with("Until then Nuvio 0.1.46 is used"), "{prompt}");
+        for text in [words(&new, Some(&old), false, true), words(&new, None, false, true), words(&new, None, false, false)] {
+            assert!(text.contains("Until nuvio-memento has an update for it, Nuvio "), "{text}");
+            for word in ["AI", "agent", "prompt", "repair", "flag"] {
+                assert!(!text.contains(word), "{word} is in: {text}");
+            }
+        }
+    }
+
+    #[test]
     fn the_prompt_says_everything() {
         let flags = vec![Flag::new("page", "only ui/player.html")];
-        let repair = Repair { version: Version::installed("1.1.47"), flags, copy: None, works: Some(Version::installed("1.1.46")), problem: "no popup".into() };
+        let (version, works) = (Version::installed("1.1.47"), Some(Version::installed("1.1.46")));
+        let mut repair = Repair { version, flags, copy: None, works, problem: "no popup".into(), project: "/not/here".into() };
         let prompt = repair.prompt();
         for part in
             ["`page`, vital", "only ui/player.html", "0.1.47", "0.1.46", "src/web.rs", "controls.html", "What I see: no popup", env!("CARGO_PKG_REPOSITORY")]
@@ -425,5 +464,7 @@ mod tests {
             assert!(prompt.contains(part), "{part} is missing in:\n{prompt}");
         }
         assert!(!prompt.contains(['{', '}']), "{prompt}");
+        repair.project = env!("CARGO_MANIFEST_DIR").into();
+        assert!(repair.prompt().contains(concat!("Work in ", env!("CARGO_MANIFEST_DIR"))), "{}", repair.prompt());
     }
 }
