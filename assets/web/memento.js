@@ -1626,7 +1626,7 @@ const makeOptions = ({ free, fonts, chosen, choose }) => {
 
 // One control for every kind of setting. `side` is next to the title, `under` below it, and `fold` opens on demand.
 
-const isShort = ({ kind, free, fonts, choices }) => kind === "choice" && !free && !fonts && choices.length <= 4
+const isShort = ({ kind, free, fonts, choices }) => kind === "choice" && !free && !fonts && [2, 3, 4].includes(choices.length)
   && choices.every(c => !c.note) && choices.reduce((sum, c) => sum + c.title.length, 0) <= 34;
 
 const KINDS = {
@@ -1720,7 +1720,8 @@ const KINDS = {
 
   text(row) {
     const { long, code, secret, placeholder } = row.item;
-    const field = makeField({ long, code, secret, placeholder, enter: !long, save: row.save });
+    // Addresses and paths are one line, but one that has to be seen as a whole.
+    const field = makeField({ long: long || (code && !secret), code, secret, placeholder, enter: !long, save: text => row.save(long ? text : text.replaceAll("\n", " ")) });
     const eye = secret && small("eye", "Show or hide it", () => { field.input.type = field.input.type === "text" ? "password" : "text"; });
     if (eye) field.node.append(eye);
     return {
@@ -1863,7 +1864,8 @@ const KINDS = {
       list, under: [list, add],
       show: item => {
         const ids = item.records.map(r => r.id);
-        const fresh = row.adding && ids.find(id => !known.has(id));
+        const added = row.adding && ids.find(id => !known.has(id));
+        if (added) panel.opened.add(`${item.id} ${added}`);
         for (const id of known.keys()) if (!ids.includes(id)) known.delete(id);
         arrange(list, item.records.map((record, i) => {
           if (!known.has(record.id)) known.set(record.id, makeRecord(row, record.id, list));
@@ -1872,10 +1874,7 @@ const KINDS = {
         }));
         arrange(add, item.add ? [drawRow(item.add)] : []);
         if (item.add) panel.rows.get(item.add.id).adds = row;
-        if (fresh) {
-          row.adding = false;
-          known.get(fresh).open(true);
-        }
+        if (added) row.added = known.get(added).node;
       },
     };
   },
@@ -2001,13 +2000,14 @@ const rearrange = async (row, id, to) => {
 };
 
 const makeRecord = (row, id, list) => {
-  const record = { open: on => {
-    panel.opened[on ? "add" : "delete"](key);
+  const record = {};
+  const key = `${row.item.id} ${id}`;
+  const toggle = () => {
+    const on = !panel.opened.delete(key);
+    if (on) panel.opened.add(key);
     drawPanel();
     if (on) node.scrollIntoView({ block: "nearest" });
-  } };
-  const key = `${row.item.id} ${id}`;
-  const toggle = () => record.open(!panel.opened.has(key));
+  };
   const grip = small("grip", "Drag to move it, or use the arrow keys", null, "grip");
   const name = el("span", { className: "name" });
   const note = el("p", { className: "note" });
@@ -2115,26 +2115,49 @@ const doIt = async row => {
   const { item } = row;
   if (row.waits) return;
   if (item.confirm && !await question({ title: item.confirm, button: item.button })) return;
-  const value = item.ask && await question({ ...item.ask, button: item.button, field: true });
-  if (item.ask && value === null) return;
-  // What is there with the answer opens, to be filled in. What takes longer appears in its time.
-  if (row.adds) row.adds.adding = true;
-  await send(row, { ...item.request, ...(item.ask ? { value } : {}) });
-  if (row.adds) row.adds.adding = false;
+  if (!item.ask) return add(row, item.request);
+  question({ ...item.ask, button: item.button, field: true, go: async value => {
+    await add(row, { ...item.request, value });
+    // The question tells it, so the row does not have to.
+    const { trouble } = row;
+    row.trouble = "";
+    showRow(row, row.item);
+    return trouble;
+  } });
 };
-/** Asks something in the middle of the panel. Gives true, the text that was typed, or null. */
-const question = ({ title, value = "", placeholder, button, field, danger }) => new Promise(done => {
-  panel.answer?.(null);
+/** Sends what a button is for. A record that is there with the answer opens, to be filled in. What takes longer appears in its time. */
+const add = async (row, what) => {
+  const { adds } = row;
+  if (adds) adds.adding = true;
+  await send(row, what);
+  if (!adds) return;
+  adds.adding = false;
+  adds.added?.scrollIntoView({ block: "start" });
+  adds.added = null;
+};
+/** Asks something in the middle of the panel. Gives true, or false. With a field, `go` gets the text, and the question stays until that worked. */
+const question = ({ title, value = "", placeholder, button, field, go, danger }) => new Promise(done => {
+  panel.answer?.(false);
   const before = above.root.activeElement;
   const entry = field && makeField({ placeholder });
   const end = answer => {
     panel.answer = null;
     panel.ask.hidden = true;
     panel.ask.replaceChildren();
-    if (byKeys && before?.isConnected) before.focus();
+    if (byKeys && before?.isConnected) before.focus({ preventScroll: true });
     done(answer);
   };
-  const yes = push(button, () => end(entry ? entry.input.value.trim() : true), danger ? "main danger" : "main");
+  const error = el("p", { className: "error", role: "alert", hidden: true });
+  const yes = push(button, async () => {
+    if (!entry) return end(true);
+    yes.classList.add("busy");
+    const trouble = await go(entry.input.value.trim());
+    yes.classList.remove("busy");
+    if (panel.answer !== end) return;
+    if (!trouble) return end(true);
+    say(error, trouble);
+    entry.input.focus();
+  }, danger ? "main danger" : "main");
   if (entry) {
     entry.show(value);
     entry.input.ariaLabel = title;
@@ -2142,7 +2165,7 @@ const question = ({ title, value = "", placeholder, button, field, danger }) => 
   }
   panel.answer = end;
   panel.ask.replaceChildren(el("div", { className: "question", role: "alertdialog", ariaLabel: title },
-    el("h3", { textContent: title }), entry?.node, el("div", { className: "answers" }, push("Cancel", () => end(null)), yes)));
+    el("h3", { textContent: title }), entry?.node, error, el("div", { className: "answers" }, push("Cancel", () => end(false)), yes)));
   panel.ask.hidden = false;
   (entry?.input || yes).focus();
   entry?.input.select();
@@ -2168,7 +2191,7 @@ panel.finder.input.keys = event => event.key === "Enter" && (panel.pages.firstCh
 panel.close = () => {
   leavePage();
   stopListening();
-  panel.answer?.(null);
+  panel.answer?.(false);
   closeDock(panel);
 };
 const openPanel = () => {
@@ -2223,6 +2246,7 @@ const drawPanel = () => {
   panel.stamp++;
   panel.back.hidden = !page;
   say(panel.title, page ? page.title : "Settings");
+  panel.title.classList.toggle("long", panel.title.textContent.length > 20);
   refill(panel.notices, about?.notices || [], n => el("p", { className: `notice-card ${n.level}` }, el("span", { html: icon(n.level === "info" ? "check" : "warning") }), n.text));
   refill(panel.jobs, (about?.jobs || []).map(({ id, title }) => ({ id, title })), job => el("div", { className: "job" }, el("span", { textContent: job.title }), el("div", { className: "progress" }, el("i"))));
   (about?.jobs || []).forEach(({ progress }, i) => {
@@ -2288,7 +2312,7 @@ const openPage = (id, setting) => {
 /** One step out: of what is open inside of a page, of the page, and of the settings. */
 const goOut = () => {
   const field = above.root.activeElement?.field;
-  if (panel.answer) return panel.answer(null);
+  if (panel.answer) return panel.answer(false);
   if (panel.drag) {
     panel.drag.cancel?.();
     panel.drag = null;
