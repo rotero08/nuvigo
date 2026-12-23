@@ -3,10 +3,11 @@
 use crate::app::{App, Second, expand};
 use crate::config::{Config, Subtitle};
 use crate::mpv::Client;
+use crate::subtitles::{self, Lines};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -64,12 +65,14 @@ struct State {
     wanted: bool,
     /// Lines seen so far, for mpv versions that cannot list them.
     seen: BTreeMap<(i64, i64), (f64, f64, String)>,
-    seen_second: Vec<(f64, f64, String)>,
+    /// All lines of the subtitle files that were read for the same reason.
+    read: HashMap<String, Lines>,
+    seen_second: Lines,
     /// The second subtitle was set for this video, so it is left alone.
     settled: bool,
     tried_addons: Vec<String>,
     stopped_at: Option<f64>,
-    context: [Vec<(f64, f64, String)>; 2],
+    context: [Lines; 2],
 }
 
 pub struct Player {
@@ -484,37 +487,60 @@ impl Player {
     // ---- Lines ----
 
     /// All lines mpv knows. For subtitles inside the video these are the ones read so far.
-    pub async fn lines(&self, slot: Slot, config: &Config) -> Vec<(f64, f64, String)> {
+    pub async fn lines(&self, app: &App, slot: Slot, config: &Config) -> Lines {
         let name = format!("{}sub-lines", slot.prefix());
         let delay = self.state.lock().unwrap().delays[slot as usize];
-        if let Some(Value::Array(lines)) = self.mpv.get(&name).await {
-            let mut out: Vec<(f64, f64, String)> = lines
+        let all = match self.mpv.get(&name).await {
+            Some(Value::Array(lines)) => lines
                 .iter()
                 .filter_map(|l| {
                     let start = l["start"].as_f64()?;
-                    let text = clean(l["text"].as_str()?, &config.subtitle);
-                    (!text.is_empty()).then(|| (start + delay, l["end"].as_f64().unwrap_or(start + 3.0) + delay, text))
+                    Some((start, l["end"].as_f64().unwrap_or(start + 3.0), l["text"].as_str()?.to_string()))
                 })
-                .collect();
-            out.sort_by(|a, b| a.0.total_cmp(&b.0));
-            out.dedup();
-            return out;
+                .collect(),
+            _ => self.lines_of_file(app, slot).await,
+        };
+        if all.is_empty() {
+            let state = self.state.lock().unwrap();
+            let sid = state.selected[slot as usize];
+            return state.seen.iter().filter(|(k, _)| Some(k.0) == sid).map(|(_, (s, e, t))| (s + delay, e + delay, t.clone())).collect();
         }
-        let state = self.state.lock().unwrap();
-        let sid = state.selected[slot as usize];
-        state.seen.iter().filter(|(k, _)| Some(k.0) == sid).map(|(_, (s, e, t))| (s + delay, e + delay, t.clone())).collect()
+        let shown = |(start, end, text): (f64, f64, String)| (start + delay, end + delay, clean(&text, &config.subtitle));
+        let mut out: Lines = all.into_iter().map(shown).filter(|l| !l.2.is_empty()).collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.dedup();
+        out
     }
 
-    pub fn set_context(&self, slot: Slot, lines: Vec<(f64, f64, String)>) {
+    /// Nothing if the subtitle is a part of the video, or if its file cannot be read.
+    async fn lines_of_file(&self, app: &App, slot: Slot) -> Lines {
+        let file = {
+            let state = self.state.lock().unwrap();
+            let selected = state.selected[slot as usize];
+            state.tracks.iter().find(|t| Some(t.id) == selected).and_then(|t| t.file.clone())
+        };
+        let Some(file) = file else { return Lines::new() };
+        if let Some(lines) = self.state.lock().unwrap().read.get(&file) {
+            return lines.clone();
+        }
+        let lines = subtitles::read(&app.http, &file).await.unwrap_or_else(|e| {
+            crate::log!("player {}: the list of lines only has those that were shown: {e:#}", self.id);
+            Lines::new()
+        });
+        self.state.lock().unwrap().read.insert(file, lines.clone());
+        lines
+    }
+
+    pub fn set_context(&self, slot: Slot, lines: Lines) {
         self.state.lock().unwrap().context[slot as usize] = lines;
     }
 
-    pub fn context(&self, slot: Slot) -> Vec<(f64, f64, String)> {
+    pub fn context(&self, slot: Slot) -> Lines {
         self.state.lock().unwrap().context[slot as usize].clone()
     }
 
     /// Lines of the second subtitle seen while this part played.
-    pub fn context_overlap(&self, start: f64, end: f64) -> Vec<(f64, f64, String)> {
+    pub fn context_overlap(&self, start: f64, end: f64) -> Lines {
         let state = self.state.lock().unwrap();
         state.seen_second.iter().filter(|(s, e, _)| *s < end - 0.05 && *e > start + 0.05).cloned().collect()
     }
