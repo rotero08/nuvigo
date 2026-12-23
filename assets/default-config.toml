@@ -183,7 +183,7 @@ Back = "{onyomi}<br>{kunyomi}<br>{glossary}"
 [media]
 screenshot-format = "jpg"   # "jpg", "webp" or "png"
 screenshot-quality = 85
-audio-format = "mp3"        # "mp3", "opus", "ogg", "m4a", "flac" or "wav"
+audio-format = "mp3"        # "mp3", "opus", "ogg", "m4a", "flac" or "wav" (on macOS the first three need ffmpeg, or become "m4a")
 audio-bitrate = 128         # kbit/s
 audio-pad-start = 0.0       # seconds added before the line
 audio-pad-end = 0.0
