@@ -26,6 +26,15 @@ On Linux the check uses a real mouse and keyboard on a hidden display, which nee
 
 Everything the mod needs from Nuvio is an entry in `NEEDS` in `src/flags.rs`, with the code that uses it and the place in Nuvio's source. A missing one raises its flag.
 
+On a developer's computer, `config.toml` has a section that the default file leaves out:
+
+```toml
+[developer]
+project = "/path/of/this/folder"
+```
+
+There nuvio-memento uses a new Nuvio at once, and a raised flag comes with the prompt for an AI agent (`nuvio-memento repair`). Everybody else waits for the checks on GitHub and for the release with the repair, and reads only that.
+
 1. **See the flags**: `python3 tests/player/check.py --version TAG` with the flagged version, then with the last one that worked. It downloads them. A vital flag stops the check early, and the flags it prints then include the ones that only show while Nuvio runs.
 2. **Look inside**: an AppImage from https://github.com/NuvioMedia/NuvioDesktop/releases unpacks itself with `--appimage-extract`. The player page and the classes are in `lib/app/composeApp*.jar`. Installed files call version `0.1.45-beta` `1.1.45`.
 3. **Read the change** in Nuvio's source: `git diff OLD NEW -- composeApp/src/desktopMain` covers the bridge, the page and the native player.
@@ -38,7 +47,7 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 
 `.github/workflows/ci.yml` builds for Linux, Windows and macOS and runs the player check on each of them, for every push. A pushed tag `vX.Y.Z` that equals the version in `Cargo.toml` becomes a release once all of them pass, with the message of the annotated tag as its text. Installed copies update themselves from there.
 
-Every day it also looks for a new Nuvio and runs the player check in it. When that fails, it opens an issue with the repair prompt, and stays red until the check passes, which closes the issue. GitHub pauses this after 60 days without a commit.
+Every day it also checks the released version with the newest Nuvio, and writes the result into `works-with.json` of that release. Installed copies use a new Nuvio when it says `true`, or when there is no result three days after it came out. A failed check opens an issue and is repeated every day, until it passes or a release works with that Nuvio. GitHub pauses the daily check after 60 days without a commit. `gh workflow run ci.yml -f released=true` starts it by hand.
 
 ## Rules
 
