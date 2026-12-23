@@ -5,13 +5,17 @@ use crate::nuvio::{Nuvio, State};
 use crate::paths::Paths;
 use crate::{config, update, web};
 use anyhow::{Context, Result};
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
 const AGENT: &[u8] = include_bytes!("../agent/build/agent.jar");
 
-/// Runs Nuvio to its end. Without `tools` it runs as if there was no nuvio-memento.
-pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool) -> Result<Ended> {
+/// Runs Nuvio to its end. Without `tools` it runs as if there was no nuvio-memento. With `listen` the reason of a crash is kept.
+pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool, listen: bool) -> Result<Ended> {
     let started = std::time::Instant::now();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.context("no local port is free")?;
     let secret = random()?;
@@ -63,14 +67,28 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         // Java does not start in a folder that is gone.
         command.current_dir(dirs::home_dir().unwrap_or_default());
     }
+    if listen {
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
     let mut child = tokio::process::Command::from(command).spawn().with_context(|| format!("could not start {}", nuvio.describe()))?;
+    let reason = Arc::new(Mutex::new(None));
+    let mut heard = tokio::task::JoinSet::new();
+    if let Some(output) = child.stdout.take() {
+        heard.spawn(overhear(output, reason.clone()));
+    }
+    if let Some(output) = child.stderr.take() {
+        heard.spawn(overhear(output, reason.clone()));
+    }
     let status = child.wait().await?;
     let lasted = started.elapsed();
+    // Something that Nuvio started may live on and keep its output open.
+    let _ = tokio::time::timeout(Duration::from_secs(1), async { while heard.join_next().await.is_some() {} }).await;
+    let reason = reason.lock().unwrap().take();
     let _ = std::fs::remove_dir_all(web::page_folder(&app.paths));
     // A download that is under way is finished first.
     let _ = tokio::time::timeout(Duration::from_secs(900), app.busy.lock()).await;
     updates.abort();
-    Ok(Ended { success: status.success(), worked: app.worked(), lasted })
+    Ok(Ended { success: status.success(), worked: app.worked(), lasted, reason })
 }
 
 pub struct Ended {
@@ -78,6 +96,21 @@ pub struct Ended {
     /// A video was opened and everything connected.
     pub worked: bool,
     pub lasted: Duration,
+    /// What Nuvio said about its end, if anything was heard.
+    pub reason: Option<String>,
+}
+
+/// Passes on what Nuvio prints, and keeps the first line that sounds like the reason of a crash.
+async fn overhear(output: impl AsyncRead + Unpin, reason: Arc<Mutex<Option<String>>>) {
+    let mut lines = BufReader::new(output).split(b'\n');
+    while let Ok(Some(line)) = lines.next_segment().await {
+        let line = String::from_utf8_lossy(&line);
+        let line = line.trim_end();
+        let _ = writeln!(std::io::stderr(), "{line}");
+        if ["Exception", "Error: ", "FATAL", "SIG"].iter().any(|word| line.contains(word)) {
+            reason.lock().unwrap().get_or_insert_with(|| crate::log::without_home(line).chars().take(300).collect());
+        }
+    }
 }
 
 fn agent(paths: &Paths) -> Result<PathBuf> {
