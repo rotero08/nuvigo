@@ -12,7 +12,7 @@ Point at a word in the subtitles to look it up, and turn it into an Anki card wi
 
 [![Works with the newest Nuvio](https://img.shields.io/github/actions/workflow/status/rotero08/nuvio-memento/ci.yml?branch=main&style=flat-square&label=newest%20Nuvio&labelColor=14151A&color=7BA7F7)](https://github.com/rotero08/nuvio-memento/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/github/v/release/rotero08/nuvio-memento?style=flat-square&label=version&labelColor=14151A&color=7BA7F7)](https://github.com/rotero08/nuvio-memento/releases)
-![Linux](https://img.shields.io/badge/Linux-14151A?style=flat-square)
+![Linux, Windows, macOS](https://img.shields.io/badge/Linux_%C2%B7_Windows_%C2%B7_macOS-14151A?style=flat-square)
 
 <br>
 
@@ -46,18 +46,25 @@ New versions of Nuvio are downloaded while you watch, and used from the next sta
 
 ## Install
 
-On Linux:
+**Linux**
 
 ```sh
 curl -fLo nuvio-memento https://github.com/rotero08/nuvio-memento/releases/latest/download/nuvio-memento-linux-x86_64
 chmod +x nuvio-memento && ./nuvio-memento install
 ```
 
-Windows and macOS come next.
+**Windows**: download [nuvio-memento-windows-x86_64.exe](https://github.com/rotero08/nuvio-memento/releases/latest/download/nuvio-memento-windows-x86_64.exe) and open it. Windows warns about programs it does not know yet: choose *More info*, then *Run anyway*.
 
-Now start **Nuvio** from the menu. If you do not have Nuvio yet, it is downloaded. Open a video with Japanese subtitles and point at a word: the first time, you are offered the dictionaries JMdict and KANJIDIC. Your own Yomitan dictionaries go as `.zip` files into the `dictionaries` folder next to the settings.
+**macOS**, with `arm64` for Apple chips or `x86_64` for Intel
 
-The file you downloaded has a few more commands:
+```sh
+curl -fLo nuvio-memento https://github.com/rotero08/nuvio-memento/releases/latest/download/nuvio-memento-macos-arm64
+chmod +x nuvio-memento && ./nuvio-memento install
+```
+
+Now start **Nuvio** from the menu, or **Nuvio Memento** on Windows and macOS. If you do not have Nuvio yet, it is downloaded. Open a video with Japanese subtitles and point at a word: the first time, you are offered the dictionaries JMdict and KANJIDIC. Your own Yomitan dictionaries go as `.zip` files into the `dictionaries` folder next to the settings.
+
+The file you downloaded has a few more commands, which you type in a terminal:
 
 ```sh
 ./nuvio-memento import-memento    # take over the dictionaries, settings and Anki profiles of Memento
