@@ -7,9 +7,13 @@ public final class Settings {
 
     private Settings() {}
 
+    public static void log(Throwable t) {
+        Log.warn("settings", t);
+    }
+
     /** Keeps our pages away from this version of Nuvio until one of the two is updated. */
     public static void failed(Throwable t) {
-        Log.warn("settings", t);
+        log(t);
         String found = t + place(t);
         new Thread(() -> Backend.flag("settings", found), "nuvio-memento flag").start();
     }
