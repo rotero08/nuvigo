@@ -88,9 +88,8 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
         "ocr" => return ocr(app, r).await,
         "open-config" => open_file(app.paths.config_file())?,
         "repair" => {
-            let (paths, chosen) = (app.paths.clone(), app.config().nuvio.path.clone());
-            let repair = tokio::task::spawn_blocking(move || crate::flags::repair(&paths, &chosen, false, "")).await??;
-            app.copy(&repair.context("no flag is raised any more")?.prompt())?;
+            let app = app.clone();
+            tokio::task::spawn_blocking(move || crate::settings::updates::copy_prompt(&app)).await??;
         }
         "log" => crate::log!("page: {}", text("text")),
         other => bail!("unknown request \"{other}\""),

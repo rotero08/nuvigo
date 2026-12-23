@@ -2,7 +2,7 @@
 //! these changes the text of the config file.
 
 use super::{Facts, anki, pages, short_name};
-use crate::config::{CardModel, Config, SourceType};
+use crate::config::{CardModel, Config, DEFAULT, SourceType};
 use crate::dict::store::matches;
 use crate::edit::Edit;
 use anyhow::{Context, Result, bail};
@@ -21,6 +21,13 @@ fn shift<T>(all: &mut Vec<T>, from: usize, to: usize) -> Result<()> {
     let one = all.remove(from);
     all.insert(to.min(all.len()), one);
     Ok(())
+}
+
+/// The default file. The section for developers stays, because nobody would know that it is gone.
+pub fn all_defaults(text: &str) -> String {
+    let (Ok(mut new), Ok(old)) = (Edit::new(DEFAULT), Edit::new(text)) else { return DEFAULT.into() };
+    new.carry_over(&old, "developer");
+    new.text()
 }
 
 // ---- Dictionaries ----
@@ -195,7 +202,7 @@ pub fn drop_fields(facts: &Facts, text: &str, kanji: bool) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{DEFAULT, parse};
+    use crate::config::parse;
     use crate::settings::Installed;
     use std::sync::Arc;
 
@@ -221,6 +228,15 @@ mod tests {
         assert_eq!(moved("[]", "B", 0), ["B", "A", "C (new)", "C (old)"]);
         assert_eq!(moved("[]", "A [2026-01-01]", 99), ["B", "C (new)", "C (old)", "A"]);
         assert_eq!(moved(r#"["X", "b", "Y", "Z"]"#, "B", 1), ["X", "A", "b", "Y", "Z", "C (new)", "C (old)"]);
+    }
+
+    #[test]
+    fn starting_over_keeps_the_section_for_developers() {
+        let own = DEFAULT.replace("width = 500", "width = 600") + "\n# mine\n[developer]\nproject = \"/source\"\n";
+        let text = all_defaults(&own);
+        assert_eq!(text, DEFAULT.to_string() + "\n# mine\n[developer]\nproject = \"/source\"\n");
+        assert!(config(&text).develops());
+        assert_eq!((all_defaults(DEFAULT).as_str(), all_defaults("[popup").as_str()), (DEFAULT, DEFAULT));
     }
 
     #[test]

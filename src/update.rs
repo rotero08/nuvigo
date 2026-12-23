@@ -14,6 +14,7 @@ use crate::flags::{self, Flag};
 use crate::github::{self, Asset, Release};
 use crate::nuvio::{self, Nuvio, State, Version};
 use crate::paths::Paths;
+use crate::settings::updates::Found;
 use crate::{config, install};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -32,7 +33,7 @@ const PATIENCE: u64 = 3 * 86_400;
 
 pub type Say<'a> = &'a (dyn Fn(String) + Sync);
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Current,
     /// There is a new version, and the settings or the kind of installation leave it to the user.
@@ -43,6 +44,19 @@ pub enum Outcome {
     Waiting(String),
     /// The mod needs a repair for this version.
     Flagged(Version, Vec<Flag>),
+}
+
+impl Outcome {
+    /// What it means for the user. `name` is the program it is about.
+    pub fn tell(&self, paths: &Paths, name: &str) -> String {
+        match self {
+            Self::Current => format!("{name} is up to date"),
+            Self::Available(tag) => format!("{name} {tag} is out"),
+            Self::Ready(tag) => format!("{name} {tag} is ready and will be used from the next start"),
+            Self::Waiting(tag) => format!("{name} {tag} is out. It is used once nuvio-memento has been checked with it"),
+            Self::Flagged(version, _) => flags::notice(paths, version),
+        }
+    }
 }
 
 // ---- Nuvio ----
@@ -294,49 +308,71 @@ pub async fn in_background(app: Arc<App>) {
         let wait = (settings.updates.check_every_hours.max(0.25) * 3600.0) as u64;
         let last = State::load(&app.paths).checked;
         if last > now() || now() - last >= wait {
-            match look(&app, &settings).await {
-                Ok(()) => State::change(&app.paths, |s| s.checked = now()),
-                Err(e) => crate::log!("updates: {e:#}"),
-            }
+            in_the_background(&app, &settings).await;
         }
         tokio::time::sleep(Duration::from_secs(900)).await;
     }
 }
 
-async fn look(app: &Arc<App>, settings: &config::Config) -> Result<()> {
-    let say = |text: String| crate::log!("{text}");
+/// Looks for new versions of nuvio-memento and of Nuvio, and gets them if the modes say so.
+pub async fn look(app: &Arc<App>, own: UpdateMode, nuvio: UpdateMode, say: Say<'_>) -> (Option<Result<Outcome>>, Option<Result<Outcome>>) {
     let _busy = app.busy.lock().await;
+    let settings = app.config();
+    let before = app.found_versions();
     // First itself: the new version may already follow a Nuvio that this one does not.
-    let mut renewed = false;
-    if settings.updates.app != UpdateMode::Off {
-        match update_self(&app.http, settings.updates.app, &say).await {
-            Ok(Outcome::Ready(tag)) => {
-                renewed = true;
-                State::change(&app.paths, |s| s.news.push(format!("nuvio-memento was updated to {tag}")));
-            }
-            Ok(Outcome::Available(tag)) => app.tell("info", format!("nuvio-memento {tag} is out")),
-            Ok(_) => {}
-            Err(e) => crate::log!("updates of nuvio-memento: {e:#}"),
+    let own = match (own, before.own) {
+        (UpdateMode::Off, _) => None,
+        // This program is still the old one, so it would get the new one again.
+        (_, Some(ready @ Outcome::Ready(_))) => Some(Ok(ready)),
+        (mode, _) => Some(update_self(&app.http, mode, say).await),
+    };
+    let nuvio = match nuvio {
+        UpdateMode::Off => None,
+        mode => Some(update_nuvio(&app.http, &app.paths, &settings.nuvio.path, mode, settings.develops(), say).await),
+    };
+    // What was fetched before is still what the next start uses.
+    let nuvio = match (nuvio, before.nuvio) {
+        (Some(Ok(Outcome::Current)), Some(ready @ Outcome::Ready(_))) => Some(Ok(ready)),
+        (now, _) => now,
+    };
+    let ready = |name: &str, outcome: &Option<Result<Outcome>>| match outcome {
+        Some(Ok(Outcome::Ready(tag))) => Some(format!("{name} was updated to {tag}")),
+        _ => None,
+    };
+    let news = [ready("nuvio-memento", &own), ready("Nuvio", &nuvio)];
+    State::change(&app.paths, |s| {
+        for text in news.into_iter().flatten().filter(|text| !s.news.contains(text)).collect::<Vec<_>>() {
+            s.news.push(text);
         }
+        if !matches!(nuvio, Some(Err(_))) {
+            s.checked = now();
+        }
+    });
+    let kept = |outcome: &Option<Result<Outcome>>| outcome.as_ref().and_then(|o| o.as_ref().ok()).cloned();
+    app.keep_found(Found { own: kept(&own), nuvio: kept(&nuvio) });
+    (own, nuvio)
+}
+
+async fn in_the_background(app: &Arc<App>, settings: &config::Config) {
+    let (own, nuvio) = look(app, settings.updates.app, settings.updates.nuvio, &|text| crate::log!("{text}")).await;
+    match &own {
+        Some(Ok(Outcome::Available(tag))) => app.tell("info", format!("nuvio-memento {tag} is out")),
+        Some(Err(e)) => crate::log!("updates of nuvio-memento: {e:#}"),
+        _ => {}
     }
-    if settings.updates.nuvio != UpdateMode::Off {
-        match update_nuvio(&app.http, &app.paths, &settings.nuvio.path, settings.updates.nuvio, settings.develops(), &say).await? {
-            Outcome::Current => {}
-            Outcome::Waiting(tag) => crate::log!("Nuvio {tag} is out. It waits for the checks on GitHub"),
-            Outcome::Available(tag) => app.tell("info", format!("Nuvio {tag} is out")),
-            Outcome::Ready(tag) => {
-                app.tell("info", format!("Nuvio {tag} is ready and will be used from the next start"));
-                State::change(&app.paths, |s| s.news.push(format!("Nuvio was updated to {tag}")));
-            }
-            Outcome::Flagged(version, _) => {
-                app.send_config();
-                if !renewed {
-                    flags::tell(&app.paths, &version, Some(app));
-                }
+    match nuvio {
+        Some(Ok(Outcome::Waiting(tag))) => crate::log!("Nuvio {tag} is out. It waits for the checks on GitHub"),
+        Some(Ok(Outcome::Available(tag))) => app.tell("info", format!("Nuvio {tag} is out")),
+        Some(Ok(Outcome::Ready(tag))) => app.tell("info", format!("Nuvio {tag} is ready and will be used from the next start")),
+        Some(Ok(Outcome::Flagged(version, _))) => {
+            app.send_config();
+            if !matches!(own, Some(Ok(Outcome::Ready(_)))) {
+                flags::tell(&app.paths, &version, Some(app));
             }
         }
+        Some(Ok(Outcome::Current)) | None => {}
+        Some(Err(e)) => crate::log!("updates: {e:#}"),
     }
-    Ok(())
 }
 
 #[cfg(test)]
