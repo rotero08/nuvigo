@@ -237,6 +237,8 @@
 .settings .box.code :is(.in, .copy) { font-family: ui-monospace, "JetBrains Mono", "SF Mono", Consolas, "Noto Sans Mono", monospace; font-size: 13px; }
 .settings .box.long :is(.in, .copy) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .settings .box.long .in { height: 100%; resize: none; overflow: hidden; }
+.settings .blank { color: var(--muted); }
+.settings :is(.setting, .record):has(> .error:not([hidden])) > .box { box-shadow: inset 0 0 0 1px var(--error); }
 .settings .box > .small { position: absolute; right: 4px; }
 .settings .box:has(> .small) .in { padding-right: 44px; }
 .settings .finder { grid-template-columns: auto 1fr; padding-left: 12px; color: var(--muted); }

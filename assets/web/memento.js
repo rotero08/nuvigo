@@ -1497,7 +1497,9 @@ const makeField = ({ long, code, secret, placeholder, marks, save, enter = true 
   // The same text behind it gives the field its size, and the markers in it their colour.
   const copy = el("div", { className: "copy", ariaHidden: true });
   const field = { input, saved: "", refused: null, node: el("div", { className: `box${long ? " long" : ""}${code ? " code" : ""}` }, copy, input) };
-  field.draw = () => copy.replaceChildren(...(marks ? marks(input.value) : [input.value || input.placeholder]), "\u200b");
+  // Nothing but spaces would look like nothing at all.
+  const plain = text => (/^ +$/.test(text) ? el("span", { className: "blank", textContent: text.replaceAll(" ", "␣") }) : text || input.placeholder);
+  field.draw = () => copy.replaceChildren(...(marks ? marks(input.value) : [plain(input.value)]), "\u200b");
   field.show = text => {
     const typing = input.value !== field.saved || field.refused !== null;
     field.saved = text;
@@ -1813,7 +1815,7 @@ const KINDS = {
       side: el("div", { className: "paint" }, field.node, handle), handle, fold, under: fold, act: () => unfold(row), refuse: field.refuse, undo: field.undo,
       show: item => {
         // Black and grey have no hue of their own, so the one that was chosen stays.
-        if (colorCode(look, item.alpha) !== item.value.toUpperCase()) look = { ...colorLook(item.value, look.h) };
+        if (colorCode(look, item.alpha) !== plainly(item.value)) look = colorLook(item.value, look.h);
         field.input.ariaLabel = `${item.title}, code`;
         handle.ariaLabel = `${item.title}: ${item.value}`;
         handle.style.setProperty("--colour", item.value);
@@ -1824,8 +1826,8 @@ const KINDS = {
         area.ariaValueText = `${Math.round(look.s * 100)} % strong, ${Math.round(look.v * 100)} % bright`;
         hue.show(Math.round(look.h), `${Math.round(look.h)}°`);
         alpha.show(Math.round(look.a * 100), `${Math.round(look.a * 100)} %`);
-        field.show(item.value.toUpperCase());
-        for (const b of ready.children) b.ariaPressed = b.title === item.value.toUpperCase();
+        field.show(plainly(item.value));
+        for (const b of ready.children) b.ariaPressed = b.title === plainly(item.value);
       },
     };
   },
@@ -1913,12 +1915,14 @@ const refuse = (row, why) => {
 // Colours: "#RRGGBB" or "#RRGGBBAA", and what the picker works with (h 0 to 359, the others 0 to 1).
 
 const SWATCHES = ["#FFFFFF", "#FFD700", "#00E5FF", "#FF5C5C", "#00FF88", "#F97316", "#3B82F6", "#000000"];
+/** In capitals, and without the part for transparency when there is none. */
+const plainly = code => code.toUpperCase().replace(/^(#.{6})FF$/, "$1");
 const colorCode = ({ h, s, v, a }, alpha) => {
   const part = n => {
     const k = (n + h / 60) % 6;
     return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
   };
-  return `#${[part(5), part(3), part(1), ...(alpha ? [a] : [])].map(c => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+  return plainly(`#${[part(5), part(3), part(1), ...(alpha ? [a] : [])].map(c => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`);
 };
 const colorLook = (code, hue = 0) => {
   const [r, g, b, a = 1] = code.match(/[\da-f]{2}/gi).map(c => parseInt(c, 16) / 255);
@@ -1932,7 +1936,7 @@ const readColor = (text, alpha) => {
   let code = text.trim().replace(/^#/, "");
   if (/^[\da-f]{3,4}$/i.test(code)) code = [...code].map(c => c + c).join("");
   if (!/^([\da-f]{6}|[\da-f]{8})$/i.test(code) || (code.length === 8 && !alpha)) return null;
-  return `#${alpha ? code.padEnd(8, "F") : code}`.toUpperCase();
+  return plainly(`#${code}`);
 };
 
 // Keys: the next ones pressed become the setting.
@@ -2248,6 +2252,7 @@ const openPage = (id, setting) => {
     goal.node.scrollIntoView({ block: "center" });
     goal.node.classList.add("found");
   }
+  showSample();
   if (!byKeys) return panel.node.contains(above.root.activeElement) && panel.node.focus({ preventScroll: true });
   const at = panel.about.pages.findIndex(p => p.id === from);
   const next = id ? reachable(goal?.node || panel.sheet)[0] : panel.finder.input.value ? panel.finder.input : panel.pages.children[at];
@@ -2737,7 +2742,8 @@ window.addEventListener("keydown", event => {
   }
   if (inField) {
     event.stopImmediatePropagation();
-    if (event.key === "Enter") {
+    // Only a field with several lines has a use for it.
+    if (event.key === "Enter" && event.composedPath()[0].tagName !== "TEXTAREA") {
       event.preventDefault();
       if (event.composedPath()[0] === list.input) findNext(event.shiftKey ? -1 : 1);
     }
