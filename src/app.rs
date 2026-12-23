@@ -8,15 +8,16 @@ use crate::dict::{import, store};
 use crate::nuvio::{Nuvio, State};
 use crate::paths::Paths;
 use crate::player::Player;
+use crate::settings;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, SystemTime};
-use tokio::sync::broadcast;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::{Duration, Instant, SystemTime};
+use tokio::sync::{Notify, broadcast};
 
 /// A subtitle offered by one of the user's Nuvio addons.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -59,6 +60,9 @@ pub struct Playing {
     pub episode: String,
 }
 
+/// A message for the user: "info", "warning" or "error", and the words.
+pub type Message = (&'static str, String);
+
 pub struct App {
     /// Of the Nuvio that is running.
     pub nuvio: Nuvio,
@@ -69,6 +73,15 @@ pub struct App {
     pub library: Library,
     pub audio: Audio,
     config: RwLock<Arc<Config>>,
+    /// The text of the config file that is in use, and the mistakes in the file.
+    file: Mutex<(String, Vec<Message>)>,
+    /// Held while the file is read and changed.
+    changing: Mutex<()>,
+    /// The file was changed here, so that nobody has to wait until that is noticed.
+    written: Notify,
+    /// Since when something is tried out that is not in the file.
+    preview: Mutex<Option<Instant>>,
+    pub settings: settings::Memory,
     /// Messages for every connected page.
     pub pages: broadcast::Sender<Arc<str>>,
     /// How many there are.
@@ -92,7 +105,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(paths: Paths, base: String, config: Config, nuvio: Nuvio) -> Arc<Self> {
+    pub fn new(paths: Paths, base: String, nuvio: Nuvio) -> Arc<Self> {
         let http = http_client();
         Arc::new(Self {
             nuvio,
@@ -101,7 +114,12 @@ impl App {
             base,
             http,
             library: Library::default(),
-            config: RwLock::new(Arc::new(config)),
+            config: RwLock::default(),
+            file: Mutex::default(),
+            changing: Mutex::default(),
+            written: Notify::new(),
+            preview: Mutex::default(),
+            settings: settings::Memory::default(),
             pages: broadcast::channel(512).0,
             connected: AtomicUsize::new(0),
             player: RwLock::new(None),
@@ -150,6 +168,7 @@ impl App {
 
     pub fn send_config(&self) {
         self.send(&json!({"type": "config", "config": self.page_config()}));
+        self.settings_changed();
     }
 
     /// A message for the next time a video is opened.
@@ -246,45 +265,94 @@ impl App {
         self.library.replace(store::open_all(&self.paths.dictionaries()));
     }
 
-    pub fn set_config(&self, config: Config) {
+    /// Only one at a time reads and changes the config file.
+    pub fn changing(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What is wrong in the config file.
+    pub fn problems(&self) -> Vec<Message> {
+        self.file.lock().unwrap().1.clone()
+    }
+
+    /// Uses the text that the config file has now.
+    pub fn use_config(&self, loaded: config::Loaded) {
+        let problems: Vec<Message> = loaded.warnings.iter().map(|w| ("warning", format!("config.toml: {w}"))).collect();
+        let before = std::mem::replace(&mut *self.file.lock().unwrap(), (loaded.text.clone(), problems.clone()));
+        let previewed = self.preview.lock().unwrap().take().is_some();
+        if previewed || before.0 != loaded.text {
+            *self.config.write().unwrap() = Arc::new(loaded.config);
+            self.send_config();
+            self.written.notify_one();
+        } else if before.1 != problems {
+            self.settings_changed();
+        }
+    }
+
+    /// Shows a change that is not saved, for as long as somebody is choosing.
+    pub fn preview_config(&self, config: Config) {
+        *self.preview.lock().unwrap() = Some(Instant::now());
         *self.config.write().unwrap() = Arc::new(config);
+        self.send(&json!({"type": "config", "config": self.page_config()}));
+    }
+
+    /// Reads the config file. Answers with what the user has to know about it. After a mistake the settings from before stay.
+    pub fn read_config(&self) -> Vec<Message> {
+        let _one = self.changing();
+        let before = self.problems();
+        match config::load(&self.paths.config_file()) {
+            Ok(loaded) => {
+                self.use_config(loaded);
+                self.problems().into_iter().filter(|p| !before.contains(p)).collect()
+            }
+            Err(e) => {
+                let problem = ("error", format!("config.toml was not applied. {e:#}"));
+                self.file.lock().unwrap().1 = vec![problem.clone()];
+                self.settings_changed();
+                vec![problem]
+            }
+        }
     }
 
     /// Changes one value in the config file, for keys like "larger text".
     pub fn change_setting(&self, setting: &str, value: toml_edit::Value) -> Result<()> {
+        let _one = self.changing();
         let file = self.paths.config_file();
         config::ensure(&file)?;
-        config::set(&file, setting, value)?;
-        let loaded = config::load(&file)?;
-        self.set_config(loaded.config);
-        self.send_config();
+        let text = config::set_in(&std::fs::read_to_string(&file)?, setting, value)?;
+        let loaded = config::parse(&text)?;
+        config::write_atomic(&file, text.as_bytes())?;
+        self.use_config(loaded);
         Ok(())
     }
 
-    /// Follows the config file and the dictionary folder while Nuvio runs.
+    /// Follows the config file while Nuvio runs.
     pub async fn watch(self: Arc<Self>) {
-        let stamp = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-        let mut seen = stamp(self.paths.config_file());
+        let stamp = || std::fs::metadata(self.paths.config_file()).and_then(|m| m.modified()).ok();
+        let mut seen = stamp();
+        loop {
+            let _ = tokio::time::timeout(Duration::from_millis(700), self.written.notified()).await;
+            let now = stamp();
+            // A page that was closed while something was tried out does not say so.
+            let left = self.preview.lock().unwrap().is_some_and(|since| since.elapsed() > Duration::from_secs(15));
+            if now == seen && !left {
+                continue;
+            }
+            seen = now;
+            for (level, text) in self.read_config() {
+                self.toast(level, text);
+            }
+            if let Some(player) = self.player() {
+                player.config_changed(&self).await;
+            }
+        }
+    }
+
+    /// Follows the dictionary folder while Nuvio runs.
+    pub async fn watch_folder(self: Arc<Self>) {
         let mut waiting: Vec<(PathBuf, u64, Option<SystemTime>)> = Vec::new();
         loop {
             tokio::time::sleep(Duration::from_millis(700)).await;
-            let now = stamp(self.paths.config_file());
-            if now != seen {
-                seen = now;
-                match config::load(&self.paths.config_file()) {
-                    Ok(loaded) => {
-                        for warning in &loaded.warnings {
-                            self.toast("warning", format!("config.toml: {warning}"));
-                        }
-                        self.set_config(loaded.config);
-                        self.send_config();
-                        if let Some(player) = self.player() {
-                            player.config_changed(&self).await;
-                        }
-                    }
-                    Err(e) => self.toast("error", format!("config.toml was not applied. {e:#}")),
-                }
-            }
             // An archive is added once its size stops changing.
             let files = self.new_archives();
             let ready: Vec<PathBuf> = files.iter().filter(|f| waiting.contains(f)).map(|f| f.0.clone()).collect();
