@@ -21,6 +21,7 @@ mod nuvio;
 mod paths;
 mod player;
 mod requests;
+mod subtitles;
 mod update;
 mod web;
 mod worker;

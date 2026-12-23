@@ -42,7 +42,7 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
         "swap" => player()?.swap().await?,
         "lines" => {
             let config = app.config();
-            return Ok(json!(player()?.lines(slot(r), &config).await));
+            return Ok(json!(player()?.lines(app, slot(r), &config).await));
         }
         "context" => {
             let lines: Vec<(f64, f64, String)> = serde_json::from_value(r["lines"].clone())?;
