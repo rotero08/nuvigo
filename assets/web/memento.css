@@ -5,7 +5,7 @@
   position: absolute; inset: 0;
   --bg: #1b1c20; --raised: #25272c; --line: rgba(255, 255, 255, .1); --text: #ebecee; --muted: #a3a7ae;
   --tag: #aeb4bd; --frequency: #8fcf9f; --pitch: #c5a9ee; --warning: #e8c268; --error: #f09a92;
-  color: var(--text);
+  color: var(--text); color-scheme: dark;
   font: 14px/1.45 var(--font, sans-serif);
   -webkit-font-smoothing: antialiased;
 }
@@ -13,6 +13,7 @@
 .layer[data-theme=light] {
   --bg: #fdfdfc; --raised: #f0f0ee; --line: rgba(0, 0, 0, .13); --text: #1f2023; --muted: #666a71;
   --tag: #565b63; --frequency: #1f7a3a; --pitch: #6b40a8; --warning: #8a6100; --error: #b3261e;
+  color-scheme: light;
 }
 
 /* ---- Subtitles ---- */
