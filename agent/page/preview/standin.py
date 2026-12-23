@@ -153,6 +153,9 @@ class StandIn:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_port}/secret"
 
+    def close(self):
+        self.server.shutdown()
+
     def settings(self):
         return {"revision": self.revision, "version": "0.2.0", "pages": self.pages, "markers": {"word": WORD, "kanji": WORD[:3]}, "jobs": self.jobs, "notices": self.notices}
 
