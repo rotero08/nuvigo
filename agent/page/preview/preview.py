@@ -14,6 +14,7 @@ import ctypes
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -49,6 +50,28 @@ def build(nuvio):
         sys.exit("The page does not compile against this Nuvio.")
 
 
+def tidy():
+    """Nothing stays open when this is stopped, for example by `timeout`."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+
+
+class Hands(driver.Real):
+    """Quicker than the ones that play videos."""
+
+    def flush(self, wait=0.012):
+        super().flush(min(wait, 0.15))
+
+    def key(self, combination):
+        *held, name = combination.split("+")
+        if held:
+            self.hold(held, True)
+        for down in (1, 0):
+            self.test.XTestFakeKeyEvent(self.display, self.code(name), down, 0)
+            self.flush()
+        if held:
+            self.hold(held, False)
+
+
 class Preview:
     """The window, and hands to use it with."""
 
@@ -67,17 +90,20 @@ class Preview:
             "--enable-native-access=ALL-UNNAMED", "--add-opens=java.desktop/java.awt=ALL-UNNAMED", "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED",
             "-cp", ":".join([str(OUT / "preview.jar"), *map(str, files)]), "nuviomemento.page.preview.PreviewKt", *options,
         ], env=environment, cwd=home, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, start_new_session=True)
-        self.hands = driver.Real(self.display.name)
-        self.hands.x11.XSetErrorHandler(CALM)
-        for _ in range(60):
-            if self.process.poll() is not None:
-                break
-            window = next((n for n in self.tree() if "width" in n), {})
-            if (window.get("width"), window.get("height"), window.get("active")) == (*size, True):
-                return
-            self.hands.fill()
-        self.close()
-        sys.exit(f"The window did not open, see {self.log.name}")
+        try:
+            self.hands = Hands(self.display.name)
+            self.hands.x11.XSetErrorHandler(CALM)
+            for _ in range(60):
+                if self.process.poll() is not None:
+                    break
+                window = next((n for n in self.tree() if "width" in n), {})
+                if (window.get("width"), window.get("height"), window.get("active")) == (*size, True):
+                    return
+                self.hands.fill()
+            sys.exit(f"The window did not open, see {self.log.name}")
+        except BaseException:
+            self.close()
+            raise
 
     def tree(self):
         """What is on the screen: texts with their places, and what has the focus."""
@@ -99,13 +125,25 @@ class Preview:
                 return found[-1 if last else 0] if found else None
             time.sleep(0.1)
 
+    def reach(self, text, exact=True, last=False):
+        """Scrolls until a text is on the screen."""
+        found = self.find(text, exact, wait=0.3, last=last)
+        for amount in [5] * 14 + [4] * 28:
+            if found:
+                return found
+            self.hands.move(driver.SIZE[0] - 300, driver.SIZE[1] // 2)
+            self.hands.click(amount, 4)
+            time.sleep(0.12)
+            found = self.find(text, exact, wait=0, last=last)
+        raise AssertionError(f"{text!r} is nowhere: {[n['text'] for n in self.tree() if 'text' in n]}")
+
     def click(self, text, exact=True, last=False):
+        self.reach(text, exact, last)
+        time.sleep(0.12)
         node = self.find(text, exact, last=last)
-        if node is None:
-            raise AssertionError(f"{text!r} is not on the screen: {[n.get('text') for n in self.tree()]}")
         self.hands.move(node["x"], node["y"])
         self.hands.click()
-        time.sleep(0.35)
+        time.sleep(0.25)
 
     def picture(self, name):
         self.hands.picture(OUT / f"{name}.png")
@@ -163,6 +201,7 @@ def main():
     options.add_argument("--do", nargs="+", default=[])
     options.add_argument("look", nargs="*")
     chosen = options.parse_args()
+    tidy()
     if not chosen.built:
         build(chosen.nuvio)
     program = Program(chosen.nuvio, OUT / f"real-{os.getpid()}") if chosen.real else StandIn()

@@ -396,7 +396,7 @@ internal fun ColorDialog(item: Item, close: () -> Unit) = Dialog(item.title, ite
             }
             Slider(
                 value = color.alpha,
-                onValueChange = { show(color.copy(alpha = it)) },
+                onValueChange = { show(color.copy(alpha = (it * 100).roundToInt() / 100f)) },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Opacity" },
                 trackBrush = Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color.copy(alpha = 1f))),
             )
