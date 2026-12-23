@@ -5,7 +5,7 @@ use crate::app::{AddonSubtitle, App};
 use crate::flags::{self, Flag};
 use crate::paths::Paths;
 use crate::player::Player;
-use crate::requests;
+use crate::{requests, settings};
 use anyhow::{Context, Result};
 use axum::Router;
 use axum::body::Bytes;
@@ -140,6 +140,10 @@ async fn agent(State(app): State<Arc<App>>, Params(what): Params<String>, body: 
                     StatusCode::INTERNAL_SERVER_ERROR.into_response()
                 }
             };
+        }
+        "settings" => {
+            let answer = settings::handle(&app, &value()).await;
+            return ([(header::CONTENT_TYPE, "application/json")], answer.to_string()).into_response();
         }
         "created" => {
             let v = value();
