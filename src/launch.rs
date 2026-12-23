@@ -21,12 +21,9 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     let secret = random()?;
     let base = format!("http://{}/{secret}", listener.local_addr()?);
     config::ensure(&paths.config_file())?;
-    let (loaded, problem) = match config::load(&paths.config_file()) {
-        Ok(loaded) => (loaded, None),
-        // Nuvio still starts, with the defaults.
-        Err(e) => (config::parse("")?, Some(format!("config.toml was not applied. {e:#}"))),
-    };
-    let app = App::new(paths.clone(), base.clone(), loaded.config, nuvio.clone());
+    let app = App::new(paths.clone(), base.clone(), nuvio.clone());
+    // With a mistake in the file Nuvio still starts, with the default settings.
+    let mistakes = app.read_config();
     let worker = app.clone();
     tokio::task::spawn_blocking(move || {
         clean(&worker.paths);
@@ -34,6 +31,7 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         worker.send_config();
     });
     tokio::spawn(app.clone().watch());
+    tokio::spawn(app.clone().watch_folder());
     let server = app.clone();
     let path = secret.clone();
     tokio::spawn(async move {
@@ -45,8 +43,8 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         app.say_later("info", text);
     }
     let updates = tokio::spawn(update::in_background(app.clone()));
-    for text in problem.into_iter().chain(loaded.warnings.iter().map(|w| format!("config.toml: {w}"))) {
-        app.say_later("warning", text);
+    for (level, text) in mistakes {
+        app.say_later(level, text);
     }
 
     let ipc = ipc_prefix(paths);

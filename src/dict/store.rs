@@ -50,6 +50,26 @@ pub struct Info {
     pub added: u64,
 }
 
+impl Info {
+    /// How much is in it, in words.
+    pub fn contents(&self) -> String {
+        let count = [(self.terms, "words"), (self.kanji, "kanji"), (self.meta, "frequencies and accents")];
+        count.iter().filter(|c| c.0 > 0).map(|(n, what)| format!("{} {what}", thousands(*n))).collect::<Vec<_>>().join(", ")
+    }
+}
+
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 pub struct Dictionary {
     pub path: PathBuf,
     pub info: Info,
@@ -72,6 +92,12 @@ impl Dictionary {
 
     pub fn title(&self) -> &str {
         &self.info.title
+    }
+
+    /// It says how common words are. What is counted with that are accents.
+    pub fn has_frequencies(&self) -> bool {
+        let first = || self.with(|c| Ok(c.query_row("SELECT mode FROM term_meta LIMIT 1", [], |r| r.get::<_, String>(0)).optional()?));
+        self.info.meta > 0 && (!self.info.frequency_mode.is_empty() || first().is_ok_and(|mode| mode.as_deref() == Some("freq")))
     }
 
     /// Stable short name for addresses: the file name.
