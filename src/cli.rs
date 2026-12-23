@@ -44,7 +44,8 @@ enum Task {
     },
     /// Check that everything is set up well
     Doctor,
-    /// After a change in Nuvio: write the prompt for an AI agent that repairs the study tools
+    /// For developers, after a change in Nuvio: write the prompt for an AI agent that repairs the study tools
+    #[command(hide = true)]
     Repair {
         /// What is wrong, in your own words, if no flag was raised
         problem: Vec<String>,
@@ -248,9 +249,10 @@ fn run(paths: &Paths, arguments: &[String]) -> Result<()> {
 }
 
 async fn get_nuvio(paths: &Paths, say: update::Say<'_>) -> Result<()> {
-    match update::update_nuvio(&app::http_client(), paths, "", config::UpdateMode::Auto, say).await? {
+    match update::update_nuvio(&app::http_client(), paths, "", config::UpdateMode::Auto, load(paths).develops(), say).await? {
         Outcome::Ready(_) => Ok(()),
         Outcome::Flagged(version, _) => bail!("{}", flags::notice(paths, &version)),
+        Outcome::Waiting(tag) => bail!("nuvio-memento does not work with Nuvio {tag} yet"),
         _ => bail!("Nuvio has no download for this system"),
     }
 }
@@ -293,8 +295,12 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
             Ok(Outcome::Current) => println!("{name} is up to date"),
             Ok(Outcome::Available(tag)) => println!("{name} {tag} is out"),
             Ok(Outcome::Ready(tag)) => println!("{name} {tag} is ready and will be used from the next start"),
+            Ok(Outcome::Waiting(tag)) => println!("{name} {tag} is out. It is used once nuvio-memento has been checked with it"),
             Ok(Outcome::Flagged(version, raised)) => {
-                println!("{}\nFlags: {}\nThe prompt: nuvio-memento repair", flags::notice(paths, &version), flags::names(&raised))
+                println!("{}", flags::notice(paths, &version));
+                if settings.develops() {
+                    println!("Flags: {}\nThe prompt: nuvio-memento repair", flags::names(&raised));
+                }
             }
             Err(e) => {
                 println!("{name} was not updated: {e:#}");
@@ -306,7 +312,7 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
     let fine = runtime()?.block_on(async {
         // First itself: the new version may already follow a Nuvio that this one does not.
         let own = show("nuvio-memento", update::update_self(&http, mode, &say).await);
-        let nuvio = show("Nuvio", update::update_nuvio(&http, paths, &settings.nuvio.path, mode, &say).await);
+        let nuvio = show("Nuvio", update::update_nuvio(&http, paths, &settings.nuvio.path, mode, settings.develops(), &say).await);
         own && nuvio
     });
     if !fine {
@@ -318,6 +324,9 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
 // ---- Repairing ----
 
 fn repair(paths: &Paths, problem: &str, nuvio: Option<PathBuf>, check: bool) -> Result<()> {
+    if !load(paths).develops() {
+        bail!("This is for developers of nuvio-memento. {}/blob/main/AGENTS.md tells how to turn it on", env!("CARGO_PKG_REPOSITORY"));
+    }
     let chosen = nuvio.as_ref().map_or_else(|| load(paths).nuvio.path, |p| p.to_string_lossy().into_owned());
     let Some(repair) = flags::repair(paths, &chosen, nuvio.is_some(), problem)? else {
         println!("No flag is raised. If something is wrong all the same, say what: nuvio-memento repair \"the popup stays empty\"");
@@ -496,13 +505,13 @@ fn doctor(paths: &Paths) -> Result<()> {
             "flags in {version}: {}. {}",
             flags::names(flags),
             if vital {
-                "The study tools need a repair for it"
+                "nuvio-memento needs an update for it"
             } else {
                 "The study tools work, but not in every detail"
             }
         ));
     }
-    if !raised.is_empty() {
+    if !raised.is_empty() && settings.develops() {
         more("`nuvio-memento repair` writes the prompt for an AI agent that repairs them".into());
     }
     row("Updates", format!("Nuvio: {:?}, nuvio-memento: {:?}", settings.updates.nuvio, settings.updates.app).to_lowercase());

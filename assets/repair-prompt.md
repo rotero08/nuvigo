@@ -14,8 +14,8 @@ nuvio-memento adds Japanese study tools to the player of Nuvio Desktop and leave
 
 ## Steps
 
-1. Clone {repository}, or use the clone you are in, and read its AGENTS.md. It has the build, the isolated test player and the rules for changes.
+1. {source}, and read its AGENTS.md. It has the build, the isolated test player and the rules for changes.
 2. Clone https://github.com/NuvioMedia/NuvioDesktop and compare the tag of the last working version with the tag of {version}, starting at the files named by the flags. Done when you can say for every flag what Nuvio does now instead.
 3. Change nuvio-memento to follow Nuvio, and keep the old way working next to the new one: people update Nuvio at different times.
 4. Prove it in the real player. Done when no flag is raised and the player check from AGENTS.md passes, in {version} and in the last working version.
-5. Install the repaired build with `target/release/nuvio-memento install` and tell me what changed in Nuvio and in nuvio-memento. Ask me before you push, open a pull request or publish a release.
+5. Install the repaired build with `target/release/nuvio-memento install` and tell me what changed in Nuvio and in nuvio-memento. Everybody else gets the repair with the next release, see Publishing in AGENTS.md. Ask me before you push or publish.
