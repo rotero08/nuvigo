@@ -633,9 +633,12 @@ def flags():
 def installing():
     if not installer.POSSIBLE:
         return
+    neighbour = installer.LINUX and shutil.which("xdg-mime") and installer.Neighbour(HOME, nuvio.environment)
     said = nuvio.run("install")
     copy = installer.Installed(HOME, nuvio.environment)
     check("the program installs itself", copy.there(), said.stdout + said.stderr)
+    if neighbour:
+        check("links of other programs stay with them", neighbour.opens() == "some-player.desktop", neighbour.opens())
     does, should = copy.menu()
     check("the menu starts the installed copy", does == should, does)
     said = copy.run("doctor")
