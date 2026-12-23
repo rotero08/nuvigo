@@ -723,6 +723,14 @@ impl Describe<'_> {
             ))),
             ..Item::new(Kind::Records, "audio.sources", "Sources")
         };
+        let mut items = vec![list];
+        // Whoever removed the source from the start would not find its address again.
+        for source in Config::default().audio.sources.iter().filter(|d| !sources.iter().any(|s| s.url == d.url)) {
+            items.push(
+                Item::action("audio.back", &source.name, "Add back", json!({"do": "add", "id": "audio.sources", "value": source.url}))
+                    .note("The source that was here at the start."),
+            );
+        }
         Page::new("audio", "Word audio", "Recordings of single words", "speaker")
             .group(
                 "playback",
@@ -732,7 +740,7 @@ impl Describe<'_> {
                     self.switch("popup.auto-play-audio", "Play the word by itself").note("As soon as the popup opens."),
                 ],
             )
-            .group("sources", "Sources", vec![list])
+            .group("sources", "Sources", items)
             .note("The first one that has the word is used. The others are in the menu of the speaker button.")
     }
 

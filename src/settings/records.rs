@@ -2,7 +2,7 @@
 //! these changes the text of the config file.
 
 use super::{Facts, anki, pages, short_name};
-use crate::config::{CardModel, Config, DEFAULT, SourceType};
+use crate::config::{AudioSource, CardModel, Config, DEFAULT, SourceType};
 use crate::dict::store::matches;
 use crate::edit::Edit;
 use anyhow::{Context, Result, bail};
@@ -56,18 +56,29 @@ pub fn move_dictionary(facts: &Facts, text: &str, title: &str, to: usize) -> Res
 
 // ---- Word audio ----
 
-pub fn add_source(config: &Config, text: &str, url: &str, kind: SourceType) -> Result<String> {
-    let url = url.trim();
-    pages::source_address(url)?;
-    let address = reqwest::Url::parse(url).ok();
-    let host = address.as_ref().and_then(|a| Some((a.host_str()?, a.port())));
-    let name = host.map_or_else(|| "Source".into(), |(host, port)| port.map_or(host.to_string(), |port| format!("{host}:{port}")));
-    let mut source = Table::new();
-    source["name"] = toml_edit::value(another_name(&name, |n| config.audio.sources.iter().any(|s| s.name == n)));
-    source["url"] = toml_edit::value(url);
-    source["type"] = toml_edit::value(if kind == SourceType::Json { "json" } else { "file" });
+/// The source of the default file with this address.
+pub fn known_source(url: &str) -> Option<AudioSource> {
+    Config::default().audio.sources.into_iter().find(|s| s.url == url)
+}
+
+/// A new one, called after its site if it has no name.
+pub fn add_source(config: &Config, text: &str, source: AudioSource) -> Result<String> {
+    pages::source_address(&source.url)?;
+    let site = || {
+        let address = reqwest::Url::parse(&source.url).ok()?;
+        let host = address.host_str()?.to_string();
+        Some(address.port().map_or(host.clone(), |port| format!("{host}:{port}")))
+    };
+    let name = if source.name.is_empty() { site().unwrap_or_else(|| "Source".into()) } else { source.name.clone() };
+    let mut new = Table::new();
+    new["name"] = toml_edit::value(another_name(&name, |n| config.audio.sources.iter().any(|s| s.name == n)));
+    new["url"] = toml_edit::value(&source.url);
+    new["type"] = toml_edit::value(if source.kind == SourceType::Json { "json" } else { "file" });
+    if !source.skip_md5.is_empty() {
+        new["skip-md5"] = toml_edit::value(&source.skip_md5);
+    }
     change_sources(text, |all| {
-        all.push(source);
+        all.push(new);
         Ok(())
     })
 }
@@ -243,8 +254,10 @@ mod tests {
     fn sources_come_and_go() {
         let names = |text: &str| config(text).audio.sources.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
         let url = "http://localhost:5050/?term={term}&reading={reading}";
-        let one = add_source(&config(DEFAULT), DEFAULT, url, SourceType::Json).unwrap();
-        let two = add_source(&config(&one), &one, url, SourceType::File).unwrap();
+        let add =
+            |text: &str, url: &str, kind| add_source(&config(text), text, AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() });
+        let one = add(DEFAULT, url, SourceType::Json).unwrap();
+        let two = add(&one, url, SourceType::File).unwrap();
         assert_eq!(names(&two), ["JapanesePod101", "localhost:5050", "localhost:5050 2"]);
         let new = &config(&two).audio.sources[1];
         assert_eq!((new.url.as_str(), new.kind, new.skip_md5.as_str()), (url, SourceType::Json, ""));
@@ -260,8 +273,13 @@ mod tests {
         let none = ["0", "0", "0"].iter().fold(two, |text, number| remove_source(&text, number).unwrap());
         assert!(names(&none).is_empty());
         assert!(remove_source(&none, "0").is_err() && move_source(&none, "0", 0).is_err());
-        assert_eq!(names(&add_source(&config(&none), &none, url, SourceType::File).unwrap()), ["localhost:5050"]);
-        assert!(add_source(&config(DEFAULT), DEFAULT, "http://localhost/", SourceType::File).unwrap_err().to_string().contains("{term}"));
+        assert_eq!(names(&add(&none, url, SourceType::File).unwrap()), ["localhost:5050"]);
+        assert!(add(DEFAULT, "http://localhost/", SourceType::File).unwrap_err().to_string().contains("{term}"));
+        // The one from the start comes back with all it had.
+        let first = &config(DEFAULT).audio.sources[0];
+        let back = add_source(&config(&none), &none, known_source(&first.url).unwrap()).unwrap();
+        assert_eq!(format!("{:?}", config(&back).audio.sources), format!("{:?}", config(DEFAULT).audio.sources));
+        assert!(known_source(url).is_none());
     }
 
     #[test]

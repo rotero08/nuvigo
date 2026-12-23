@@ -354,6 +354,7 @@ pub async fn look(app: &Arc<App>, own: UpdateMode, nuvio: UpdateMode, say: Say<'
 }
 
 async fn in_the_background(app: &Arc<App>, settings: &config::Config) {
+    let before = app.found_versions().nuvio;
     let (own, nuvio) = look(app, settings.updates.app, settings.updates.nuvio, &|text| crate::log!("{text}")).await;
     match &own {
         Some(Ok(Outcome::Available(tag))) => app.tell("info", format!("nuvio-memento {tag} is out")),
@@ -363,7 +364,9 @@ async fn in_the_background(app: &Arc<App>, settings: &config::Config) {
     match nuvio {
         Some(Ok(Outcome::Waiting(tag))) => crate::log!("Nuvio {tag} is out. It waits for the checks on GitHub"),
         Some(Ok(Outcome::Available(tag))) => app.tell("info", format!("Nuvio {tag} is out")),
-        Some(Ok(Outcome::Ready(tag))) => app.tell("info", format!("Nuvio {tag} is ready and will be used from the next start")),
+        // Said when it was fetched.
+        Some(Ok(ready @ Outcome::Ready(_))) if before.as_ref() == Some(&ready) => {}
+        Some(Ok(ready @ Outcome::Ready(_))) => app.tell("info", ready.tell(&app.paths, "Nuvio")),
         Some(Ok(Outcome::Flagged(version, _))) => {
             app.send_config();
             if !matches!(own, Some(Ok(Outcome::Ready(_)))) {
