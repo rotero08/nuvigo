@@ -15,7 +15,7 @@ pub fn notify(text: &str) {
     show(text);
 }
 
-fn show(text: &str) {
+pub fn show(text: &str) {
     #[cfg(target_os = "linux")]
     start(Command::new("notify-send").args(["--app-name", TITLE, "--icon", "nuvio-desktop", TITLE, text]));
     #[cfg(target_os = "macos")]
@@ -75,7 +75,7 @@ pub fn has_terminal() -> bool {
 
 // ---- The offer of a prompt ----
 
-/// Tells about raised flags, with a button that copies the prompt. It runs in a process of its own,
+/// Tells a developer about raised flags, with a button that copies the prompt. It runs in a process of its own,
 /// so that the message can wait for an answer longer than Nuvio is open.
 pub fn offer(version: &Version) {
     worker(&["offer", &version.to_string()]);
