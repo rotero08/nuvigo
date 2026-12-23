@@ -1,4 +1,4 @@
-// Runs inside Nuvio's player page: draws the subtitles, the dictionary popup and the subtitle list.
+// Runs inside Nuvio's player page: draws the subtitles, the dictionary popup, the subtitle list and the settings.
 // Everything it shows comes from nuvio-memento through a socket on this computer.
 (() => {
 "use strict";
@@ -15,7 +15,7 @@ const el = (tag, props = {}, ...children) => {
     if (value === undefined || value === null || value === false) continue;
     if (key === "html") node.innerHTML = value;
     else if (key === "data") Object.assign(node.dataset, value);
-    else if (key in node) node[key] = value;
+    else if (key in node || typeof value === "function") node[key] = value;
     else node.setAttribute(key, value);
   }
   node.append(...children.flat(3).filter(c => c !== undefined && c !== null && c !== false));
@@ -34,8 +34,28 @@ const ICONS = {
   up: '<path d="m7 14 5-5 5 5"/>',
   busy: '<path d="M12 4a8 8 0 1 1-8 8"/>',
   menu: '<path d="M4 6.5h16M4 12h16M4 17.5h9"/>',
+  next: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
+  minus: '<path d="M5 12h14"/>',
+  undo: '<path d="M8.5 5 5 8.5 8.5 12M5.5 8.5H14a5 5 0 0 1 0 10H9"/>',
+  grip: '<path stroke-width="2.6" d="M9 6.5h.01M15 6.5h.01M9 12h.01M15 12h.01M9 17.5h.01M15 17.5h.01"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+  check: '<path d="m5.5 12.5 4.5 4.5 9-9.5"/>',
+  warning: '<path d="M12 4.5 20.5 19h-17zM12 10.2v4M12 16.6v.01"/>',
+  // The pages of the settings
+  search: '<circle cx="11" cy="11" r="6.3"/><path d="m15.7 15.7 4.3 4.3"/>',
+  popup: '<path d="M5.5 4.5h13a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H14L12 19l-2-3H5.5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2ZM7.5 8.5H13M7.5 12h9"/>',
+  subtitles: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 15.5h10"/>',
+  "subtitles-second": '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 8.5h10M9.5 15.5h5"/>',
+  book: '<path d="M12 6.5C10.5 5.2 8 4.6 4 4.6V17.5c4 0 6.5.6 8 1.9 1.5-1.3 4-1.9 8-1.9V4.6c-4 0-6.5.6-8 1.9ZM12 6.5v12.9"/>',
+  cards: '<rect x="3.5" y="8" width="13" height="11.5" rx="2"/><path d="M7.5 4.5H18.5a2 2 0 0 1 2 2V15.5"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="8.7" cy="10" r="1.4"/><path d="m4.5 17 4.3-4 3 2.4 3.7-4 4.5 4.3"/>',
+  speaker: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.9 10h.01M17.5 10h.01M8 14h8"/>',
+  list: '<path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20M4.2 6.5h.01M4.2 12h.01M4.2 17.5h.01"/>',
+  player: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10.2 9.2 4.6 2.8-4.6 2.8z"/>',
+  update: '<path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.7 3.8v4h-4"/>',
 };
-const icon = name => `<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+const icon = name => `<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.list}</svg>`;
 const tool = (action, name, title, props = {}) => el("button", { type: "button", className: "tool", title, html: icon(name), data: { do: action }, ...props });
 
 /** A message to Nuvio itself, the way its own buttons send them. */
@@ -87,8 +107,18 @@ const receive = message => {
       break;
     }
     case "hello":
+      // The program may be another one than before.
+      Object.assign(panel, { about: null, newest: 0 });
+      if (dock.told) dock.told = "something else";
+      applyConfig(message.config);
+      if (panel.open) refresh();
+      break;
     case "config":
       applyConfig(message.config);
+      break;
+    case "settings":
+      panel.newest = message.revision;
+      catchUp();
       break;
     case "line":
       setLine(message.slot, message.text);
@@ -164,7 +194,7 @@ if (dirty) {
   };
   for (const { root } of [below, above]) {
     new MutationObserver(mark).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
-    for (const type of ["scroll", "load", "transitionrun", "transitionend", "animationiteration", "selectstart"]) root.addEventListener(type, mark, true);
+    for (const type of ["scroll", "load", "input", "focusin", "focusout", "pointerover", "pointerout", "pointerdown", "pointerup", "transitionrun", "transitionend", "animationstart", "animationiteration", "animationend", "selectstart"]) root.addEventListener(type, mark, true);
   }
   document.addEventListener("selectionchange", mark);
 }
@@ -181,8 +211,8 @@ let position = 0;
 let pausedByUs = false;
 const pointer = { x: -1, y: -1, inside: false, shift: false, ctrl: false, alt: false, super: false };
 
-const width = () => window.innerWidth - (list.open ? list.width : 0);
-const originX = () => (list.open && config["subtitle-list"].side === "left" ? list.width : 0);
+const width = () => window.innerWidth - dock.width;
+const originX = () => (dock.side === "left" ? dock.width : 0);
 const height = () => window.innerHeight;
 const controlsShown = () => !nuvio.classList.contains("chrome-hidden") && !nuvio.classList.contains("info-open") && !document.documentElement.classList.contains("nuvio-memento-bare");
 
@@ -190,6 +220,7 @@ const FONTS = '"Noto Sans CJK JP","Noto Sans JP","Source Han Sans JP","Hiragino 
 const fontList = name => (name ? `"${name.replace(/["\\]/g, "")}",${FONTS}` : FONTS);
 
 const applyConfig = next => {
+  const before = contentOf(config);
   config = next;
   hidden = next.hidden || hidden;
   keys = readKeys(config.keys);
@@ -202,14 +233,17 @@ const applyConfig = next => {
     "list-size": `${config["subtitle-list"]["text-size"]}px`,
   });
   for (const { layer } of [below, above]) for (const [name, value] of sizes) layer.style.setProperty(`--${name}`, value);
-  below.style.textContent = css;
-  above.style.textContent = `${css}\n${config.styles}\n${config["custom-css"]}`;
-  outside.textContent = `
+  // Styles that stay the same are left alone: a slider sends many of these.
+  const dress = (style, text) => { if (style.textContent !== text) style.textContent = text; };
+  dress(below.style, css);
+  dress(above.style, `${css}\n${config.styles}\n${config["custom-css"]}`);
+  dress(outside, `
     ${config.player["hide-pause-screen"] ? ".pause-metadata-overlay{display:none!important}" : ""}
     .nuvio-memento-snip #nuvio-memento-subtitles{opacity:0!important}
     :is(.nuvio-memento-bare,.nuvio-memento-snip) .player :is(.top-gradient,.bottom-gradient,.metadata,.header-actions,.center-controls,.progress){opacity:0!important;pointer-events:none!important}
     .nuvio-memento-quiet .player :is(.bottom-gradient,.metadata,.center-controls,.progress){opacity:0!important;pointer-events:none!important}
-    .nuvio-memento-docked .player{width:calc(100% - var(--nuvio-memento-dock))!important;margin-left:var(--nuvio-memento-left)!important}`;
+    .nuvio-memento-docked .player{width:calc(100% - var(--nuvio-memento-dock))!important;margin-left:var(--nuvio-memento-left)!important}
+    .pip-mode~#nuvio-memento-windows{display:none}`);
   for (const slot of ["primary", "secondary"]) {
     const s = config.subtitle[slot];
     const { node } = subs[slot];
@@ -223,9 +257,12 @@ const applyConfig = next => {
     draw(subs[slot]);
   }
   placeButton();
-  if (list.open) sizeList();
+  sizeDock();
   layout();
+  if (popup.open) before === contentOf(config) ? placePopup() : redrawPopup();
 };
+/** The settings that decide what is in the popup. The others only decide how it looks. */
+const contentOf = config => config && JSON.stringify(Object.entries(config.popup).filter(([name]) => name.startsWith("show-") || name === "glossary-style"));
 
 // ---- Subtitles ----
 
@@ -258,6 +295,13 @@ const setRuby = (slot, text, parts) => {
   layout();
 };
 
+/** What stands there for a moment while the settings of a subtitle are changed and it has no line. */
+const SAMPLES = {
+  primary: { text: "字幕はこう見えます。", ruby: [["字幕", "じまく"], ["はこう", ""], ["見", "み"], ["えます。", ""]] },
+  secondary: { text: "This is how it looks." },
+};
+const shownIn = s => (s.text || !s.sample ? s : SAMPLES[s.slot]);
+
 /** One element per character, so the one under the pointer is known. */
 const draw = s => {
   const chars = [];
@@ -278,7 +322,8 @@ const draw = s => {
     }
   };
   const wanted = config?.subtitle[s.slot].furigana;
-  for (const [text, reading] of (wanted && s.ruby) || [[s.text, ""]]) {
+  const now = shownIn(s);
+  for (const [text, reading] of (wanted && now.ruby) || [[now.text, ""]]) {
     if (!reading || text.includes("\n")) { put(text, line); continue; }
     const ruby = el("ruby");
     put(text, ruby);
@@ -306,9 +351,9 @@ const holds = s => isOver(s) || (popup.open && popup.origin?.slot === s.slot);
 
 const shouldShow = s => {
   const c = config.subtitle;
-  if (!c.enabled || !visible || !s.text || hidden[s.slot === "primary" ? 0 : 1]) return false;
+  if (!c.enabled || !visible || !shownIn(s).text || hidden[s.slot === "primary" ? 0 : 1]) return false;
   if (s.slot === "secondary" && !c.secondary.enabled) return false;
-  if (holds(s)) return true;
+  if (holds(s) || performance.now() < revealed) return true;
   const y = pointer.y / height();
   const near = pointer.inside && (sideOf(s.slot) === "top" ? y < 0.25 : y > 0.75);
   switch (c[s.slot].visibility) {
@@ -318,6 +363,27 @@ const shouldShow = s => {
     case "hidden": return false;
     default: return true;
   }
+};
+
+let revealed = 0;
+/** After a change on a page of the settings, what the page is about shows for a moment, also if it waits for the pointer or has nothing to show. */
+const reveal = () => {
+  const topic = panel.open && panel.about?.pages.find(p => p.id === panel.page)?.icon;
+  if (topic === "popup") return showSample();
+  if (!["subtitles", "subtitles-second"].includes(topic)) return;
+  const sample = on => {
+    for (const s of Object.values(subs)) {
+      const wanted = on && !s.text && (s.slot === "secondary") === (topic === "subtitles-second");
+      if (Boolean(s.sample) === wanted) continue;
+      s.sample = wanted;
+      draw(s);
+    }
+    layout();
+  };
+  revealed = performance.now() + 2500;
+  sample(true);
+  window.clearTimeout(reveal.timer);
+  reveal.timer = window.setTimeout(() => (panel.drag ? reveal() : sample(false)), 2550);
 };
 
 /** How far from the bottom the controls reach, where the subtitle would be. */
@@ -378,13 +444,13 @@ const layout = () => {
   document.documentElement.classList.toggle("nuvio-memento-quiet", covered);
   keepDrawing();
 };
-new MutationObserver(() => { layout(); placeButton(); }).observe(nuvio, { attributes: true, attributeFilter: ["class"] });
-window.addEventListener("resize", () => { closePopup(); if (list.open) sizeList(); layout(); });
+new MutationObserver(() => { if (config) sizeDock(); layout(); placeButton(); }).observe(nuvio, { attributes: true, attributeFilter: ["class"] });
+window.addEventListener("resize", () => { closePopup(); if (config) sizeDock(); layout(); });
 
 // Nuvio on Linux stops drawing the page during playback when its controls are hidden.
 // A keyboard message keeps it drawn for almost two seconds and changes nothing else.
 let lastKept = 0;
-const showsSomething = () => Object.values(subs).some(s => s.node.classList.contains("shown")) || list.open || popup.open || toasts.childElementCount > 0 || menu.open;
+const showsSomething = () => Object.values(subs).some(s => s.node.classList.contains("shown")) || dock.open || popup.open || toasts.childElementCount > 0 || menu.open;
 const keepDrawing = () => {
   if (platform !== "linux" || !showsSomething()) return;
   const now = performance.now();
@@ -398,7 +464,7 @@ window.setInterval(keepDrawing, 1200);
 
 /** The character of a subtitle under the pointer. */
 const characterAt = (s, x, y) => {
-  if (!s.node.classList.contains("shown") || !within(s.node.getBoundingClientRect(), x, y)) return -1;
+  if (!s.text || !s.node.classList.contains("shown") || !within(s.node.getBoundingClientRect(), x, y)) return -1;
   return s.chars.findIndex(c => c && within(c.getBoundingClientRect(), x, y));
 };
 
@@ -531,9 +597,20 @@ const start = () => {
   popup.origin = null;
   popup.source = null;
   popup.open = true;
+  popup.sample = false;
   popup.input = null;
   popup.views = [];
   popup.node.classList.add("open");
+};
+/** Next to its settings one word stands open, so that every change shows. */
+const showSample = async () => {
+  const wanted = () => panel.open && !popup.open && dock.width > 0 && config.dictionaries > 0 && panel.about?.pages.find(p => p.id === panel.page)?.icon === "popup";
+  if (!wanted()) return;
+  const data = await ask("search", { text: "食べさせられなかった", index: 0, slot: "primary" }).catch(() => null);
+  if (!data?.terms.length || !wanted()) return;
+  start();
+  popup.sample = true;
+  replaceView(data);
 };
 
 const closePopup = () => {
@@ -549,7 +626,7 @@ const closePopup = () => {
   popup.node.classList.remove("open");
   popup.body.replaceChildren();
   for (const s of Object.values(subs)) mark(s, []);
-  nuvio.focus({ preventScroll: true });
+  if (!panel.node.contains(above.root.activeElement)) nuvio.focus({ preventScroll: true });
   if (pausedByUs && paused && !Object.values(subs).some(isOver)) resume();
   layout();
 };
@@ -567,6 +644,19 @@ const pushView = (data, kanjiFirst) => {
   if (now) now.scroll = popup.body.scrollTop;
   popup.views.push(makeView(data, kanjiFirst));
   if (popup.views.length > 50) popup.views.shift();
+  showView();
+};
+/** The same words, the way the settings want them now. */
+const redrawPopup = () => {
+  popup.views = popup.views.map((view, i) => {
+    if (!view.entries) return view;
+    const { can, kana, current } = view;
+    const again = makeView(view.data, view.kanjiFirst, true);
+    Object.assign(again, { can, kana, scroll: i === popup.views.length - 1 ? popup.body.scrollTop : view.scroll });
+    select(again, current, false);
+    again.entries.forEach((_, n) => drawButtons(again, n));
+    return again;
+  });
   showView();
 };
 const goBack = () => {
@@ -643,9 +733,9 @@ const chip = (kind, title, ...content) => el("span", { className: `chip ${kind}`
 const isKanji = c => /[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{3ffff}々]/u.test(c);
 const linked = text => [...text].map(c => (isKanji(c) ? el("a", { textContent: c, data: { query: c, kanji: 1 } }) : c));
 
-const makeView = (data, kanjiFirst) => {
+const makeView = (data, kanjiFirst, again) => {
   const view = {
-    data, scroll: 0, current: 0, can: null, kana: new Set(),
+    data, kanjiFirst, scroll: 0, current: 0, can: null, kana: new Set(),
     name: data.terms[0]?.expression || data.kanji?.character || "",
     entries: [],
   };
@@ -656,6 +746,7 @@ const makeView = (data, kanjiFirst) => {
   const kanjiAt = kanji ? view.entries.length - 1 : -1;
   view.node = el("div", { className: "view" }, view.notice, kanjiFirst && kanji ? [view.entries[kanjiAt], view.entries.slice(0, -1)] : view.entries);
   select(view, kanjiFirst && kanji ? kanjiAt : 0, false);
+  if (again || popup.sample) return view;
   if (config.anki.enabled) checkCards(view);
   if (config.popup["auto-play-audio"] && terms.length) play(view, 0, true);
   return view;
@@ -942,6 +1033,8 @@ above.layer.append(toasts);
 /** Messages go to the other side when the popup is in their corner. */
 const placeToasts = () => {
   toasts.classList.remove("aside");
+  toasts.style.setProperty("--from-left", `${originX()}px`);
+  toasts.style.setProperty("--from-right", `${dock.width - originX()}px`);
   const mine = toasts.getBoundingClientRect();
   const other = popup.node.getBoundingClientRect();
   toasts.classList.toggle("aside", popup.open && mine.right > other.left && mine.left < other.right && mine.bottom > other.top);
@@ -1003,7 +1096,7 @@ const openSubtitleMenu = (x, y) => {
     toggle("Pause after every line", "subtitle.pause-at-end", "toggle-pause-at-end"),
     toggle("Readings above kanji", "subtitle.primary.furigana", "furigana"),
     { line: true },
-    { label: "Settings file", note: keyOf("open-config"), run: () => tell("open-config") },
+    { label: "Settings", note: keyOf("open-config"), on: panel.open, run: run["open-config"] },
     ...(config.repair ? [{ line: true }, { heading: `The study tools need a repair for Nuvio ${config.repair}` }, { label: "Copy the prompt for an AI agent", run: copyPrompt }] : []),
   ]);
 };
@@ -1015,9 +1108,53 @@ const placeButton = () => {
   if (next.nextElementSibling !== button) next.after(button);
 };
 
+// ---- The place at the side ----
+
+/** The list or the settings. One closes the other, and the video makes room for them. */
+const dock = { open: null, width: 0, side: "right", told: "" };
+
+const sizeDock = () => {
+  const { open } = dock;
+  dock.side = config["subtitle-list"].side;
+  // Nuvio's small window in the corner shows the video alone.
+  const wide = open && !nuvio.classList.contains("pip-mode") ? Math.round(open.wide()) : 0;
+  // A small window has no room for both, so it lies over the video.
+  const covers = wide > 0 && window.innerWidth - wide < 260;
+  dock.width = covers ? 0 : wide;
+  if (open) {
+    open.node.dataset.side = dock.side;
+    open.node.style.width = covers ? "100%" : `${wide}px`;
+  }
+  const root = document.documentElement;
+  root.classList.toggle("nuvio-memento-docked", dock.width > 0);
+  root.style.setProperty("--nuvio-memento-dock", `${dock.width}px`);
+  root.style.setProperty("--nuvio-memento-left", dock.side === "left" ? `${dock.width}px` : "0px");
+  const place = { side: dock.side, size: dock.width / window.innerWidth };
+  const told = JSON.stringify(place);
+  if (told === dock.told || (!dock.width && !dock.told)) return;
+  dock.told = told;
+  tell("dock", place);
+};
+const openDock = what => {
+  dock.open?.close();
+  dock.open = what;
+  what.open = true;
+  what.node.classList.add("open");
+  sizeDock();
+  layout();
+};
+const closeDock = what => {
+  what.open = false;
+  what.node.classList.remove("open");
+  dock.open = null;
+  sizeDock();
+  nuvio.focus({ preventScroll: true });
+  layout();
+};
+
 // ---- Subtitle list ----
 
-const list = { open: false, width: 0, slot: "primary", lines: [], rows: [], picked: new Set(), anchor: null, now: -1, matches: [], match: -1, stamp: 0 };
+const list = { open: false, slot: "primary", lines: [], rows: [], picked: new Set(), anchor: null, now: -1, matches: [], match: -1, stamp: 0 };
 list.input = el("input", { type: "text", className: "field", placeholder: "Find", spellcheck: false, autocomplete: "off" });
 list.count = el("span", { className: "count" });
 list.body = el("div", { className: "rows" });
@@ -1029,34 +1166,15 @@ list.node = el("aside", { className: "list" },
   list.body, list.foot);
 above.layer.append(list.node);
 
-const sizeList = () => {
-  const c = config["subtitle-list"];
-  list.width = Math.round(clamp(window.innerWidth * c.width, 240, window.innerWidth * 0.6));
-  list.node.style.width = `${list.width}px`;
-  list.node.dataset.side = c.side;
-  const root = document.documentElement;
-  root.classList.add("nuvio-memento-docked");
-  root.style.setProperty("--nuvio-memento-dock", `${list.width}px`);
-  root.style.setProperty("--nuvio-memento-left", c.side === "left" ? `${list.width}px` : "0px");
-  tell("dock", { side: c.side, size: list.width / window.innerWidth });
-};
+/** As wide as in the settings, but never too narrow to read or wider than the video. */
+list.wide = () => clamp(window.innerWidth * config["subtitle-list"].width, 240, window.innerWidth * 0.6);
 const openList = () => {
   if (list.open) return;
-  list.open = true;
-  list.node.classList.add("open");
-  sizeList();
+  openDock(list);
   loadList();
-  layout();
 };
-const closeList = () => {
-  if (!list.open) return;
-  list.open = false;
-  list.node.classList.remove("open");
-  document.documentElement.classList.remove("nuvio-memento-docked");
-  tell("dock", { side: "right", size: 0 });
-  nuvio.focus({ preventScroll: true });
-  layout();
-};
+const closeList = () => list.open && closeDock(list);
+list.close = closeList;
 const clock = s => {
   const two = n => String(Math.floor(n)).padStart(2, "0");
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two((s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
@@ -1153,11 +1271,1044 @@ const findNext = by => {
   drawMatch(true);
 };
 const openFind = () => {
+  if (panel.open) {
+    if (panel.page) openPage("");
+    return panel.finder.input.focus();
+  }
   openList();
   list.input.focus();
   list.input.select();
 };
 list.input.addEventListener("input", () => findAll());
+
+// ---- Settings ----
+
+// The program describes all of its settings, and this draws the description. Nothing here knows a setting by
+// name, so a new one shows up by itself. What a click, a drag and a key do with something is in its `act`, `grab`
+// and `keys`: the listeners at the end of this file look for them, so that nothing in here reaches Nuvio.
+
+const panel = {
+  open: false, about: null, newest: 0, page: "", trouble: "", waits: 0, loading: false,
+  rows: new Map(), groups: new Map(), places: new Map(), opened: new Set(),
+  unfolded: null, drag: null, recording: null, answer: null, upcoming: null, stamp: 0,
+  wide: () => Math.max(clamp(window.innerWidth * 0.34, 400, 520), Math.min(window.innerWidth * 0.265, 680)),
+};
+
+/** Shows a text, or nothing at all. What stays the same is not touched. */
+const say = (node, text) => {
+  if (node.textContent !== (text || "")) node.textContent = text || "";
+  node.hidden = !text;
+};
+/** Makes these the children of a node. Those in place stay as they are: what is typed in them, their focus, where they are scrolled to. */
+const arrange = (parent, nodes) => {
+  const held = above.root.activeElement;
+  for (const child of [...parent.children]) if (!nodes.includes(child)) child.remove();
+  nodes.forEach((node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null); });
+  if (held && parent.contains(held) && above.root.activeElement !== held) held.focus({ preventScroll: true });
+};
+/** Fills a node from a list, unless it already shows the same one. */
+const refill = (node, list, make) => {
+  const made = JSON.stringify(list);
+  if (node.made === made) return;
+  node.made = made;
+  node.replaceChildren(...list.map(make));
+};
+const push = (text, act, kind = "") => el("button", { type: "button", className: `push ${kind}`, textContent: text, act });
+const small = (name, title, act, kind = "") => el("button", { type: "button", className: `small ${kind}`, title, ariaLabel: title, html: icon(name), act });
+
+// What is sent, and what comes back.
+
+/** One after the other, so that an older change never arrives after a newer one. */
+let turn = Promise.resolve();
+const inTurn = job => (turn = turn.then(job, job));
+const request = what => ask("settings", { request: what });
+
+const learn = about => {
+  if (about && !(about.revision < panel.about?.revision)) panel.about = about;
+};
+const refresh = async () => {
+  if (panel.loading) return;
+  panel.loading = true;
+  try {
+    learn((await request({ do: "get" })).settings);
+    panel.trouble = "";
+    window.setTimeout(catchUp, 100);
+  } catch (error) {
+    panel.trouble = error.message;
+  }
+  panel.loading = false;
+  drawPanel();
+};
+/** Asks again when something has changed that no answer has told yet. */
+const catchUp = () => {
+  if (panel.open && !panel.waits && !panel.drag && panel.newest > (panel.about?.revision ?? -1)) refresh();
+};
+
+/** Sends a change from a row, and shows there what went wrong. Gives whether it worked. */
+const send = async (row, what) => {
+  const wait = ["set", "reset", "add", "remove", "move"].includes(what.do) ? inTurn : job => job();
+  panel.upcoming = null;
+  panel.waits++;
+  row.waits++;
+  row.trouble = "";
+  showRow(row, row.item);
+  if (["set", "reset"].includes(what.do)) reveal();
+  let answer;
+  try {
+    answer = await wait(() => request(what)) || {};
+  } catch (error) {
+    answer = { error: error.message };
+  }
+  panel.waits--;
+  row.waits--;
+  row.trouble = answer.error || "";
+  if (answer.error) row.control.refuse?.();
+  learn(answer.settings);
+  drawPanel();
+  if (answer.message) toast(answer.message);
+  if (answer.error && !row.node.isConnected) toast(answer.error, "error");
+  catchUp();
+  return !answer.error;
+};
+/** Shows a value while it still changes. Only the newest one counts, and the next goes out when the last has arrived. */
+const preview = (id, value) => {
+  const busy = Boolean(panel.upcoming);
+  panel.upcoming = { id, value };
+  reveal();
+  if (!busy) inTurn(async () => {
+    while (panel.upcoming) {
+      const { upcoming } = panel;
+      try { await request({ do: "set", ...upcoming, preview: true }); } catch { /* The final one tells what is wrong. */ }
+      if (panel.upcoming === upcoming) panel.upcoming = null;
+    }
+  });
+};
+
+// Rows: what stands around every control.
+
+const makeRow = item => {
+  const row = { item, shape: shapeOf(item), waits: 0, held: false, trouble: "" };
+  row.name = el("span", { className: "name" });
+  row.reset = small("undo", "", () => resetRow(row), "reset");
+  row.note = el("p", { className: "note" });
+  row.warning = el("p", { className: "warning" });
+  row.error = el("p", { className: "error", role: "alert" });
+  row.save = value => {
+    row.control.undo?.();
+    row.held = false;
+    row.item = { ...row.item, value };
+    return send(row, { do: "set", id: row.item.id, value });
+  };
+  /** A value on its way, from a drag. `settle` keeps it. */
+  row.slide = value => {
+    row.control.undo?.();
+    row.held = true;
+    row.item = { ...row.item, value };
+    row.control.show(row.item);
+    preview(row.item.id, value);
+  };
+  row.settle = () => {
+    window.clearTimeout(row.timer);
+    if (row.held) row.save(row.item.value);
+  };
+  /** A small step, by a key or a button. It is kept when no other follows. */
+  row.nudge = value => {
+    row.slide(value);
+    window.clearTimeout(row.timer);
+    row.timer = window.setTimeout(row.settle, 450);
+  };
+  row.control = KINDS[item.kind](row);
+  const { side, under, act } = row.control;
+  row.head = el("div", { className: "head-line", act }, el("div", { className: "about" }, el("div", { className: "title" }, row.name, row.reset), row.note), side);
+  row.node = el("div", { className: `setting is-${item.kind}` }, row.head, under, row.warning, row.error);
+  row.node.row = row;
+  return row;
+};
+/** What a control is built for. With another shape it is built again. */
+const shapeOf = item => [item.kind, item.slider, item.long, item.code, item.secret, item.alpha, item.free, item.fonts, item.markers, item.movable, isShort(item)].join();
+
+const showRow = (row, item) => {
+  row.item = row.waits || row.held ? { ...item, value: row.item.value } : item;
+  const off = item.enabled === false;
+  row.node.classList.toggle("off", off);
+  row.node.inert = off;
+  say(row.name, row.untitled ? "" : item.title);
+  say(row.note, item.note);
+  row.head.hidden = !row.name.textContent && !item.note && !row.control.side;
+  say(row.warning, item.warning);
+  say(row.error, row.trouble);
+  row.reset.hidden = !item.changed || off;
+  if (item.changed) row.reset.title = row.reset.ariaLabel = `Back to the default: ${inWords(item, item.default)}`;
+  row.control.show(row.item);
+};
+/** The node of an item, with the row it had before if there is one. */
+const drawRow = (item, untitled = false) => {
+  let row = panel.rows.get(item.id);
+  if (row?.shape !== shapeOf(item)) panel.rows.set(item.id, row = makeRow(item));
+  row.drawn = panel.stamp;
+  row.untitled = untitled;
+  showRow(row, item);
+  return row.node;
+};
+const resetRow = row => {
+  row.held = false;
+  row.control.undo?.();
+  send(row, { do: "reset", id: row.item.id });
+};
+
+const inUnit = (item, n) => `${(n * (item.scale || 1)).toFixed(item.decimals || 0)}${item.unit ? ` ${item.unit}` : ""}`;
+const inWords = (item, value) => {
+  const text = {
+    switch: () => (value ? "on" : "off"),
+    choice: () => item.choices.find(c => c.value === value)?.title || value,
+    number: () => inUnit(item, value),
+    lines: () => value.join(", "),
+    key: () => value.map(shownKey).join(", ") || "off",
+  }[item.kind];
+  const said = String(text ? text() : value ?? "") || "empty";
+  return said.length > 80 ? `${said.slice(0, 80)}…` : said;
+};
+
+/** Opens what a row keeps folded, like a list of choices. The one that was open before closes. */
+const unfold = (row, on = panel.unfolded !== row) => {
+  const before = panel.unfolded;
+  panel.unfolded = on ? row : null;
+  if (before && before !== row) showFold(before, false);
+  if (row) showFold(row, on);
+};
+const showFold = (row, on) => {
+  const { fold, handle, unfolded } = row.control;
+  const held = fold.contains(above.root.activeElement);
+  fold.hidden = !on;
+  handle.ariaExpanded = on;
+  if (on) {
+    unfolded?.();
+    fold.scrollIntoView({ block: "nearest" });
+  } else if (held) {
+    handle.focus({ preventScroll: true });
+  }
+};
+
+// The parts that controls are made of.
+
+/** A text field. It saves with Enter and when it is left, and nothing from outside changes what somebody types in it. */
+const makeField = ({ long, code, secret, placeholder, marks, save, enter = true }) => {
+  const input = el(long ? "textarea" : "input", { className: "in", placeholder: placeholder || "", spellcheck: false, autocomplete: "off", ...(long ? { rows: 1 } : { type: secret ? "password" : "text" }) });
+  // The same text behind it gives the field its size, and the markers in it their colour.
+  const copy = el("div", { className: "copy", ariaHidden: true });
+  const field = { input, saved: "", refused: null, node: el("div", { className: `box${long ? " long" : ""}${code ? " code" : ""}` }, copy, input) };
+  field.draw = () => copy.replaceChildren(...(marks ? marks(input.value) : [input.value || input.placeholder]), "\u200b");
+  field.show = text => {
+    const typing = input.value !== field.saved || field.refused !== null;
+    field.saved = text;
+    if (typing || input.value === text) return;
+    input.value = text;
+    field.draw();
+  };
+  field.keep = (again = false) => {
+    const text = input.value;
+    if (!save || text === field.saved || (text === field.refused && !again)) return;
+    field.refused = null;
+    field.saved = text;
+    save(text);
+  };
+  field.undo = () => {
+    field.refused = null;
+    input.value = field.saved;
+    field.draw();
+  };
+  field.refuse = () => { field.refused = input.value; };
+  input.field = field;
+  input.addEventListener("input", field.draw);
+  input.addEventListener("blur", () => field.keep());
+  input.keys = event => {
+    if (event.key !== "Enter" || event.isComposing || (enter ? event.shiftKey : !event.ctrlKey && !event.metaKey)) return false;
+    field.keep(true);
+    return true;
+  };
+  field.node.act = () => input.focus();
+  field.draw();
+  return field;
+};
+
+const KNOB = 20;
+/** A line with a knob. `on` says what happens with each value on the way, with small steps, and at the end. */
+const makeSlider = ({ min, max, step = 1 }, on, kind = "") => {
+  const node = el("div", { className: `slider ${kind}`, role: "slider", tabIndex: 0, ariaValueMin: min, ariaValueMax: max }, el("i", { className: "track" }), el("i", { className: "knob" }));
+  const digits = (String(step).split(".")[1] || "").length;
+  const fit = n => clamp(Number((Math.round(n / step) * step).toFixed(digits)), min, max);
+  const share = n => clamp((n - min) / (max - min), 0, 1);
+  let now = min;
+  node.fit = fit;
+  node.show = (n, words, usual) => {
+    now = n;
+    node.style.setProperty("--at", share(n));
+    // A mark at the default, once the knob is somewhere else.
+    node.classList.toggle("marked", usual !== undefined && usual !== n);
+    if (usual !== undefined) node.style.setProperty("--usual", share(usual));
+    node.ariaValueNow = n;
+    node.ariaValueText = words;
+  };
+  node.grab = event => {
+    const before = now;
+    const r = node.getBoundingClientRect();
+    const room = r.width - KNOB;
+    const away = event.clientX - (r.left + KNOB / 2 + room * share(now));
+    const onKnob = Math.abs(away) <= KNOB / 2;
+    const move = ({ clientX }) => {
+      const n = fit(min + clamp((clientX - (onKnob ? away : 0) - r.left - KNOB / 2) / room, 0, 1) * (max - min));
+      if (n !== now) on.slide(n);
+    };
+    if (!onKnob) move(event);
+    return { move, drop: on.drop, cancel: () => on.cancel(before) };
+  };
+  node.keys = ({ key, shiftKey }) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, PageDown: -10, PageUp: 10 }[key] * (shiftKey ? 10 : 1);
+    const n = key === "Home" ? min : key === "End" ? max : by ? fit(now + by * step) : null;
+    if (n === null) return false;
+    if (n !== now) on.nudge(n);
+    return true;
+  };
+  return node;
+};
+/** What a slider does with the value of a row. */
+const slides = row => ({
+  slide: row.slide,
+  nudge: row.nudge,
+  drop: row.settle,
+  cancel: before => { row.slide(before); row.held = false; },
+});
+
+const matches = (text, words) => words.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
+const makeFinder = (placeholder, changed) => {
+  const input = el("input", { type: "text", className: "in", placeholder, ariaLabel: placeholder, spellcheck: false, autocomplete: "off" });
+  input.addEventListener("input", changed);
+  return { input, node: el("div", { className: "box finder", act: () => input.focus() }, el("span", { html: icon("search") }), input) };
+};
+/** A list to choose from. A long one has a field to find something, which also takes a text of one's own where that is allowed. */
+const makeOptions = ({ free, fonts, chosen, choose }) => {
+  const list = el("div", { className: "options", role: "listbox" });
+  const none = el("p", { className: "none", textContent: "Nothing found" });
+  const finder = makeFinder("Find", () => options.draw());
+  const pick = value => {
+    finder.input.value = "";
+    choose(value);
+  };
+  const options = { all: [], node: el("div", { className: "fold", hidden: true }, finder.node, list, none) };
+  options.draw = () => {
+    const words = finder.input.value.trim();
+    const own = free && words && !options.all.some(o => o.value === words || o.title === words);
+    const found = options.all.filter(o => matches(`${o.title} ${o.value}`, words));
+    if (own) found.unshift({ value: words, title: `Use “${words}”` });
+    finder.input.placeholder = finder.input.ariaLabel = !free ? "Find" : options.all.length ? "Find or type one" : "Type one";
+    finder.node.hidden = !free && options.all.length < 11;
+    none.hidden = found.length > 0 || !words;
+    refill(list, found, o => el("button", { type: "button", className: "option", role: "option", act: () => pick(o.value) },
+      el("span", { textContent: o.title, style: fonts && o.value ? `font-family: ${fontList(o.value)}` : "" }), o.note && el("small", { textContent: o.note })));
+    [...list.children].forEach((node, i) => { node.ariaSelected = found[i].value === chosen?.(); });
+  };
+  options.unfolded = () => {
+    options.draw();
+    const now = list.querySelector("[aria-selected=true]");
+    if (now) list.scrollTop = now.offsetTop - list.clientHeight / 2;
+    if (!finder.node.hidden) finder.input.focus({ preventScroll: true });
+    else if (byKeys) (now || list.firstChild)?.focus({ preventScroll: true });
+  };
+  finder.input.keys = event => {
+    if (event.key !== "Enter") return false;
+    list.firstChild?.act();
+    return true;
+  };
+  return options;
+};
+
+// One control for every kind of setting. `side` is next to the title, `under` below it, and `fold` opens on demand.
+
+const isShort = ({ kind, free, fonts, choices }) => kind === "choice" && !free && !fonts && choices.length <= 4
+  && choices.every(c => !c.note) && choices.reduce((sum, c) => sum + c.title.length, 0) <= 34;
+
+const KINDS = {
+  switch(row) {
+    const act = () => row.save(!row.item.value);
+    const side = el("button", { type: "button", className: "switch", role: "switch", act });
+    return { side, act, show: item => Object.assign(side, { ariaChecked: Boolean(item.value), ariaLabel: item.title }) };
+  },
+
+  choice(row) {
+    if (isShort(row.item)) {
+      const node = el("div", { className: "segments", role: "radiogroup" });
+      node.keys = ({ key }) => {
+        const by = { ArrowLeft: -1, ArrowRight: 1 }[key];
+        if (!by) return false;
+        const { choices, value } = row.item;
+        const next = (choices.findIndex(c => c.value === value) + by + choices.length) % choices.length;
+        row.save(choices[next].value);
+        node.children[next].focus();
+        return true;
+      };
+      return {
+        under: node,
+        show: item => {
+          node.ariaLabel = item.title;
+          refill(node, item.choices, c => el("button", { type: "button", role: "radio", textContent: c.title, act: () => row.save(c.value) }));
+          const now = item.choices.findIndex(c => c.value === item.value);
+          [...node.children].forEach((b, i) => Object.assign(b, { ariaChecked: i === now, tabIndex: i === Math.max(now, 0) ? 0 : -1 }));
+        },
+      };
+    }
+    const said = el("span", { className: "said" });
+    const handle = el("button", { type: "button", className: "handle", ariaHasPopup: "listbox", ariaExpanded: false }, said, el("span", { html: icon("fold") }));
+    const options = makeOptions({
+      free: row.item.free, fonts: row.item.fonts,
+      chosen: () => row.item.value,
+      choose: value => {
+        row.save(value);
+        // Fonts are tried one after the other.
+        if (!row.item.fonts) unfold(row, false);
+      },
+    });
+    return {
+      side: handle, handle, fold: options.node, under: options.node, unfolded: options.unfolded,
+      act: () => unfold(row),
+      show: item => {
+        const now = item.choices.find(c => c.value === item.value);
+        say(said, now?.title || item.value || "Not set");
+        said.style.fontFamily = item.fonts && item.value ? fontList(item.value) : "";
+        handle.ariaLabel = `${item.title}: ${said.textContent}`;
+        options.all = item.choices;
+        if (!options.node.hidden) options.draw();
+      },
+    };
+  },
+
+  number(row) {
+    const { item } = row;
+    const field = makeField({ save: text => {
+      const { min, max, scale = 1 } = row.item;
+      const n = Number(text.replace(",", ".").replace(/[^\d.eE+-]+$/, ""));
+      const value = Number((n / scale).toPrecision(12));
+      if (!text.trim() || !Number.isFinite(n)) return refuse(row, `Write a number, like ${inUnit(row.item, row.item.default ?? min)}`);
+      if (value < min || value > max) return refuse(row, `Between ${inUnit(row.item, min)} and ${inUnit(row.item, max)}`);
+      row.save(value);
+    } });
+    const slider = makeSlider(item, slides(row));
+    const step = by => row.nudge(slider.fit(row.item.value + by * (row.item.step || 1)));
+    const { keys } = field.input;
+    field.input.inputMode = "decimal";
+    field.input.keys = event => {
+      const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+      if (by) step(by);
+      return by ? true : keys(event);
+    };
+    const unit = el("span", { className: "unit" });
+    field.node.append(unit);
+    field.node.classList.add("amount");
+    return {
+      side: item.slider ? field.node : el("div", { className: "stepper" }, small("minus", "Less", () => step(-1)), field.node, small("add", "More", () => step(1))),
+      under: item.slider && slider,
+      refuse: field.refuse, undo: field.undo,
+      show: item => {
+        say(unit, item.unit);
+        field.input.ariaLabel = slider.ariaLabel = item.title;
+        slider.show(item.value, inUnit(item, item.value), item.default);
+        field.show((item.value * (item.scale || 1)).toFixed(item.decimals || 0));
+      },
+    };
+  },
+
+  text(row) {
+    const { long, code, secret, placeholder } = row.item;
+    const field = makeField({ long, code, secret, placeholder, enter: !long, save: row.save });
+    const eye = secret && small("eye", "Show or hide it", () => { field.input.type = field.input.type === "text" ? "password" : "text"; });
+    if (eye) field.node.append(eye);
+    return {
+      under: field.node, act: () => field.input.focus(), refuse: field.refuse, undo: field.undo,
+      show: item => { field.input.ariaLabel = item.title; field.show(item.value || ""); },
+    };
+  },
+
+  lines(row) {
+    const field = makeField({ long: true, code: row.item.code, placeholder: row.item.placeholder || "One per line", enter: false, save: text => row.save(text.split("\n").filter(line => line.trim())) });
+    return {
+      under: field.node, act: () => field.input.focus(), refuse: field.refuse, undo: field.undo,
+      show: item => { field.input.ariaLabel = item.title; field.show(item.value.join("\n")); },
+    };
+  },
+
+  template(row) {
+    const known = () => panel.about.markers?.[row.item.markers] || [];
+    const field = makeField({
+      long: true, code: true, save: row.save,
+      marks: text => text.split(/(\{[^{}\s]*\})/).map(part => {
+        if (!/^\{.*\}$/.test(part)) return part;
+        const name = part.slice(1, -1).split(":")[0];
+        return el("mark", { className: known().some(m => m.value.slice(1, -1) === name) ? "" : "unknown", textContent: part });
+      }),
+    });
+    const options = makeOptions({ choose: marker => {
+      const { input } = field;
+      input.setRangeText(marker, input.selectionStart, input.selectionEnd, "end");
+      field.draw();
+      input.focus();
+    } });
+    options.node.classList.add("coded");
+    const handle = el("button", { type: "button", className: "push slim", ariaExpanded: false, textContent: "Insert", act: () => unfold(row) });
+    return {
+      side: handle, handle, fold: options.node, under: [field.node, options.node], unfolded: options.unfolded,
+      act: () => field.input.focus(), refuse: field.refuse, undo: field.undo,
+      show: item => {
+        field.input.ariaLabel = item.title;
+        field.show(item.value || "");
+        options.all = known().map(m => ({ value: m.value, title: m.title, note: m.value }));
+        if (!options.node.hidden) options.draw();
+      },
+    };
+  },
+
+  color(row) {
+    const handle = el("button", { type: "button", className: "swatch", ariaExpanded: false, act: () => unfold(row) });
+    let look = { h: 0, s: 0, v: 1, a: 1 };
+    const pick = (part, how = row.slide) => {
+      look = { ...look, ...part };
+      how(colorCode(look, row.item.alpha));
+    };
+    const area = el("div", { className: "area", role: "slider", tabIndex: 0, ariaLabel: "Strength and brightness" }, el("i", { className: "knob" }));
+    const cancel = before => { look = before; pick({}); row.held = false; };
+    area.grab = event => {
+      const before = look;
+      const r = area.getBoundingClientRect();
+      const move = ({ clientX, clientY }) => pick({ s: clamp((clientX - r.left) / r.width, 0, 1), v: 1 - clamp((clientY - r.top) / r.height, 0, 1) });
+      move(event);
+      return { move, drop: row.settle, cancel: () => cancel(before) };
+    };
+    area.keys = ({ key, shiftKey }) => {
+      const by = shiftKey ? 0.1 : 0.01;
+      const [s, v] = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowDown: [0, -by], ArrowUp: [0, by] }[key] || [];
+      if (s === undefined) return false;
+      pick({ s: clamp(look.s + s, 0, 1), v: clamp(look.v + v, 0, 1) }, row.nudge);
+      return true;
+    };
+    const line = (part, max, kind) => {
+      let before;
+      return makeSlider({ min: 0, max }, {
+        slide: n => { before ||= look; pick({ [part]: n / (part === "h" ? 1 : max) }); },
+        nudge: n => pick({ [part]: n / (part === "h" ? 1 : max) }, row.nudge),
+        drop: () => { before = null; row.settle(); },
+        cancel: () => { if (before) cancel(before); before = null; },
+      }, kind);
+    };
+    const hue = line("h", 359, "hue");
+    const alpha = line("a", 100, "alpha");
+    hue.ariaLabel = "Color";
+    alpha.ariaLabel = "How solid it is";
+    const field = makeField({ code: true, save: text => {
+      const written = readColor(text, row.item.alpha);
+      return written ? row.save(written) : refuse(row, `Write it like ${row.item.alpha ? "#FFCC00, or #FFCC0080 to see through it" : "#FFCC00"}`);
+    } });
+    field.node.classList.add("amount");
+    const ready = el("div", { className: "swatches" }, (row.item.alpha ? ["#00000000", "#0000008C", ...SWATCHES] : SWATCHES).map(c =>
+      el("button", { type: "button", className: "swatch", title: c, ariaLabel: c, style: `--colour: ${c}`, act: () => row.save(c) })));
+    const fold = el("div", { className: "fold picker", hidden: true }, area, hue, row.item.alpha && alpha, ready);
+    return {
+      side: el("div", { className: "paint" }, field.node, handle), handle, fold, under: fold, act: () => unfold(row), refuse: field.refuse, undo: field.undo,
+      show: item => {
+        // Black and grey have no hue of their own, so the one that was chosen stays.
+        if (colorCode(look, item.alpha) !== item.value.toUpperCase()) look = { ...colorLook(item.value, look.h) };
+        field.input.ariaLabel = `${item.title}, code`;
+        handle.ariaLabel = `${item.title}: ${item.value}`;
+        handle.style.setProperty("--colour", item.value);
+        fold.style.setProperty("--hue", look.h);
+        fold.style.setProperty("--plain", item.value.slice(0, 7));
+        area.style.setProperty("--x", look.s);
+        area.style.setProperty("--y", 1 - look.v);
+        area.ariaValueText = `${Math.round(look.s * 100)} % strong, ${Math.round(look.v * 100)} % bright`;
+        hue.show(Math.round(look.h), `${Math.round(look.h)}°`);
+        alpha.show(Math.round(look.a * 100), `${Math.round(look.a * 100)} %`);
+        field.show(item.value.toUpperCase());
+        for (const b of ready.children) b.ariaPressed = b.title === item.value.toUpperCase();
+      },
+    };
+  },
+
+  key(row) {
+    const side = el("div", { className: "combos" });
+    const without = i => row.save(row.item.value.filter((_, n) => n !== i));
+    const makeCombo = ({ name, i, listens, held }) => {
+      if (listens) return el("button", { type: "button", className: "caps listens", act: stopListening }, held?.length ? [held, "…"].flat().map(k => el("kbd", { textContent: k })) : "Press the keys");
+      if (!name) return el("button", { type: "button", className: "caps none", textContent: "Off", title: "Press to choose a key", act: () => listen(row, i) });
+      const caps = el("button", { type: "button", className: "caps", title: "Press to choose another key", act: () => listen(row, i) }, shownKey(name, true).map(k => el("kbd", { textContent: k })));
+      caps.keys = ({ key }) => ["Delete", "Backspace"].includes(key) && (without(i), true);
+      return el("span", { className: "combo" }, caps, small("close", `Turn ${shownKey(name)} off`, () => without(i), "off-badge"));
+    };
+    return {
+      side,
+      focus: i => side.querySelectorAll(".caps")[i]?.focus(),
+      show: item => {
+        const { at = -1, held } = panel.recording?.row === row ? panel.recording : {};
+        const all = item.value.map((name, i) => ({ name, i, listens: i === at, held: i === at && held }));
+        if (!all.length || at === all.length) all.push({ i: all.length, listens: at === all.length, held });
+        if (item.value.length && at < 0 && !item.single) all.unshift({ more: true });
+        refill(side, all, one => (one.more ? small("add", "One more key for the same", () => listen(row, item.value.length), "more") : makeCombo(one)));
+      },
+    };
+  },
+
+  records(row) {
+    const list = el("div", { className: "records" });
+    const add = el("div", {});
+    const known = new Map();
+    return {
+      under: [list, add],
+      show: item => {
+        const ids = item.records.map(r => r.id);
+        // What was just added opens, to be filled in.
+        const fresh = row.adding && ids.find(id => !known.has(id));
+        for (const id of known.keys()) if (!ids.includes(id)) known.delete(id);
+        arrange(list, item.records.map((record, i) => {
+          if (!known.has(record.id)) known.set(record.id, makeRecord(row, record.id, list));
+          known.get(record.id).show(record, i, ids.length);
+          return known.get(record.id).node;
+        }));
+        arrange(add, item.add ? [drawRow(item.add)] : []);
+        if (item.add) panel.rows.get(item.add.id).adds = row;
+        if (fresh) {
+          row.adding = false;
+          known.get(fresh).open(true);
+        }
+      },
+    };
+  },
+
+  action(row) {
+    const side = push("", () => doIt(row), "slim");
+    return {
+      side,
+      show: item => {
+        side.textContent = item.button;
+        side.classList.toggle("busy", row.waits > 0);
+      },
+    };
+  },
+
+  info(row) {
+    const side = el("span", { className: "said" });
+    const sign = el("span", { className: "sign" });
+    return {
+      side: el("div", { className: "fact" }, sign, side),
+      show: item => {
+        say(side, item.value || "");
+        sign.className = `sign ${item.state || ""}`;
+        refill(sign, item.state ? [item.state] : [], state => el("span", { html: icon(state === "ok" ? "check" : "warning") }));
+      },
+    };
+  },
+};
+/** Something typed that cannot be a value. It stays there to be corrected. */
+const refuse = (row, why) => {
+  row.trouble = why;
+  row.control.refuse();
+  showRow(row, row.item);
+};
+
+// Colours: "#RRGGBB" or "#RRGGBBAA", and what the picker works with (h 0 to 359, the others 0 to 1).
+
+const SWATCHES = ["#FFFFFF", "#FFD700", "#00E5FF", "#FF5C5C", "#00FF88", "#F97316", "#3B82F6", "#000000"];
+const colorCode = ({ h, s, v, a }, alpha) => {
+  const part = n => {
+    const k = (n + h / 60) % 6;
+    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+  };
+  return `#${[part(5), part(3), part(1), ...(alpha ? [a] : [])].map(c => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+};
+const colorLook = (code, hue = 0) => {
+  const [r, g, b, a = 1] = code.match(/[\da-f]{2}/gi).map(c => parseInt(c, 16) / 255);
+  const v = Math.max(r, g, b);
+  const span = v - Math.min(r, g, b);
+  const h = !span ? hue : 60 * (v === r ? ((g - b) / span + 6) % 6 : v === g ? (b - r) / span + 2 : (r - g) / span + 4);
+  return { h, s: v ? span / v : 0, v, a };
+};
+/** What somebody typed as a colour, or null. Short forms like "fc0" count too. */
+const readColor = (text, alpha) => {
+  let code = text.trim().replace(/^#/, "");
+  if (/^[\da-f]{3,4}$/i.test(code)) code = [...code].map(c => c + c).join("");
+  if (!/^([\da-f]{6}|[\da-f]{8})$/i.test(code) || (code.length === 8 && !alpha)) return null;
+  return `#${alpha ? code.padEnd(8, "F") : code}`.toUpperCase();
+};
+
+// Keys: the next ones pressed become the setting.
+
+const listen = (row, at) => {
+  stopListening();
+  panel.recording = { row, at, held: [] };
+  row.control.show(row.item);
+};
+const stopListening = (focus = false) => {
+  const { recording } = panel;
+  panel.recording = null;
+  if (!recording) return;
+  recording.row.control.show(recording.row.item);
+  if (focus) recording.row.control.focus(recording.at);
+};
+const hear = event => {
+  const { row, at } = panel.recording;
+  const held = [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && SHOWN.super].filter(Boolean);
+  if (event.key === "Escape" && !held.length) return stopListening(true);
+  if (event.type === "keyup" || MODIFIERS[event.key] || event.key === "AltGraph") {
+    panel.recording.held = held;
+    return row.control.show(row.item);
+  }
+  const name = keyName(event);
+  if (!name || event.repeat) return;
+  const value = [...row.item.value];
+  value[at] = name;
+  panel.recording = null;
+  row.save(value.filter((k, i) => value.findIndex(other => readKey(other) === readKey(k)) === i));
+  row.control.focus(at);
+};
+// Records: things that can be added, moved and removed, each with settings of its own.
+
+const makeRecord = (row, id, list) => {
+  const record = { open: on => {
+    panel.opened[on ? "add" : "delete"](key);
+    drawPanel();
+    if (on) node.scrollIntoView({ block: "nearest" });
+  } };
+  const key = `${row.item.id} ${id}`;
+  const toggle = () => record.open(!panel.opened.has(key));
+  const grip = small("grip", "Drag to move it, or use the arrow keys", null, "grip");
+  const name = el("span", { className: "name" });
+  const note = el("p", { className: "note" });
+  const handle = el("button", { type: "button", className: "handle", ariaExpanded: false, html: icon("fold") });
+  const about = el("div", { className: "about" }, el("div", { className: "title" }, name), note);
+  const head = el("div", { className: "head-line", act: toggle });
+  const said = el("div", {});
+  const body = el("div", { className: "inside" });
+  const remove = push("Remove", async () => {
+    const { confirm, title } = record.now;
+    if (await question({ title: confirm || `Remove ${title}?`, button: "Remove", danger: true })) send(row, { do: "remove", id: row.item.id, record: id });
+  }, "slim");
+  const up = small("up", "Move up", () => move(-1));
+  const down = small("fold", "Move down", () => move(1));
+  const foot = el("div", { className: "foot" }, up, down, remove);
+  const node = el("div", { className: "record" }, head, said, body);
+  const move = by => {
+    const to = record.at + by;
+    if (to < 0 || to >= list.children.length) return;
+    send(row, { do: "move", id: row.item.id, record: id, to });
+  };
+  grip.keys = event => {
+    const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (by) move(by);
+    return Boolean(by);
+  };
+  grip.grab = event => dragRecord(row, id, node, list, event);
+  record.node = node;
+  record.show = (now, at, count) => {
+    Object.assign(record, { now, at });
+    const open = panel.opened.has(key);
+    const main = now.items.find(i => i.id === now.on);
+    const others = now.items.filter(i => i !== main);
+    if (main) drawRow(main);
+    const mine = main && panel.rows.get(main.id);
+    const movable = row.item.movable && count > 1;
+    say(name, now.title);
+    say(note, now.note);
+    grip.hidden = !movable;
+    up.hidden = down.hidden = !movable;
+    up.disabled = at === 0;
+    down.disabled = at === count - 1;
+    remove.hidden = !now.removable;
+    handle.hidden = !others.length && !now.removable && !movable;
+    handle.ariaExpanded = open;
+    handle.ariaLabel = `${now.title}: ${open ? "close" : "open"}`;
+    node.classList.toggle("open", open);
+    node.classList.toggle("off", main?.value === false);
+    // The main switch stands in the first line, also while the record is closed.
+    arrange(head, [grip, about, ...(mine ? [mine.control.side] : []), handle]);
+    arrange(said, mine ? [mine.warning, mine.error] : []);
+    body.hidden = !open;
+    if (open) arrange(body, [...(mine ? [mine.note] : []), ...others.map(item => drawRow(item)), foot]);
+    foot.hidden = !now.removable && !movable;
+  };
+  return record;
+};
+/** Moves a record with the pointer. The others make room, and only the final place is sent. */
+const dragRecord = (row, id, node, list, event) => {
+  const nodes = [...list.children];
+  const from = nodes.indexOf(node);
+  const boxes = nodes.map(n => n.getBoundingClientRect());
+  const step = boxes[from].height + (nodes.length > 1 ? boxes[1].top - boxes[0].bottom : 0);
+  const start = event.clientY + panel.sheet.scrollTop;
+  let y = event.clientY;
+  let to = from;
+  const place = () => {
+    const by = y + panel.sheet.scrollTop - start;
+    const middle = boxes[from].top + boxes[from].height / 2 + by;
+    to = boxes.filter((b, i) => i !== from && (i < from ? b.top + b.height / 2 <= middle : b.top + b.height / 2 < middle)).length;
+    nodes.forEach((n, i) => {
+      const aside = i === from ? by : i > from && i <= to ? -step : i < from && i >= to ? step : 0;
+      n.style.transform = aside ? `translateY(${aside}px)` : "";
+    });
+  };
+  const roll = window.setInterval(() => {
+    const r = panel.sheet.getBoundingClientRect();
+    const by = y < r.top + 40 ? -12 : y > r.bottom - 40 ? 12 : 0;
+    if (!by) return;
+    panel.sheet.scrollTop += by;
+    place();
+  }, 16);
+  const end = () => {
+    window.clearInterval(roll);
+    list.classList.remove("sorting");
+    node.classList.remove("lifted");
+    for (const n of nodes) n.style.transform = "";
+    row.held = false;
+  };
+  row.held = true;
+  list.classList.add("sorting");
+  node.classList.add("lifted");
+  return {
+    move: e => { y = e.clientY; place(); },
+    drop: () => {
+      end();
+      if (to === from) return;
+      // Shown at the new place at once.
+      const records = [...row.item.records];
+      records.splice(to, 0, ...records.splice(from, 1));
+      row.item = { ...row.item, records };
+      row.control.show(row.item);
+      send(row, { do: "move", id: row.item.id, record: id, to });
+    },
+    cancel: end,
+  };
+};
+
+// Buttons, and what they ask first.
+
+const doIt = async row => {
+  const { item } = row;
+  if (row.waits) return;
+  if (item.confirm && !await question({ title: item.confirm, button: item.button })) return;
+  const value = item.ask && await question({ ...item.ask, button: item.button, field: true });
+  if (item.ask && value === null) return;
+  if (row.adds) row.adds.adding = true;
+  send(row, { ...item.request, ...(item.ask ? { value } : {}) });
+};
+/** Asks something in the middle of the panel. Gives true, the text that was typed, or null. */
+const question = ({ title, value = "", placeholder, button, field, danger }) => new Promise(done => {
+  panel.answer?.(null);
+  const before = above.root.activeElement;
+  const entry = field && makeField({ placeholder });
+  const end = answer => {
+    panel.answer = null;
+    panel.ask.hidden = true;
+    panel.ask.replaceChildren();
+    if (byKeys && before?.isConnected) before.focus();
+    done(answer);
+  };
+  const yes = push(button, () => end(entry ? entry.input.value.trim() : true), danger ? "main danger" : "main");
+  if (entry) {
+    entry.show(value);
+    entry.input.ariaLabel = title;
+    entry.input.keys = event => event.key === "Enter" && !event.isComposing && (yes.act(), true);
+  }
+  panel.answer = end;
+  panel.ask.replaceChildren(el("div", { className: "question", role: "alertdialog", ariaLabel: title },
+    el("h3", { textContent: title }), entry?.node, el("div", { className: "answers" }, push("Cancel", () => end(null)), yes)));
+  panel.ask.hidden = false;
+  (entry?.input || yes).focus();
+  entry?.input.select();
+});
+
+// The panel itself: all pages, and inside of one.
+
+panel.back = small("back", "Back", () => openPage(""), "round");
+panel.title = el("h2", {});
+panel.sheet = el("div", { className: "sheet" });
+panel.jobs = el("div", { className: "jobs", role: "status" });
+panel.ask = el("div", { className: "ask", hidden: true });
+panel.node = el("aside", { className: "settings", role: "dialog", ariaLabel: "Settings", tabIndex: -1 },
+  el("header", {}, panel.back, panel.title, push("Close", () => panel.close())), panel.sheet, panel.jobs, panel.ask);
+above.layer.append(panel.node);
+
+panel.notices = el("div", { className: "notices" });
+panel.pages = el("nav", { className: "pages" });
+panel.none = el("p", { className: "none" });
+panel.finder = makeFinder("Find a setting", () => drawPanel());
+panel.finder.input.keys = event => event.key === "Enter" && (panel.pages.firstChild?.act(), true);
+
+panel.close = () => {
+  leavePage();
+  stopListening();
+  panel.answer?.(null);
+  closeDock(panel);
+};
+const openPanel = () => {
+  if (panel.open) return;
+  openDock(panel);
+  refresh();
+  drawPanel();
+  // From here the keyboard finds its way in, and Nuvio's own keys keep working.
+  if (byKeys) panel.node.focus({ preventScroll: true });
+};
+
+const makeGroup = () => {
+  const title = el("h3", {});
+  const note = el("p", { className: "note" });
+  const card = el("div", { className: "card" });
+  const node = el("section", { className: "group" }, title, note, card);
+  return { node, show: group => {
+    // One title is enough for a group with one thing in it. A list has the one of its group, and anything else its own.
+    const [only, another] = group.items;
+    const list = !another && only?.kind === "records" && Boolean(group.title);
+    say(title, !another && !list && only?.title === group.title ? "" : group.title);
+    say(note, group.note);
+    arrange(card, group.items.map(item => drawRow(item, list)));
+  } };
+};
+const makePage = ({ icon: name, title, note, open }) => el("button", { type: "button", className: "page", act: () => openPage(...open) },
+  name && el("span", { className: "sign", html: icon(name) }),
+  el("span", { className: "about" }, el("span", { className: "name", textContent: title }), note && el("span", { className: "note", textContent: note })),
+  el("span", { className: "next", html: icon("next") }));
+
+/** Settings with these words in them. Those with the words in their name come first. */
+const findSettings = words => {
+  const found = [];
+  for (const page of panel.about.pages) for (const group of page.groups) for (const item of group.items) {
+    const place = group.title && ![page.title, item.title].includes(group.title) ? `${page.title} › ${group.title}` : page.title;
+    const choices = (item.choices || []).slice(0, 12).map(c => c.title).join(" ");
+    if (matches(`${item.title} ${item.note || ""} ${choices} ${place}`, words)) found.push({ icon: page.icon, title: item.title || group.title || page.title, note: place, open: [page.id, item.id], first: matches(item.title, words) });
+    for (const record of item.records || []) if (matches(record.title, words)) found.push({ icon: page.icon, title: record.title, note: place, open: [page.id, item.id], first: true });
+  }
+  return [...found.filter(f => f.first), ...found.filter(f => !f.first)].slice(0, 60);
+};
+
+const drawPanel = () => {
+  if (!panel.open) return;
+  const { about, sheet } = panel;
+  const page = about?.pages.find(p => p.id === panel.page);
+  // What is in sight stays where it is, whatever appears or goes above it.
+  const top = sheet.getBoundingClientRect().top;
+  const still = sheet.scrollTop > 0 && [...sheet.querySelectorAll(".setting, .page")].find(node => node.getBoundingClientRect().bottom > top);
+  const before = still && still.getBoundingClientRect().top;
+  panel.stamp++;
+  panel.back.hidden = !page;
+  say(panel.title, page ? page.title : "Settings");
+  refill(panel.notices, about?.notices || [], n => el("p", { className: `notice-card ${n.level}` }, el("span", { html: icon("warning") }), n.text));
+  refill(panel.jobs, (about?.jobs || []).map(({ id, title }) => ({ id, title })), job => el("div", { className: "job" }, el("span", { textContent: job.title }), el("div", { className: "progress" }, el("i"))));
+  (about?.jobs || []).forEach(({ progress }, i) => {
+    const line = panel.jobs.children[i].querySelector(".progress");
+    line.classList.toggle("unknown", typeof progress !== "number");
+    line.firstChild.style.width = typeof progress === "number" ? `${Math.round(progress * 100)}%` : "";
+  });
+  if (page) {
+    arrange(sheet, [panel.notices, ...page.groups.map((group, i) => {
+      const key = group.id || i;
+      if (!panel.groups.has(key)) panel.groups.set(key, makeGroup());
+      panel.groups.get(key).show(group);
+      return panel.groups.get(key).node;
+    })]);
+    for (const [id, row] of panel.rows) if (row.drawn !== panel.stamp) panel.rows.delete(id);
+  } else {
+    const words = panel.finder.input.value.trim();
+    const pages = !about ? [] : words ? findSettings(words) : about.pages.map(p => ({ icon: p.icon, title: p.title, note: p.note, open: [p.id] }));
+    refill(panel.pages, pages, makePage);
+    say(panel.none, about ? words && !pages.length && "Nothing found" : panel.trouble);
+    arrange(sheet, [panel.notices, ...(about ? [panel.finder.node] : []), panel.pages, panel.none]);
+  }
+  if (still?.isConnected) sheet.scrollTop += still.getBoundingClientRect().top - before;
+};
+
+/** Keeps what was typed or moved last, before the page goes away. */
+const leavePage = () => {
+  if (popup.sample) closePopup();
+  panel.drag?.drop?.();
+  panel.drag = null;
+  above.root.activeElement?.field?.keep();
+  for (const row of panel.rows.values()) row.settle();
+};
+/** Opens a page, or all of them with "". With a setting, it goes there. */
+const openPage = (id, setting) => {
+  const from = panel.page;
+  leavePage();
+  stopListening();
+  panel.places.set(from, panel.sheet.scrollTop);
+  panel.page = id;
+  panel.rows.clear();
+  panel.groups.clear();
+  panel.unfolded = null;
+  panel.sheet.classList.remove("forward", "backward");
+  arrange(panel.sheet, []);
+  drawPanel();
+  panel.sheet.scrollTop = id ? 0 : panel.places.get("") || 0;
+  void panel.sheet.offsetWidth;
+  panel.sheet.classList.add(id ? "forward" : "backward");
+  const goal = setting ? panel.rows.get(setting) : null;
+  if (goal) {
+    goal.node.scrollIntoView({ block: "center" });
+    goal.node.classList.add("found");
+  }
+  if (!byKeys) return panel.node.contains(above.root.activeElement) && panel.node.focus({ preventScroll: true });
+  const at = panel.about.pages.findIndex(p => p.id === from);
+  const next = id ? reachable(goal?.node || panel.sheet)[0] : panel.finder.input.value ? panel.finder.input : panel.pages.children[at];
+  (next || panel.node).focus({ preventScroll: !goal });
+};
+/** One step out: of what is open inside of a page, of the page, and of the settings. */
+const goOut = () => {
+  const field = above.root.activeElement?.field;
+  if (panel.answer) return panel.answer(null);
+  if (panel.drag) {
+    panel.drag.cancel?.();
+    panel.drag = null;
+    return;
+  }
+  if (panel.unfolded) return unfold(panel.unfolded, false);
+  if (field && field.input.value !== field.saved) {
+    const row = field.input.closest(".setting")?.row;
+    field.undo();
+    if (row) { row.trouble = ""; showRow(row, row.item); }
+    return;
+  }
+  if (!panel.page && panel.finder.input.value) {
+    panel.finder.input.value = "";
+    return drawPanel();
+  }
+  if (panel.page) return openPage("");
+  panel.close();
+};
+
+/** What the keyboard can reach, in order. */
+const reachable = (inside = panel.answer ? panel.ask : panel.node) => [...inside.querySelectorAll("button, input, textarea, [tabindex='0']")]
+  .filter(node => node.tabIndex >= 0 && !node.disabled && !node.closest("[inert]") && node.getClientRects().length);
+const step = by => {
+  const all = reachable();
+  const at = all.indexOf(above.root.activeElement);
+  const next = all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length];
+  next?.focus();
+  next?.closest(".setting, .page")?.scrollIntoView({ block: "nearest" });
+  next?.select?.();
+};
+/** The nearest thing around an element that has something to do. */
+const nearest = (node, what) => {
+  for (; node && node !== panel.node; node = node.parentElement) if (node[what]) return node;
+  return null;
+};
+
+/** A key while the keyboard is in the panel. Gives whether it did something. */
+const pressInPanel = event => {
+  const target = event.composedPath()[0];
+  if (nearest(target, "keys")?.keys(event)) return true;
+  const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+  const text = isField(target);
+  if (!plain) return false;
+  if (event.key === "Tab") step(event.shiftKey ? -1 : 1);
+  else if (event.key === "ArrowDown" && target.tagName !== "TEXTAREA") step(1);
+  else if (event.key === "ArrowUp" && target.tagName !== "TEXTAREA") step(-1);
+  else if (!text && target !== panel.node && ["Enter", " "].includes(event.key)) event.repeat || nearest(target, "act")?.act();
+  else if (!text && ["PageDown", "PageUp"].includes(event.key)) panel.sheet.scrollBy(0, panel.sheet.clientHeight * (event.key === "PageDown" ? 0.8 : -0.8));
+  else return false;
+  return true;
+};
 
 // ---- What buttons and keys do ----
 
@@ -1217,7 +2368,7 @@ const run = {
   "hide-controls": () => { document.documentElement.classList.toggle("nuvio-memento-bare"); layout(); },
   "ocr": openSnip,
   "next-anki-profile": () => ask("profile").then(name => { toast(`Anki profile: ${name}`); if (view()) checkCards(view()); }, error => toast(error.message, "error")),
-  "open-config": () => tell("open-config"),
+  "open-config": () => (panel.open ? panel.close() : openPanel()),
 };
 
 /** The entry of the popup that an element belongs to. */
@@ -1247,6 +2398,9 @@ const press = {
 // ---- Pointer ----
 
 const inWindows = event => event.composedPath().includes(above.host);
+const inPanel = event => event.composedPath().includes(panel.node);
+/** Whether the last thing somebody did was with the keyboard. */
+let byKeys = false;
 /** Nuvio's own buttons and panels lie over the subtitles. */
 const onControls = event => Boolean(event.target.closest?.("button, input, textarea, select, a, .action-row, .time-row, .modal-layer, .opening-overlay"));
 const overSubtitle = event => !inWindows(event) && !onControls(event) && config && !nuvio.classList.contains("pip-mode") && Object.values(subs).find(s => s.node.classList.contains("shown") && within(s.node.getBoundingClientRect(), event.clientX, event.clientY));
@@ -1278,6 +2432,11 @@ window.addEventListener("pointermove", event => {
   const was = pointer.inside && [pointer.x, pointer.y];
   Object.assign(pointer, { x: event.clientX, y: event.clientY, inside: true });
   if (!config) return;
+  if (panel.drag) {
+    event.stopImmediatePropagation();
+    // The button may have been released outside of the window.
+    return event.buttons ? panel.drag.move(event) : dropInPanel();
+  }
   const mine = inWindows(event);
   if (mine) {
     event.stopImmediatePropagation();
@@ -1329,13 +2488,30 @@ const setPaused = now => {
   }
 };
 
+const dropInPanel = () => {
+  const { drag } = panel;
+  panel.drag = null;
+  drag?.drop?.();
+  catchUp();
+};
 let clicked = 0;
 window.addEventListener("pointerdown", event => {
+  byKeys = false;
   follows(event);
+  const at = event.composedPath()[0];
+  // A click anywhere else keeps what was typed, and ends the wait for a key.
+  if (panel.recording && !at.closest?.(".listens")) stopListening();
+  const field = above.root.activeElement?.field;
+  if (field && !event.composedPath().includes(field.node)) field.input.blur();
   if (inWindows(event)) {
     event.stopImmediatePropagation();
     if (snip.open) { event.preventDefault(); dragSnip(event); }
     if (menu.open && !event.composedPath().includes(menu.node)) closeMenu();
+    if (inPanel(event)) {
+      if (!isField(at) && !at.closest(".fact .said")) event.preventDefault();
+      if (event.button === 0) panel.drag = nearest(at, "grab")?.grab(event) || null;
+      return;
+    }
     // Buttons do not take the text selection away.
     if (event.composedPath()[0].closest?.("button")) event.preventDefault();
     return;
@@ -1361,8 +2537,18 @@ const swallow = event => {
   event.preventDefault();
 };
 
+// Some systems move the focus with this one.
+window.addEventListener("mousedown", event => {
+  if (inPanel(event) && !isField(event.composedPath()[0]) && !event.composedPath()[0].closest(".fact .said")) event.preventDefault();
+}, true);
+
 window.addEventListener("pointerup", event => {
-  if (inWindows(event)) {
+  if (panel.drag) {
+    event.stopImmediatePropagation();
+    panel.dragged = true;
+    window.setTimeout(() => { panel.dragged = false; }, 0);
+    dropInPanel();
+  } else if (inWindows(event)) {
     event.stopImmediatePropagation();
     if (snip.open) dragSnip(event, true);
   } else if (swallowed) {
@@ -1377,9 +2563,11 @@ window.addEventListener("click", event => {
     const r = button.getBoundingClientRect();
     return openSubtitleMenu(r.left, r.top);
   }
+  if (panel.dragged) return event.stopImmediatePropagation();
   if (inWindows(event)) {
     event.stopImmediatePropagation();
     const target = event.composedPath()[0];
+    if (inPanel(event)) return nearest(target, "act")?.act();
     const item = target.closest?.("[data-item]");
     if (item) {
       const chosen = menu.items[Number(item.dataset.item)];
@@ -1456,16 +2644,18 @@ const KEY_NAMES = {
 const CODES = { Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Space: " " };
 const combination = (ctrl, alt, shift, meta, key) => `${ctrl ? "c" : ""}${alt ? "a" : ""}${shift ? "s" : ""}${meta ? "m" : ""}:${key}`;
 
+/** A key as it stands in the settings, in the one form that they are compared in. */
+const readKey = name => {
+  const parts = name.split("+").map(p => p.trim().toLowerCase()).filter(Boolean);
+  if (!parts.length) return "";
+  const key = parts.pop();
+  const has = (...options) => parts.some(p => options.includes(p));
+  return combination(has("ctrl", "control"), has("alt", "option"), has("shift"), has("super", "meta", "cmd", "command", "win"), KEY_NAMES[key] || key);
+};
 const readKeys = settings => {
   const map = new Map();
   const add = (names, action) => {
-    for (const name of [names].flat()) {
-      const parts = name.split("+").map(p => p.trim().toLowerCase()).filter(Boolean);
-      if (!parts.length) continue;
-      const key = parts.pop();
-      const has = (...options) => parts.some(p => options.includes(p));
-      map.set(combination(has("ctrl", "control"), has("alt", "option"), has("shift"), has("super", "meta", "cmd", "command", "win"), KEY_NAMES[key] || key), action);
-    }
+    for (const name of [names].flat()) if (readKey(name)) map.set(readKey(name), action);
   };
   for (const [name, value] of Object.entries(settings)) {
     if (name === "mpv") for (const key of Object.keys(value)) add(key, () => tell("key", { key }));
@@ -1473,10 +2663,11 @@ const readKeys = settings => {
   }
   return map;
 };
+/** What stands on the key at this place of an English keyboard. */
+const placeOf = code => (/^Key[A-Z]$/.test(code) ? code[3].toLowerCase() : /^Digit\d$/.test(code) ? code[5] : CODES[code]);
 const actionOf = event => {
   const typed = event.key.toLowerCase();
-  const { code } = event;
-  const placed = /^Key[A-Z]$/.test(code) ? code[3].toLowerCase() : /^Digit\d$/.test(code) ? code[5] : CODES[code];
+  const placed = placeOf(event.code);
   const names = [typed];
   // The place of the key, for layouts and input methods that give no plain letter.
   if (placed && !/^[a-z]$/.test(typed)) names.push(placed);
@@ -1486,7 +2677,27 @@ const actionOf = event => {
   }
   return null;
 };
-const typing = event => event.composedPath()[0] instanceof HTMLInputElement && inWindows(event) && event.composedPath()[0].type === "text";
+
+/** Names for the settings file, where they are not what the key writes. */
+const WRITTEN = { ",": "Comma", " ": "Space", "+": "Plus", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down" };
+const SHOWN = { comma: ",", period: ".", plus: "+", minus: "-", left: "←", right: "→", up: "↑", down: "↓", super: { windows: "Win", macos: "Cmd" }[platform] || "Super" };
+/** A pressed combination as it is written to the settings file, or nothing for a key that cannot be one. */
+const keyName = event => {
+  let { key } = event;
+  // Shift and other alphabets write something else with the same key.
+  if ([...key].length === 1 ? !/[\p{Script=Latin}\d]/u.test(key) && (event.shiftKey || !/[!-~]/.test(key)) : ["Dead", "Process", "Unidentified"].includes(key)) key = placeOf(event.code) || key;
+  if (["Dead", "Process", "Unidentified"].includes(key)) return "";
+  const name = WRITTEN[key] || ([...key].length === 1 && key.toUpperCase().length === 1 ? key.toUpperCase() : key);
+  return [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && "Super", name].filter(Boolean).join("+");
+};
+/** The same for people: "Ctrl ,", or its parts. */
+const shownKey = (name, parts = false) => {
+  const all = name.split("+").map(p => p.trim()).filter(Boolean).map(p => SHOWN[p.toLowerCase()] || p[0].toUpperCase() + p.slice(1));
+  return parts ? all : all.join(" ");
+};
+
+const isField = node => node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && ["text", "password"].includes(node.type));
+const typing = event => inWindows(event) && isField(event.composedPath()[0]);
 
 const MODIFIERS = { Shift: "shift", Control: "ctrl", Alt: "alt", Meta: "super" };
 const modifier = event => {
@@ -1500,18 +2711,25 @@ const modifier = event => {
 
 window.addEventListener("keydown", event => {
   if (!config) return;
-  modifier(event);
+  byKeys = true;
   const done = () => { event.preventDefault(); event.stopImmediatePropagation(); };
+  if (panel.recording) {
+    done();
+    return hear(event);
+  }
+  modifier(event);
   if (event.key === "Escape") {
-    const open = menu.open ? closeMenu : snip.open ? closeSnip : popup.open ? goBack : list.open && typing(event) ? () => nuvio.focus({ preventScroll: true }) : list.open ? closeList : null;
+    const open = menu.open ? closeMenu : snip.open ? closeSnip : panel.open && (inPanel(event) || !popup.open || popup.sample) ? goOut : popup.open ? goBack
+      : list.open && typing(event) ? () => nuvio.focus({ preventScroll: true }) : list.open ? closeList : null;
     if (open) { done(); open(); }
     return;
   }
+  if (panel.open && inPanel(event) && pressInPanel(event)) return done();
   const inField = typing(event);
   if (!inField && event.target.closest?.("input, textarea, [contenteditable='true']") && !event.ctrlKey && !event.altKey) return;
   const action = actionOf(event);
-  // Inside our text fields the usual editing keys keep working.
-  const editing = inField && event.ctrlKey && /^[acvxz]$/i.test(event.key);
+  // Inside our text fields the usual editing keys keep working. Those of the settings only know the key that closes them.
+  const editing = inField && (inPanel(event) ? action !== run["open-config"] : event.ctrlKey && /^[acvxz]$/i.test(event.key));
   if (action && !editing && (!inField || event.ctrlKey || event.altKey || event.metaKey || /^F\d+$/.test(event.key))) {
     done();
     action();
@@ -1528,7 +2746,9 @@ window.addEventListener("keydown", event => {
 window.addEventListener("keyup", event => {
   if (!config) return;
   modifier(event);
-  if (typing(event)) event.stopImmediatePropagation();
+  if (panel.recording) hear(event);
+  // A key that was for the panel is not one for Nuvio when it is released.
+  if (typing(event) || (panel.open && inPanel(event))) event.stopImmediatePropagation();
 }, true);
 window.addEventListener("blur", () => Object.assign(pointer, { shift: false, ctrl: false, alt: false, super: false }));
 
