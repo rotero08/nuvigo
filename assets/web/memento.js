@@ -2209,12 +2209,12 @@ const makeGroup = () => {
   const card = el("div", { className: "card" });
   const node = el("section", { className: "group" }, title, note, card);
   return { node, show: group => {
-    // One title is enough for a group with one thing in it. A list has the one of its group, and anything else its own.
-    const [only, another] = group.items;
-    const list = !another && only?.kind === "records" && Boolean(group.title);
-    say(title, !another && !list && only?.title === group.title ? "" : group.title);
+    // One title is enough for the same thing. A list has the one of its group, and anything else its own.
+    const alone = group.items.length === 1;
+    const untitled = item => item.kind === "records" && Boolean(group.title) && (alone || item.title === group.title);
+    say(title, alone && group.items[0].title === group.title && !untitled(group.items[0]) ? "" : group.title);
     say(note, group.note);
-    arrange(card, group.items.map(item => drawRow(item, list)));
+    arrange(card, group.items.map(item => drawRow(item, untitled(item))));
   } };
 };
 const makePage = ({ icon: name, title, note, open }) => el("button", { type: "button", className: "page", act: () => openPage(...open) },
