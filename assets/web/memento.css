@@ -373,6 +373,8 @@
 .notices:not(:empty) { margin-bottom: 16px; }
 .settings .notice-card { display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--text); font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .notice-card span { flex: none; color: var(--warning); }
+.settings .notice-card.info { background: var(--card); }
+.notice-card.info span { color: #66bb6a; }
 .settings .notice-card.error { background: color-mix(in srgb, var(--error) 14%, transparent); }
 .notice-card.error span { color: var(--error); }
 

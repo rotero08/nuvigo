@@ -1860,10 +1860,9 @@ const KINDS = {
     const add = el("div", {});
     const known = new Map();
     return {
-      under: [list, add],
+      list, under: [list, add],
       show: item => {
         const ids = item.records.map(r => r.id);
-        // What was just added opens, to be filled in.
         const fresh = row.adding && ids.find(id => !known.has(id));
         for (const id of known.keys()) if (!ids.includes(id)) known.delete(id);
         arrange(list, item.records.map((record, i) => {
@@ -1971,6 +1970,36 @@ const hear = event => {
 };
 // Records: things that can be added, moved and removed, each with settings of its own.
 
+/**
+ * Sends a record to another place, or away without one. What is open stays open and the keyboard stays with it,
+ * also where the names of records are only their places in the list.
+ */
+const rearrange = async (row, id, to) => {
+  const { item } = row;
+  const list = row.control.list;
+  const name = record => `${item.id} ${record.id}`;
+  const from = item.records.findIndex(r => r.id === id);
+  if (row.waits || from < 0) return;
+  const put = all => {
+    const [one] = all.splice(from, 1);
+    if (to !== undefined) all.splice(to, 0, one);
+    return all;
+  };
+  const opened = put(item.records.map(r => panel.opened.has(name(r))));
+  const parts = node => (node ? [...node.querySelectorAll("button")] : []);
+  const at = parts(list.children[from]).indexOf(above.root.activeElement);
+  // It is there at once, and the answer only confirms it.
+  row.item = { ...item, records: put([...item.records]) };
+  row.control.show(row.item);
+  const worked = await send(row, { do: to === undefined ? "remove" : "move", id: item.id, record: id, to });
+  if (worked && row.item.records.length === opened.length) {
+    row.item.records.forEach((r, i) => panel.opened[opened[i] ? "add" : "delete"](name(r)));
+    drawPanel();
+  }
+  const there = parts(list.children[worked && to !== undefined ? to : from]);
+  if (at >= 0 && there.length) (there[at] && !there[at].disabled ? there[at] : there.at(-1)).focus({ preventScroll: true });
+};
+
 const makeRecord = (row, id, list) => {
   const record = { open: on => {
     panel.opened[on ? "add" : "delete"](key);
@@ -1989,7 +2018,7 @@ const makeRecord = (row, id, list) => {
   const body = el("div", { className: "inside" });
   const remove = push("Remove", async () => {
     const { confirm, title } = record.now;
-    if (await question({ title: confirm || `Remove ${title}?`, button: "Remove", danger: true })) send(row, { do: "remove", id: row.item.id, record: id });
+    if (await question({ title: confirm || `Remove ${title}?`, button: "Remove", danger: true })) rearrange(row, id);
   }, "slim");
   const up = small("up", "Move up", () => move(-1));
   const down = small("fold", "Move down", () => move(1));
@@ -1997,8 +2026,7 @@ const makeRecord = (row, id, list) => {
   const node = el("div", { className: "record" }, head, said, body);
   const move = by => {
     const to = record.at + by;
-    if (to < 0 || to >= list.children.length) return;
-    send(row, { do: "move", id: row.item.id, record: id, to });
+    if (to >= 0 && to < list.children.length) rearrange(row, id, to);
   };
   grip.keys = event => {
     const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
@@ -2075,13 +2103,7 @@ const dragRecord = (row, id, node, list, event) => {
     move: e => { y = e.clientY; place(); },
     drop: () => {
       end();
-      if (to === from) return;
-      // Shown at the new place at once.
-      const records = [...row.item.records];
-      records.splice(to, 0, ...records.splice(from, 1));
-      row.item = { ...row.item, records };
-      row.control.show(row.item);
-      send(row, { do: "move", id: row.item.id, record: id, to });
+      if (to !== from) rearrange(row, id, to);
     },
     cancel: end,
   };
@@ -2095,8 +2117,10 @@ const doIt = async row => {
   if (item.confirm && !await question({ title: item.confirm, button: item.button })) return;
   const value = item.ask && await question({ ...item.ask, button: item.button, field: true });
   if (item.ask && value === null) return;
+  // What is there with the answer opens, to be filled in. What takes longer appears in its time.
   if (row.adds) row.adds.adding = true;
-  send(row, { ...item.request, ...(item.ask ? { value } : {}) });
+  await send(row, { ...item.request, ...(item.ask ? { value } : {}) });
+  if (row.adds) row.adds.adding = false;
 };
 /** Asks something in the middle of the panel. Gives true, the text that was typed, or null. */
 const question = ({ title, value = "", placeholder, button, field, danger }) => new Promise(done => {
@@ -2193,12 +2217,13 @@ const drawPanel = () => {
   const page = about?.pages.find(p => p.id === panel.page);
   // What is in sight stays where it is, whatever appears or goes above it.
   const top = sheet.getBoundingClientRect().top;
+  const held = sheet.contains(above.root.activeElement) && reachable(sheet).indexOf(above.root.activeElement);
   const still = sheet.scrollTop > 0 && [...sheet.querySelectorAll(".setting, .page")].find(node => node.getBoundingClientRect().bottom > top);
   const before = still && still.getBoundingClientRect().top;
   panel.stamp++;
   panel.back.hidden = !page;
   say(panel.title, page ? page.title : "Settings");
-  refill(panel.notices, about?.notices || [], n => el("p", { className: `notice-card ${n.level}` }, el("span", { html: icon("warning") }), n.text));
+  refill(panel.notices, about?.notices || [], n => el("p", { className: `notice-card ${n.level}` }, el("span", { html: icon(n.level === "info" ? "check" : "warning") }), n.text));
   refill(panel.jobs, (about?.jobs || []).map(({ id, title }) => ({ id, title })), job => el("div", { className: "job" }, el("span", { textContent: job.title }), el("div", { className: "progress" }, el("i"))));
   (about?.jobs || []).forEach(({ progress }, i) => {
     const line = panel.jobs.children[i].querySelector(".progress");
@@ -2221,6 +2246,8 @@ const drawPanel = () => {
     arrange(sheet, [panel.notices, ...(about ? [panel.finder.node] : []), panel.pages, panel.none]);
   }
   if (still?.isConnected) sheet.scrollTop += still.getBoundingClientRect().top - before;
+  // What had the keyboard is gone, so what stands there now gets it.
+  if (typeof held === "number" && !sheet.contains(above.root.activeElement)) (reachable(sheet)[Math.max(held, 0)] || panel.node).focus({ preventScroll: true });
 };
 
 /** Keeps what was typed or moved last, before the page goes away. */
