@@ -9,7 +9,9 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowExceptionHandler
+import java.awt.EventQueue
 import java.awt.Window
+import java.awt.event.MouseEvent
 import javax.swing.Timer
 import nuviomemento.agent.Settings
 
@@ -33,14 +35,17 @@ internal object Net {
     private var held: Throwable? = null
     private var tries = 0
     private var quiet = 0
+    private var lettingGo = false
 
-    /** Has to be remembered before anything of the page is composed. */
+    /**
+     * Has to be remembered before anything of the page is composed. When that fails the first time, Compose abandons
+     * this before it deals with the exception, so the net is only folded at its next look.
+     */
     class Page(val close: () -> Unit) : RememberObserver {
-        init { if (pages.isEmpty()) spread(); pages += this }
+        init { if (!timer.isRunning) spread(); pages += this }
         override fun onRemembered() = Unit
-        override fun onForgotten() = gone()
-        override fun onAbandoned() = gone()
-        private fun gone() { if (pages.remove(this) && pages.isEmpty() && held == null) fold() }
+        override fun onForgotten() { pages -= this }
+        override fun onAbandoned() { pages -= this }
     }
 
     private fun spread() {
@@ -49,6 +54,7 @@ internal object Net {
         for ((window, handler) in handlers) window.exceptionHandler = WindowExceptionHandler { t ->
             if (Settings.ours(t) && byHand(t)) {
                 Settings.log(t)
+                letGo()
                 pages.toList().forEach { it.close() }
             } else {
                 handler?.onException(t) ?: throw t
@@ -70,7 +76,10 @@ internal object Net {
     private fun look() {
         val error = errors().firstOrNull()
         if (error == null) {
-            if (held == null) return
+            if (held == null) {
+                if (pages.isEmpty()) fold()
+                return
+            }
             // It goes well without our pages. Compose has put aside what it was drawing, and has to begin it again.
             if (quiet++ == 0) live("invalidateGroupsWithKey", 0) else if (quiet > 3) fold()
             return
@@ -91,6 +100,21 @@ internal object Net {
         live("clearErrors")
         torn = true
         Snapshot.sendApplyNotifications()
+    }
+
+    /**
+     * A click runs while the button goes up, and an exception keeps Compose from noticing that. It would hold the
+     * button down on whatever appears under the pointer next, which is a click that nobody made. So it hears it again.
+     */
+    private fun letGo() {
+        val event = EventQueue.getCurrentEvent() as? MouseEvent ?: return
+        if (lettingGo || event.id != MouseEvent.MOUSE_RELEASED) return
+        lettingGo = true
+        try {
+            event.component.dispatchEvent(MouseEvent(event.component, event.id, event.`when`, event.modifiersEx, event.x, event.y, event.clickCount, event.isPopupTrigger, event.button))
+        } finally {
+            lettingGo = false
+        }
     }
 
     /** Whether it happened in a click or a key, and not while Compose was working on what followed. */
