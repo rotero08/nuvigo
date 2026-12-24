@@ -360,6 +360,15 @@ def controls():
     key("Escape")
     nuvio.hands.move(640, 100)
     check("afterwards they are back", until(lambda: js(f"{low} <= {bar} && !document.documentElement.classList.contains('nuvio-memento-quiet')")), lambda: js(f"[{low}, {bar}]"))
+    configure('\n[subtitle.secondary]\nvisibility = "always"\nsize = 0.08\n')
+    top = "subs.secondary.node.getBoundingClientRect().top"
+    button = "Math.max(...[...document.querySelectorAll('.header-button')].map(b => b.getBoundingClientRect().bottom))"
+    nuvio.hands.move(640, 300)
+    nuvio.hands.move(640, 310)
+    check("a long line at the top is below Nuvio's buttons", until(lambda: js(f"!nuvio.classList.contains('chrome-hidden') && {top} >= {button}")), lambda: js(f"[{top}, {button}]"))
+    until(lambda: js("nuvio.classList.contains('chrome-hidden')"), 8)
+    check("and higher without them", until(lambda: js(f"{top} < {button}")), lambda: js(f"[{top}, {button}]"))
+    configure()
 
 
 def lookup():
