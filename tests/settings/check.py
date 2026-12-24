@@ -116,7 +116,10 @@ class Nuvio:
             if shutil.which("dbus-run-session"):
                 command = ["dbus-run-session", "--"]
         self.process = subprocess.Popen([*command, PROGRAM, "run"], env=environment, stdout=self.log, stderr=self.log, start_new_session=True, cwd=self.out)
-        self.hands = driver.Real(self.display.name) if LINUX and not simulated else Played(self.ask)
+        self.hands = driver.Real(self.display.name) if LINUX else Played(self.ask)
+        if LINUX and simulated:
+            self.hands, real = Played(self.ask), self.hands
+            self.hands.fill, self.hands.picture = real.fill, real.picture
 
     def ask(self, line):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as caller:
@@ -130,10 +133,14 @@ class Nuvio:
             return []
 
     def find(self, text, seconds=4.0):
-        """Something on the screen by its text, or by the first line of it."""
+        """Something on the screen by its text or the first line of it, when it has stopped moving."""
+        places = [None]
+
         def found():
             shown = self.screen()
-            return next((n for n in shown if text in (n["text"], n["label"])), None) or next((n for n in shown if text == n["text"].split("\n")[0]), None)
+            node = next((n for n in shown if text in (n["text"], n["label"])), None) or next((n for n in shown if text == n["text"].split("\n")[0]), None)
+            places.append(node and node["box"])
+            return node if places[-1] == places[-2] else None
         return until(found, seconds)
 
     def switch(self):
@@ -163,7 +170,7 @@ class Nuvio:
     def scroll(self, text, times=30):
         """Turns the wheel until something is on the screen as a whole."""
         for _ in range(times):
-            node = self.find(text, 0)
+            node = self.find(text, 0.1)
             if node and node["box"][3] < WIDE[1] - 20:
                 return
             self.hands.move(600, 400)
@@ -309,9 +316,9 @@ def search():
     nuvio.click("Look")
     nuvio.click("Search settings...")
     nuvio.hands.type("study")
-    result = until(lambda: next((n for n in nuvio.screen() if n["text"].startswith(OURS) and n["text"] != OURS), None))
+    result = until(lambda: next((n["text"] for n in nuvio.screen() if n["text"].startswith(f"{OURS}\n")), None))
     check("Nuvio's search finds the study tools", result, seen)
-    nuvio.press(*result["box"])
+    nuvio.click(result)
     check("and opens them", until(lambda: nuvio.shows(PAGE, "Back")), seen)
     nuvio.hands.key("Escape")
     check("back leads to the results", until(lambda: any(n["typed"] == "study" for n in nuvio.screen())), seen)
@@ -416,8 +423,7 @@ def session(path, name, tests, chosen):
         if not until(lambda: nuvio.process.poll() is not None or nuvio.shows("Settings"), 90) or not nuvio.shows("Settings"):
             check(f"Nuvio starts ({name})", False, nuvio.flags)
             return
-        if nuvio.hands.real:
-            nuvio.hands.fill()
+        nuvio.hands.fill()
         print(f"Nuvio is open after {time.time() - started:.0f} seconds ({name}), with {'real' if nuvio.hands.real else 'played'} input", flush=True)
         for test in tests:
             try:
