@@ -4,22 +4,28 @@
 //! agent. Both get the description of everything as JSON and send back what the user did with it.
 //! The config file stays the place where it is all kept.
 
+pub mod anki;
 pub mod fonts;
 pub mod item;
+pub mod jobs;
 pub mod keys;
+#[cfg(test)]
+mod live;
 pub mod pages;
+pub mod records;
+pub mod updates;
 
-use crate::app::App;
-use crate::config::{self, Config};
+use crate::app::{App, Message};
+use crate::config::{self, AudioSource, Config, SourceType};
 use crate::dict::store::matches;
 use crate::edit::{self, Edit};
 use anyhow::{Context, Result, anyhow, bail};
 use item::{Form, Item, Kind, same};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 /// Everything the pages are made from.
@@ -28,12 +34,13 @@ pub struct Facts {
     pub config: Arc<Config>,
     /// In the order of the settings, with the ones that are off.
     pub dictionaries: Vec<Installed>,
-    pub anki: Anki,
+    pub anki: anki::Anki,
     pub fonts: Arc<Vec<fonts::Font>>,
-    /// The Nuvio that is running.
-    pub nuvio: String,
-    /// What to say about a newer Nuvio that the study tools cannot work in.
-    pub waiting: Option<String>,
+    /// The jobs that are under way.
+    pub busy: Vec<String>,
+    pub versions: updates::Versions,
+    /// Memento is on this computer, so its settings can be taken over.
+    pub memento: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -41,24 +48,6 @@ pub struct Installed {
     pub title: String,
     pub contents: String,
     pub frequencies: bool,
-}
-
-/// What Anki said it has.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Anki {
-    pub decks: Vec<String>,
-    pub models: Vec<String>,
-    /// The fields of note types, by name.
-    pub fields: BTreeMap<String, Vec<String>>,
-}
-
-/// Something that takes a while.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Job {
-    pub id: String,
-    pub title: String,
-    /// From 0 to 1, if it is known.
-    pub progress: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -71,12 +60,37 @@ pub struct Notice {
 pub struct Memory {
     /// Grows with every change, so that a page knows when to ask again.
     revision: watch::Sender<u64>,
-    jobs: Mutex<Vec<Job>>,
+    jobs: Mutex<Vec<jobs::Job>>,
+    ended: Mutex<Vec<jobs::Ended>>,
+    anki: Mutex<anki::Asked>,
+    versions: Mutex<updates::Known>,
+    fonts: OnceLock<Arc<Vec<fonts::Font>>>,
+    memento: OnceLock<bool>,
+    looked_around: AtomicBool,
+    /// When a page asked last.
+    seen: Mutex<Option<Instant>>,
 }
 
 impl Default for Memory {
     fn default() -> Self {
-        Self { revision: watch::channel(1).0, jobs: Mutex::default() }
+        Self {
+            revision: watch::channel(1).0,
+            jobs: Mutex::default(),
+            ended: Mutex::default(),
+            anki: Mutex::default(),
+            versions: Mutex::default(),
+            fonts: OnceLock::new(),
+            memento: OnceLock::new(),
+            looked_around: AtomicBool::new(false),
+            seen: Mutex::default(),
+        }
+    }
+}
+
+impl Memory {
+    /// Somebody looks at the settings, or did a moment ago.
+    fn is_watched(&self) -> bool {
+        self.seen.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(120))
     }
 }
 
@@ -97,17 +111,40 @@ impl App {
         let mut all = self.library.all();
         all.sort_by_key(|d| place(d.title()));
         let dictionaries = all.iter().map(|d| Installed { title: d.title().into(), contents: d.info.contents(), frequencies: d.has_frequencies() }).collect();
-        Facts { dictionaries, anki: Anki::default(), fonts: Arc::default(), nuvio: self.nuvio.describe(), waiting: None, config }
+        Facts {
+            dictionaries,
+            anki: self.settings.anki.lock().unwrap().anki.clone(),
+            fonts: self.settings.fonts.get().cloned().unwrap_or_default(),
+            busy: self.settings.jobs.lock().unwrap().iter().map(|j| j.id.clone()).collect(),
+            versions: self.versions(&config),
+            memento: self.settings.memento.get().copied().unwrap_or_default(),
+            config,
+        }
+    }
+
+    /// What this computer has. Finding the fonts takes a moment, so it is done once, when a page is opened for the first time.
+    fn look_around(self: &Arc<Self>) {
+        if !self.settings.looked_around.swap(true, Ordering::Relaxed) {
+            let app = self.clone();
+            tokio::task::spawn_blocking(move || {
+                let _ = app.settings.memento.set(crate::memento::find(None).is_some());
+                let _ = app.settings.fonts.set(Arc::new(fonts::installed()));
+                app.settings_changed();
+            });
+        }
     }
 
     fn describe_settings(&self) -> Value {
         // Taken first: a change in between is then seen as a new one.
         let revision = *self.settings.revision.borrow();
-        let notices: Vec<Notice> = self.problems().into_iter().map(|(level, text)| Notice { level, text: sentence(&text) }).collect();
+        let facts = self.facts(self.config());
+        let broken = facts.versions.broken.iter().map(|(_, text)| ("warning", text.clone()));
+        let news: Vec<Message> = self.settings.ended.lock().unwrap().iter().filter(|e| e.is_news()).map(|e| (e.level, e.text.clone())).collect();
+        let notices: Vec<Notice> = self.problems().into_iter().chain(broken).chain(news).map(|(level, text)| Notice { level, text: sentence(&text) }).collect();
         json!({
             "revision": revision,
             "version": env!("CARGO_PKG_VERSION"),
-            "pages": pages::describe(&self.facts(self.config())),
+            "pages": pages::describe(&facts),
             "markers": pages::markers(),
             "jobs": *self.settings.jobs.lock().unwrap(),
             "notices": notices,
@@ -139,6 +176,9 @@ impl App {
 
 /// Answers a request of a page.
 pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
+    *app.settings.seen.lock().unwrap() = Some(Instant::now());
+    app.look_around();
+    app.ask_anki();
     if let Some(after) = request["after"].as_u64().filter(|_| request["do"] == "get") {
         let mut news = app.settings.revision.subscribe();
         if tokio::time::timeout(Duration::from_secs(20), news.wait_for(|revision| *revision != after)).await.is_err() {
@@ -154,15 +194,22 @@ pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
         Ok(None) => {}
         Err(e) => answer["error"] = sentence(&format!("{e:#}")).into(),
     }
+    // The change may be about Anki.
+    app.ask_anki();
     let worker = app.clone();
     answer["settings"] = tokio::task::spawn_blocking(move || worker.describe_settings()).await.unwrap_or_default();
     answer
 }
 
-/// With a capital letter at the start and a full stop at the end.
+/// With a capital letter at the start and a full stop at the end. Names of files and programs stay as they are.
 fn sentence(text: &str) -> String {
     let text = text.trim();
-    let mut out: String = text.chars().take(1).flat_map(char::to_uppercase).chain(text.chars().skip(1)).collect();
+    let is_name = text.split_whitespace().next().is_some_and(|word| word.trim_end_matches([':', '.', ',']).contains(['.', '-', '/', '_']));
+    let mut out: String = if is_name {
+        text.into()
+    } else {
+        text.chars().take(1).flat_map(char::to_uppercase).chain(text.chars().skip(1)).collect()
+    };
     if !out.is_empty() && !out.ends_with(['.', '?', '…', ':']) {
         out.push('.');
     }
@@ -172,6 +219,8 @@ fn sentence(text: &str) -> String {
 /// Does what a request says. Answers with a message for the user, if there is something to say.
 fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
     let id = || r["id"].as_str().context("The request does not say which setting it is about");
+    let text = |name: &str| r[name].as_str().unwrap_or_default().trim();
+    let kanji = r["kanji"] == true;
     match r["do"].as_str().unwrap_or_default() {
         "get" => {}
         "set" => {
@@ -182,13 +231,69 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
             let id = id()?;
             app.change_config(false, |facts, text| reset(facts, text, id))?;
         }
-        "open" => {
-            let what = match r["what"].as_str() {
-                Some("config") => app.paths.config_file(),
-                Some("dictionaries") => app.paths.inbox(),
-                _ => bail!("There is nothing to open"),
-            };
-            crate::requests::open_file(what)?;
+        "add" => match id()? {
+            "dictionaries.order" => jobs::add_dictionary(app, text("value"))?,
+            "audio.sources" => {
+                let url = text("value");
+                pages::source_address(url)?;
+                let known = records::known_source(url);
+                let source = known.unwrap_or_else(|| {
+                    let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url));
+                    AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() }
+                });
+                let gives_lists = source.kind == SourceType::Json;
+                app.change_config(false, |facts, file| records::add_source(&facts.config, file, source))?;
+                if gives_lists {
+                    return Ok(Some("Added. The address gives a list of recordings".into()));
+                }
+            }
+            "keys.mpv" => app.change_config(false, |facts, file| records::add_command(&facts.config, file, text("value")))?,
+            _ => bail!("Nothing can be added there"),
+        },
+        "remove" => match id()? {
+            "dictionaries.order" => {
+                jobs::remove_dictionary(app, text("record"))?;
+                return Ok(Some(format!("{} was removed", text("record"))));
+            }
+            "audio.sources" => app.change_config(false, |_, file| records::remove_source(file, text("record")))?,
+            "keys.mpv" => app.change_config(false, |facts, file| records::remove_command(&facts.config, file, text("record")))?,
+            _ => bail!("Nothing can be removed there"),
+        },
+        "move" => {
+            let to = r["to"].as_u64().context("The request does not say where to")? as usize;
+            match id()? {
+                "dictionaries.order" => app.change_config(false, |facts, file| records::move_dictionary(facts, file, text("record"), to))?,
+                "audio.sources" => app.change_config(false, |_, file| records::move_source(file, text("record"), to))?,
+                _ => bail!("Nothing can be moved there"),
+            }
+        }
+        "free-dictionaries" => jobs::free_dictionaries(app)?,
+        "ask-anki" => app.ask_anki_again(),
+        "add-profile" => {
+            app.change_config(false, |facts, file| records::add_profile(&facts.config, file, text("value")))?;
+            return Ok(Some(format!("“{}” is in use now", text("value"))));
+        }
+        "rename-profile" => app.change_config(false, |facts, file| records::rename_profile(&facts.config, file, text("value")))?,
+        "remove-profile" => {
+            app.change_config(false, |facts, file| records::remove_profile(&facts.config, file))?;
+            return Ok(Some(format!("“{}” is in use now", app.config().anki.profile)));
+        }
+        "fill-fields" => app.change_config(false, |facts, file| records::fill_fields(facts, file, kanji))?,
+        "drop-fields" => app.change_config(false, |facts, file| records::drop_fields(facts, file, kanji))?,
+        "open" => jobs::open(app, text("what"))?,
+        "check-updates" => updates::check(app, false)?,
+        "update" => updates::check(app, true)?,
+        "import-memento" => {
+            let found = crate::memento::find(None).context("Memento was not found on this computer")?;
+            jobs::import_memento(app, found, r["dictionaries"] == true)?;
+        }
+        "start-over" => {
+            let kept = updates::start_over(app)?;
+            return Ok(Some(format!("Everything is back to the default. Your settings from before are in {kept}")));
+        }
+        "repair" => {
+            updates::copy_prompt(app)?;
+            return Ok(Some("The prompt is in the clipboard".into()));
         }
         other => bail!("The program does not know the request “{other}”"),
     }
@@ -253,6 +358,9 @@ fn change(facts: &Facts, text: &str, item: &Item, value: &Value) -> Result<Strin
         }
         Form::Name => {
             let new = texts().pop().unwrap_or_default();
+            if new.is_empty() {
+                bail!("A command needs a key. Remove it if you do not want it any more");
+            }
             if pages::at(&pages::tree(&facts.config), &edit::name(&["keys", "mpv", &new])).is_some() {
                 bail!("Another command has this key already");
             }
@@ -333,7 +441,6 @@ mod tests {
         Facts {
             config: Arc::new(parse(text).unwrap().config),
             dictionaries: vec![installed("JMdict [2026-03-29]", false), installed("Made up", true)],
-            nuvio: "Nuvio 0.1.45".into(),
             ..Facts::default()
         }
     }
@@ -534,6 +641,13 @@ disabled = ["JMdict"]
     }
 
     #[test]
+    fn the_source_from_the_start_can_come_back() {
+        let back = |text: &str| items(&facts(text)).into_iter().find(|i| i.id == "audio.back").map(|i| i.request["value"].clone());
+        assert_eq!(back(DEFAULT), None);
+        assert_eq!(back("[audio]\nsources = []"), Some(json!(Config::default().audio.sources[0].url)));
+    }
+
+    #[test]
     fn the_same_key_twice() {
         let facts = facts("[keys]\nsearch = \"control+d\"\n[keys.mpv]\n\"Ctrl+D\" = \"screenshot\"");
         let warning = |id: &str| items(&facts).into_iter().find(|i| i.id == id).unwrap().warning;
@@ -552,5 +666,7 @@ disabled = ["JMdict"]
             assert!(!item.title.is_empty() && !item.title.ends_with('.'), "{}: {}", item.id, item.title);
         }
         assert_eq!(sentence("cards are off"), "Cards are off.");
+        assert_eq!(sentence("config.toml: \"a.b\" is not a setting"), "config.toml: \"a.b\" is not a setting.");
+        assert_eq!(sentence("nuvio-memento 0.1.3 is out"), "nuvio-memento 0.1.3 is out.");
     }
 }

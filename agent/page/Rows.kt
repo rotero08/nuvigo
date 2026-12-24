@@ -1,15 +1,18 @@
 package nuviomemento.page
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -24,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -35,8 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.Slider
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.settings.SettingsNavigationRow
 import com.nuvio.app.features.settings.SettingsSwitchRow
 import kotlin.math.roundToInt
@@ -60,7 +66,7 @@ internal fun ItemRow(item: Item, wide: Boolean, markers: Map<String, List<Choice
             onCheckedChange = { Settings.set(item, JsonPrimitive(it)) },
         )
         "choice" -> {
-            ValueRow(item, wide, { open = true }) { Value(remember(item, value) { item.choices.find { it.value == value.text }?.title ?: value.text }.ifEmpty { "Not set" }, wide) }
+            ValueRow(item, wide, { open = true }) { Value(remember(item, value) { item.choices.find { it.value == value.text }?.title ?: value.text }.ifEmpty { "Not set" }) }
             if (open) ChoiceDialog(item, close)
         }
         "number" -> NumberRow(item, wide)
@@ -70,13 +76,13 @@ internal fun ItemRow(item: Item, wide: Boolean, markers: Map<String, List<Choice
         }
         "color" -> {
             ValueRow(item, wide, { open = true }) {
-                Value(value.text, wide)
-                readColor(value.text)?.let { Swatch(it, 24.dp) }
+                Value(value.text)
+                readColor(value.text)?.let { Swatch(it, 20.dp) }
             }
             if (open) ColorDialog(item, close)
         }
         "key" -> {
-            ValueRow(item, wide, { open = true }) { Keys(value.keys, wide) }
+            ValueRow(item, wide, { open = true }) { Keys(value.keys) }
             if (open) KeyDialog(item, close)
         }
         "action" -> ActionRow(item, wide)
@@ -93,10 +99,20 @@ private fun ValueRow(item: Item, wide: Boolean, onClick: () -> Unit, icon: Image
 )
 
 @Composable
-private fun Value(text: String, wide: Boolean, color: Color = MaterialTheme.nuvio.colors.textSecondary) = Text(
-    text, Modifier.widthIn(max = if (wide) 280.dp else 140.dp), color, style = MaterialTheme.typography.bodyMedium,
+private fun Value(text: String, color: Color = MaterialTheme.nuvio.colors.textSecondary, weight: FontWeight? = null) = Text(
+    text, Modifier.half(), color, fontWeight = weight, style = MaterialTheme.typography.bodyMedium,
     textAlign = TextAlign.End, overflow = TextOverflow.Ellipsis, maxLines = 1,
 )
+
+/** What can be pressed or moved, as Nuvio writes it. */
+@Composable
+internal fun Strong(text: String) = Value(text, MaterialTheme.nuvio.colors.accent, FontWeight.SemiBold)
+
+/** Leaves the other half of the row to the title. */
+private fun Modifier.half() = layout { measurable, constraints ->
+    val placeable = measurable.measure(if (constraints.hasBoundedWidth) constraints.copy(maxWidth = constraints.maxWidth / 2, minWidth = 0) else constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
 
 @Composable
 private fun NumberRow(item: Item, wide: Boolean) {
@@ -104,10 +120,22 @@ private fun NumberRow(item: Item, wide: Boolean) {
     val saved = Settings.value(item).number ?: scale.min ?: 0.0
     var moved by remember(item.id) { mutableStateOf<Double?>(null) }
     var open by remember(item.id) { mutableStateOf(false) }
-    ValueRow(item, wide, { open = true }) { Value(scale.shown(moved ?: saved), wide) }
-    if (scale.slides) {
+    if (!scale.slides) ValueRow(item, wide, { open = true }) { Value(scale.shown(saved)) }
+    else Column(
+        // Like Nuvio's rows with a slider, and like its other rows a button for the keyboard.
+        Modifier.fillMaxWidth().nuvioFocusBorder(RoundedCornerShape(NuvioTokens.Radius.card)).clickable(enabled = item.enabled) { open = true }
+            .padding(edge(wide), 14.dp, edge(wide), 6.dp).alpha(if (item.enabled) 1f else MaterialTheme.nuvio.opacity.medium),
+        Arrangement.spacedBy(8.dp),
+    ) {
         val (min, max) = scale.min!!.toFloat() to scale.max!!.toFloat()
         val steps = ((max - min) / scale.step).roundToInt() - 1
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                Text(item.title, color = MaterialTheme.nuvio.colors.textPrimary, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyLarge)
+                item.note?.let { Text(it, color = MaterialTheme.nuvio.colors.textMuted, style = MaterialTheme.typography.bodyMedium) }
+            }
+            Strong(scale.shown(moved ?: saved))
+        }
         Slider(
             value = (moved ?: saved).toFloat().coerceIn(min, max),
             onValueChange = { moved = scale.snap(it.toDouble()) },
@@ -118,7 +146,8 @@ private fun NumberRow(item: Item, wide: Boolean) {
             enabled = item.enabled,
             valueRange = min..max,
             steps = if (steps in 1..500) steps else 0,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = edge(wide)).pullUp(18.dp).semantics { contentDescription = item.title },
+            // Nuvio keeps the arrows for moving between rows, so the keyboard opens the row and types the number.
+            modifier = Modifier.fillMaxWidth().focusProperties { canFocus = false }.semantics { contentDescription = item.title },
         )
     }
     if (open) TextDialog(
@@ -141,10 +170,10 @@ private fun TextRow(item: Item, wide: Boolean, onClick: () -> Unit) {
     val lines = text.count { it == '\n' } + 1
     ValueRow(item, wide, onClick) {
         when {
-            text.isEmpty() -> Value(if (item.kind == "text") "Not set" else "Empty", wide, MaterialTheme.nuvio.colors.textMuted)
-            item.json["secret"].flag == true -> Value("•".repeat(8), wide)
-            lines > 1 -> Value("$lines lines", wide)
-            else -> Value(text, wide)
+            text.isEmpty() -> Value(if (item.kind == "text") "Not set" else "Empty", MaterialTheme.nuvio.colors.textMuted)
+            item.json["secret"].flag == true -> Value("•".repeat(8))
+            lines > 1 -> Value("$lines lines")
+            else -> Value(text)
         }
     }
 }
@@ -168,10 +197,10 @@ private fun TextItemDialog(item: Item, markers: Map<String, List<Choice>>, close
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Keys(keys: List<String>, wide: Boolean) {
+private fun Keys(keys: List<String>) {
     val tokens = MaterialTheme.nuvio
-    if (keys.isEmpty()) return Value("Off", wide, tokens.colors.textMuted)
-    FlowRow(Modifier.widthIn(max = if (wide) 320.dp else 160.dp), Arrangement.spacedBy(6.dp, Alignment.End), Arrangement.spacedBy(6.dp)) {
+    if (keys.isEmpty()) return Box(Modifier.heightIn(min = 30.dp), Alignment.CenterEnd) { Value("Off", tokens.colors.textMuted) }
+    FlowRow(Modifier.half(), Arrangement.spacedBy(6.dp, Alignment.End), Arrangement.spacedBy(6.dp)) {
         for (key in keys) Text(
             keyText(key),
             Modifier.background(tokens.colors.textPrimary.copy(alpha = tokens.opacity.hover), tokens.shapes.compactCard).padding(horizontal = 10.dp, vertical = 5.dp),
@@ -193,12 +222,12 @@ internal fun ActionRow(item: Item, wide: Boolean, icon: ImageVector? = null, don
     val act = { if (ask != null) step = "ask" else Settings.act(item, null, finish) }
     ValueRow(item, wide, { if (!busy) if (question.isNotEmpty()) step = "confirm" else act() }, icon) {
         if (busy) NuvioLoadingIndicator(Modifier.size(tokens.icons.sm))
-        if (icon == null) Text(button, color = tokens.colors.accent, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+        if (icon == null) Strong(button)
     }
     if (step == "confirm") ConfirmDialog(item.title, question, button, destructive = false, close = { step = "" }, act = act)
     if (step == "ask" && ask != null) TextDialog(
         ask["title"].text.ifEmpty { item.title }, null, start = ask["value"].text, close = { step = "" }, button = button, placeholder = ask["placeholder"].text,
-    ) { text, answered -> Settings.act(item, text) { finish(it); answered(it) } }
+    ) { text, answered -> Settings.act(item, text) { if (it == null) done?.invoke(); answered(it) } }
 }
 
 /** Nothing to press. A long text gets the whole width. */
@@ -243,8 +272,11 @@ private fun Remark(text: String, icon: ImageVector, color: Color, wide: Boolean)
 }
 
 /** Closes a part of the gap that the row above leaves. */
-private fun Modifier.pullUp(by: Dp) = layout { measurable, constraints ->
+private fun Modifier.pullUp(by: Dp) = shorter(by, up = true)
+
+/** Closes a part of the gap to what comes next, or with [up] to what is above. */
+internal fun Modifier.shorter(by: Dp, up: Boolean = false) = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
-    val up = by.roundToPx()
-    layout(placeable.width, (placeable.height - up).coerceAtLeast(0)) { placeable.place(0, -up) }
+    val less = by.roundToPx().coerceAtLeast(0)
+    layout(placeable.width, (placeable.height - less).coerceAtLeast(0)) { placeable.place(0, if (up) -less else 0) }
 }

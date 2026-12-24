@@ -292,14 +292,10 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
     let show = |name: &str, outcome: Result<Outcome>| {
         progress("");
         match outcome {
-            Ok(Outcome::Current) => println!("{name} is up to date"),
-            Ok(Outcome::Available(tag)) => println!("{name} {tag} is out"),
-            Ok(Outcome::Ready(tag)) => println!("{name} {tag} is ready and will be used from the next start"),
-            Ok(Outcome::Waiting(tag)) => println!("{name} {tag} is out. It is used once nuvio-memento has been checked with it"),
-            Ok(Outcome::Flagged(version, raised)) => {
-                println!("{}", flags::notice(paths, &version));
-                if settings.develops() {
-                    println!("Flags: {}\nThe prompt: nuvio-memento repair", flags::names(&raised));
+            Ok(outcome) => {
+                println!("{}", outcome.tell(paths, name));
+                if let (Outcome::Flagged(_, raised), true) = (&outcome, settings.develops()) {
+                    println!("Flags: {}\nThe prompt: nuvio-memento repair", flags::names(raised));
                 }
             }
             Err(e) => {
@@ -407,26 +403,17 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
 fn import_memento(paths: &Paths, folder: Option<PathBuf>, dictionaries: bool) -> Result<()> {
     let found = memento::find(folder.as_deref()).context("Memento's settings were not found. Add its folder to the command")?;
     println!("Reading {}", found.describe());
-    let file = paths.config_file();
-    config::ensure(&file)?;
-    let before = std::fs::read_to_string(&file)?;
-    let (mut text, notes) = memento::convert(&found, &before)?;
-    if dictionaries && found.dictionaries().is_file() {
-        let list = dict::import::memento(&found.dictionaries(), &paths.dictionaries(), &|text| progress(text))?;
+    let list = if dictionaries { found.import_dictionaries(paths, &|text| progress(text))? } else { None };
+    if let Some(list) = &list {
         progress("");
-        let off: toml_edit::Array = list.iter().filter(|d| !d.enabled).map(|d| d.title.as_str()).collect();
-        println!("Dictionaries: {}, {} of them off", list.len(), off.len());
-        text = config::set_in(&text, "dictionaries.disabled", off.into())?;
+        println!("Dictionaries: {}, {} of them off", list.len(), list.iter().filter(|d| !d.enabled).count());
     }
-    config::parse(&text)?;
-    if before != config::DEFAULT && before != text {
-        let kept = file.with_extension("before-import.toml");
-        std::fs::write(&kept, before)?;
+    let taken = found.import_settings(paths, list.as_deref())?;
+    if let Some(kept) = taken.kept {
         println!("Your settings from before are in {}", kept.display());
     }
-    config::write_atomic(&file, text.as_bytes())?;
-    println!("Settings: {}", file.display());
-    for note in notes {
+    println!("Settings: {}", paths.config_file().display());
+    for note in taken.notes {
         println!("{note}");
     }
     Ok(())

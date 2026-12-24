@@ -2,6 +2,7 @@ package nuviomemento.page
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,7 @@ import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +39,7 @@ import kotlinx.serialization.json.put
 
 internal val JsonElement?.text: String get() = (this as? JsonPrimitive)?.contentOrNull.orEmpty()
 internal val JsonElement?.flag: Boolean? get() = (this as? JsonPrimitive)?.booleanOrNull
-internal val JsonElement?.number: Double? get() = (this as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+internal val JsonElement?.number: Double? get() = (this as? JsonPrimitive)?.doubleOrNull?.takeIf { abs(it) <= 1e9 }
 internal val JsonElement?.entries: List<JsonElement> get() = (this as? JsonArray).orEmpty()
 internal val JsonElement?.objects: List<JsonObject> get() = entries.filterIsInstance<JsonObject>()
 internal val JsonElement?.keys: List<String> get() = (if (this is JsonArray) entries.map { it.text } else listOf(text)).filter { it.isNotBlank() }
@@ -79,7 +81,7 @@ internal class Job(json: JsonObject) {
 
 @Immutable
 internal class Notice(json: JsonObject) {
-    val error = json["level"].text == "error"
+    val level = json["level"].text.takeIf { it == "error" || it == "warning" }
     val text = json["text"].text
 }
 
@@ -151,6 +153,10 @@ internal object Settings {
     var silent by mutableStateOf(false)
         private set
 
+    /** What is news for the page. Good news can be closed, what is wrong stays until it is right. */
+    val notices get() = described?.notices.orEmpty().filter { it.text !in closed }
+    private val closed = mutableStateListOf<String>()
+
     /** What went wrong with a change, by the id of its item. */
     val problems = mutableStateMapOf<String, String>()
     private val changes = mutableStateMapOf<String, Change>()
@@ -188,16 +194,21 @@ internal object Settings {
 
     fun reset(item: Item, done: (String?) -> Unit) = send(item.id, request("reset") { put("id", item.id) }, done = done)
 
-    fun remove(list: Item, record: Record) =
-        send(list.id, request("remove") { put("id", list.id); put("record", record.id) }) { note(list.id, it) }
+    fun remove(list: Item, record: Record, done: () -> Unit) =
+        send(list.id, request("remove") { put("id", list.id); put("record", record.id) }) { note(list.id, it); if (it == null) done() }
 
-    fun move(list: Item, record: String, to: Int, done: () -> Unit = {}) =
+    /** [to] is the place it has afterwards. [done] is called in any case. */
+    fun move(list: Item, record: String, to: Int, done: () -> Unit) =
         send(list.id, request("move") { put("id", list.id); put("record", record); put("to", to) }) { note(list.id, it); done() }
 
     /** Sends what stands in an action, with the text it asked for. */
     fun act(action: Item, value: String? = null, done: (String?) -> Unit = { note(action.id, it) }) {
         val request = action.json["request"] as? JsonObject ?: return
         send(action.id, if (value == null) request else JsonObject(request + ("value" to JsonPrimitive(value))), done = done)
+    }
+
+    fun close(notice: Notice) {
+        closed += notice.text
     }
 
     fun note(id: String, problem: String?) {
@@ -220,7 +231,10 @@ internal object Settings {
 
     /** Answers can overtake each other. */
     private fun take(new: Described) {
-        if (new.revision >= (described?.revision ?: 0)) described = new
+        if (new.revision < (described?.revision ?: 0)) return
+        described = new
+        // The same thing can happen again later.
+        closed.retainAll(new.notices.map { it.text })
     }
 
     private fun request(what: String, more: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject { put("do", what); more() }

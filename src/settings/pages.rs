@@ -1,9 +1,10 @@
 //! What the settings pages show. Every setting of the default file has one item here, and a page
 //! that draws them needs to know none of them by name.
 
+use super::anki::{Contact, guesses, strangers};
 use super::item::{Choice, Form, Item, Kind, Record, State, number, same};
 use super::{Facts, keys};
-use crate::config::{self, AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, UpdateMode};
+use crate::config::{AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, UpdateMode};
 use crate::dict::store::matches;
 use crate::edit::{name, parts};
 use anyhow::{Result, bail};
@@ -509,7 +510,8 @@ impl Describe<'_> {
                 "More dictionaries",
                 vec![
                     Item::action("dictionaries.free", "Free dictionaries", "Download", json!({"do": "free-dictionaries"}))
-                        .note("JMdict for words and KANJIDIC for kanji, with English definitions."),
+                        .note("JMdict for words and KANJIDIC for kanji, with English definitions.")
+                        .only_if(!self.facts.busy.iter().any(|b| b == "free-dictionaries")),
                     Item::action("dictionaries.folder", "Dictionary folder", "Open", json!({"do": "open", "what": "dictionaries"}))
                         .note("Yomitan dictionaries (.zip) that you put there are added by themselves."),
                 ],
@@ -529,25 +531,42 @@ impl Describe<'_> {
         let c = &self.facts.config.anki;
         let on = c.enabled;
         let names: Vec<(&str, &str)> = c.profiles.keys().map(|n| (n.as_str(), n.as_str())).collect();
-        let mut page = Page::new("anki", "Cards", "Anki, and what goes on a card", "cards")
-            .group(
-                "connection",
-                "Connection",
-                vec![
-                    self.switch("anki.enabled", "Make cards with Anki").note("Anki has to be open, with the add-on AnkiConnect (2055492159)."),
-                    self.text("anki.url", "Address").code().placeholder("http://127.0.0.1:8765").checked(address).only_if(on),
-                    Item { secret: true, ..self.text("anki.api-key", "API key") }.note("Only if AnkiConnect is set to ask for one.").only_if(on),
-                ],
-            )
-            .group(
-                "profile",
-                "Profile",
-                vec![
-                    self.choice("anki.profile", "Profile", &names)
-                        .note("Each profile has its own decks, note types and fields. A key in the player changes to the next one.")
-                        .only_if(on),
-                ],
+        let mut connection = vec![
+            self.switch("anki.enabled", "Make cards with Anki").note("Anki has to be open, with the add-on AnkiConnect (2055492159)."),
+            self.text("anki.url", "Address").code().placeholder("http://127.0.0.1:8765").checked(address).only_if(on),
+            Item { secret: true, ..self.text("anki.api-key", "API key") }.note("Only if AnkiConnect is set to ask for one.").only_if(on),
+        ];
+        if on {
+            let (value, state, note) = match &self.facts.anki.contact {
+                None => ("Asking Anki", None, String::new()),
+                Some(Contact::Works) => ("Connected", Some(State::Ok), String::new()),
+                Some(Contact::Fails(why)) => ("Not connected", Some(State::Error), super::sentence(why)),
+            };
+            connection.insert(1, Item::info("anki.contact", "Connection", value, state).note(note));
+            connection.push(
+                Item::action("anki.ask", "Decks and note types", "Read again", json!({"do": "ask-anki"}))
+                    .note("They are read from Anki when this page is opened. This is for changes made since then."),
             );
+        }
+        let mut page = Page::new("anki", "Cards", "Anki, and what goes on a card", "cards").group("connection", "Connection", connection).group(
+            "profile",
+            "Profile",
+            vec![
+                self.choice("anki.profile", "Profile", &names)
+                    .note("Each profile has its own decks, note types and fields. A key in the player changes to the next one.")
+                    .only_if(on),
+                Item::action("anki.profile.add", "New profile", "Add", json!({"do": "add-profile"}))
+                    .note("It starts as a copy of this one.")
+                    .ask("Name of the new profile", "", "Sentences")
+                    .only_if(on && !names.is_empty()),
+                Item::action("anki.profile.rename", "Name of this profile", "Rename", json!({"do": "rename-profile"}))
+                    .ask("New name of the profile", &c.profile, "")
+                    .only_if(on && !names.is_empty()),
+                Item::action("anki.profile.remove", "This profile", "Remove", json!({"do": "remove-profile"}))
+                    .confirm(format!("Remove the profile “{}”? Its decks, note types and fields are forgotten. Cards in Anki stay.", c.profile))
+                    .only_if(on && names.len() > 1),
+            ],
+        );
         let Some(profile) = self.facts.config.anki_profile() else { return page };
         let own = |rest: &str| format!("{}.{rest}", name(&["anki", "profiles", &c.profile]));
         // Only the profile of the default file has defaults of its own. Others share what is no matter of taste.
@@ -599,6 +618,24 @@ impl Describe<'_> {
             item.markers = markers.into();
             let gone = fields.is_some_and(|f| !f.contains(field)) && !card.fields.get(field).is_none_or(String::is_empty);
             items.push(item.code().warn(gone.then(|| format!("“{}” has no field with this name.", card.model))).only_if(on));
+        }
+        let kanji = markers == "kanji";
+        let named: Vec<&str> = guesses(anki, card, kanji).into_iter().map(|g| g.0).collect();
+        if !named.is_empty() {
+            items.push(
+                Item::action(&format!("{place}.fill"), "Fill empty fields by their names", "Fill", json!({"do": "fill-fields", "kanji": kanji}))
+                    .note(format!("For {}.", named.join(", ")))
+                    .only_if(on),
+            );
+        }
+        let strange = strangers(anki, card);
+        if !strange.is_empty() {
+            items.push(
+                Item::action(&format!("{place}.drop"), "Fields of another note type", "Remove", json!({"do": "drop-fields", "kanji": kanji}))
+                    .note(format!("These are not in “{}”: {}.", card.model, strange.join(", ")))
+                    .confirm(format!("Remove what stands in these fields: {}?", strange.join(", ")))
+                    .only_if(on),
+            );
         }
         items
     }
@@ -666,7 +703,7 @@ impl Describe<'_> {
                 note: reqwest::Url::parse(&source.url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(),
                 items: vec![
                     own(self.text(&id("name"), "Name")).checked(something),
-                    own(self.text(&id("url"), "Address")).code().note("{term} and {reading} are filled in.").checked(address),
+                    own(self.text(&id("url"), "Address")).code().note("{term} and {reading} are filled in.").checked(source_address),
                     own(self.choice(&id("type"), "The address gives", &[("file", "The recording"), ("json", "A list of recordings, as for Yomitan")])),
                     own(self.text(&id("skip-md5"), "Not a recording").code().note("The MD5 of the file that some sites send when they do not have the word."))
                         .checked(md5),
@@ -686,6 +723,14 @@ impl Describe<'_> {
             ))),
             ..Item::new(Kind::Records, "audio.sources", "Sources")
         };
+        let mut items = vec![list];
+        // Whoever removed the source from the start would not find its address again.
+        for source in Config::default().audio.sources.iter().filter(|d| !sources.iter().any(|s| s.url == d.url)) {
+            items.push(
+                Item::action("audio.back", &source.name, "Add back", json!({"do": "add", "id": "audio.sources", "value": source.url}))
+                    .note("The source that was here at the start."),
+            );
+        }
         Page::new("audio", "Word audio", "Recordings of single words", "speaker")
             .group(
                 "playback",
@@ -695,7 +740,7 @@ impl Describe<'_> {
                     self.switch("popup.auto-play-audio", "Play the word by itself").note("As soon as the popup opens."),
                 ],
             )
-            .group("sources", "Sources", vec![list])
+            .group("sources", "Sources", items)
             .note("The first one that has the word is used. The others are in the menu of the speaker button.")
     }
 
@@ -704,18 +749,14 @@ impl Describe<'_> {
         for (id, title, keys) in KEYS {
             page = page.group(id, title, keys.iter().map(|(action, title, note)| self.key(action, title).note(*note)).collect());
         }
-        let commands = self.facts.config.keys.get("mpv");
-        let commands: BTreeMap<String, String> = match commands {
-            Some(config::KeyValue::Commands(all)) => all.clone(),
-            _ => BTreeMap::new(),
-        };
-        let records = commands.iter().map(|(key, command)| {
+        let records = self.facts.config.commands().enumerate().map(|(i, (key, command))| {
             let id = name(&["keys", "mpv", key]);
             let pressed = if key.is_empty() { json!([]) } else { json!([key]) };
             Record {
-                id: key.clone(),
-                title: command.clone(),
-                note: if key.is_empty() { "No key yet".into() } else { key.clone() },
+                // Its number, so that it stays open when its key changes.
+                id: i.to_string(),
+                title: command.into(),
+                note: if key.is_empty() { "No key yet".into() } else { key.into() },
                 items: vec![
                     Item { form: Form::Name, value: Some(pressed), ..Item::new(Kind::Key, format!("name:{id}"), "Key") },
                     self.text(&id, "Command").code().note("As in mpv's input.conf.").checked(something),
@@ -793,16 +834,16 @@ impl Describe<'_> {
 
     fn updates(&self) -> Page {
         let c = &self.facts.config.updates;
+        let versions = &self.facts.versions;
         let modes = [("auto", "Download them"), ("notify", "Tell me"), ("off", "Off")];
-        Page::new("updates", "Updates and files", "Versions, the settings file, and repairs", "update")
+        let mut page = Page::new("updates", "Updates and files", "Versions, the settings file, and starting over", "update")
             .group("versions", "Versions", self.versions())
             .group(
                 "updating",
                 "New versions",
                 vec![
                     self.choice("updates.self", "nuvio-memento", &modes),
-                    self.choice("updates.nuvio", "Nuvio", &modes)
-                        .note("Downloaded versions are used from the next start. The study tools are checked in them first."),
+                    self.choice("updates.nuvio", "Nuvio", &modes).note("A new Nuvio is used from the next start, once nuvio-memento works with it."),
                     self.number("updates.check-every-hours", "Look every", 1.0, 168.0, 1.0)
                         .unit("hours")
                         .only_if(c.app != UpdateMode::Off || c.nuvio != UpdateMode::Off),
@@ -810,7 +851,7 @@ impl Describe<'_> {
                         .code()
                         .placeholder("The newest one")
                         .checked(nuvio_path)
-                        .note("The path of its program, or “flatpak”. Empty: the newest one on this computer."),
+                        .note(format!("The path of its program, or “flatpak”. Empty: the newest one on this computer. In use now: {}.", versions.place)),
                 ],
             )
             .group(
@@ -818,21 +859,61 @@ impl Describe<'_> {
                 "Files",
                 vec![
                     Item::action("files.config", "Settings file", "Open", json!({"do": "open", "what": "config"}))
-                        .note("Everything on these pages is saved there, and changes you make in it apply at once."),
+                        .note("Everything on these pages is saved in config.toml, and changes you make in it apply at once."),
+                    Item::action("files.log", "Log", "Open", json!({"do": "open", "what": "log"}))
+                        .note("What the program did, for when something does not work."),
+                    Item::action("files.start-over", "Default settings", "Reset everything", json!({"do": "start-over"}))
+                        .confirm("Set everything back to the default, also the profiles for cards? Your settings from now are kept in a file next to it."),
                 ],
-            )
-    }
-}
-
-impl Describe<'_> {
-    fn versions(&self) -> Vec<Item> {
-        let mut items = vec![
-            Item::info("updates.version.self", "nuvio-memento", env!("CARGO_PKG_VERSION"), None),
-            Item::info("updates.version.nuvio", "Nuvio", self.facts.nuvio.clone(), None),
-        ];
-        if let Some(waiting) = &self.facts.waiting {
-            items.push(Item::info("updates.waiting", "A newer Nuvio", waiting.clone(), Some(State::Warning)));
+            );
+        if self.facts.memento {
+            let free = !self.facts.busy.iter().any(|b| b == "memento");
+            let question = "Your settings here are replaced, and kept in a file next to the new one.";
+            page = page
+                .group(
+                    "memento",
+                    "Memento",
+                    vec![
+                        Item::action("memento.all", "Settings and dictionaries", "Import", json!({"do": "import-memento", "dictionaries": true}))
+                            .confirm(format!("Take over the settings, profiles and dictionaries of Memento? {question}"))
+                            .only_if(free),
+                        Item::action("memento.settings", "Only the settings", "Import", json!({"do": "import-memento"}))
+                            .confirm(format!("Take over the settings and profiles of Memento? {question}"))
+                            .only_if(free),
+                    ],
+                )
+                .note("Memento is on this computer. It is only read, never changed.");
         }
+        page
+    }
+
+    fn versions(&self) -> Vec<Item> {
+        let v = &self.facts.versions;
+        let [own, nuvio] = &v.news;
+        let row = |id: &str, title: &str, version: &str, news: &Option<(String, Option<State>)>| {
+            let (note, state) = news.clone().unwrap_or_default();
+            Item::info(id, title, version, state).note(note)
+        };
+        let mut items =
+            vec![row("updates.version.self", "nuvio-memento", env!("CARGO_PKG_VERSION"), own), row("updates.version.nuvio", "Nuvio", &v.nuvio, nuvio)];
+        if let Some((version, text)) = &v.broken {
+            items.push(Item::info("updates.broken", &format!("Nuvio {version}"), "Not supported yet", Some(State::Warning)).note(super::sentence(text)));
+        }
+        if !v.flags.is_empty() {
+            items.push(
+                Item::action("updates.repair", "Prompt for the repair", "Copy", json!({"do": "repair"}))
+                    .note(format!("For an AI agent like Claude Code or Codex. Raised flags in {}.", v.flags.join("; "))),
+            );
+        }
+        let free = !self.facts.busy.iter().any(|b| b == super::updates::JOB);
+        if !v.offers.is_empty() {
+            items.push(Item::action("updates.fetch", &v.offers.join(" and "), "Update now", json!({"do": "update"})).only_if(free));
+        }
+        items.push(
+            Item::action("updates.check", "Look for new versions", "Check now", json!({"do": "check-updates"}))
+                .note(format!("Last time: {}.", v.checked.to_lowercase()))
+                .only_if(free),
+        );
         items
     }
 }
@@ -960,6 +1041,14 @@ fn something(text: &str) -> Result<()> {
 fn address(text: &str) -> Result<()> {
     if !(text.starts_with("http://") || text.starts_with("https://")) {
         bail!("“{text}” is not an address. It has to start with http:// or https://");
+    }
+    Ok(())
+}
+
+pub fn source_address(text: &str) -> Result<()> {
+    address(text)?;
+    if !["{term}", "{expression}", "{reading}"].iter().any(|marker| text.contains(marker)) {
+        bail!("“{text}” would give the same for every word. Put {{term}} where the word goes");
     }
     Ok(())
 }
