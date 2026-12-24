@@ -346,6 +346,21 @@ def sources(page):
 
 
 @check
+def commands(page):
+    """Keys for commands of mpv, a list that is empty at first."""
+    page.start("Keys")
+    none, add = page.reach("Nothing here yet"), page.reach("Add a command")
+    report("an empty list fills its card", none["right"] - none["left"] > 800, none)
+    page.click("Add a command")
+    page.write("screenshot")
+    page.hands.key("Return")
+    page.shows("the list makes room", "Add a command", gone=True)
+    page.shows("for the new command", "Remove")
+    page.picture("command")
+    report("and saved without a key", until(lambda: page.program.saved("keys", "mpv") == {"": "screenshot"}), page.program.saved("keys", "mpv"))
+
+
+@check
 def profiles(page):
     """Actions that ask for a text or for a confirmation first."""
     page.start("Cards")
@@ -502,6 +517,7 @@ def tidings(page):
     page.program.jobs = [{"id": "a", "title": "Adding JMdict", "progress": 0.4}, {"id": "b", "title": "Downloading", "progress": None}]
     page.program.news()
     page.start()
+    page.hands.click(4, 20)  # the list of pages stays where it was, and they are at its top
     page.shows("notices are on top", "Line 12 of the settings file cannot be read.")
     page.shows("jobs too, with how far they are", "40%")
     page.picture("tidings")
