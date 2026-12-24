@@ -29,6 +29,7 @@ NUVIO = "0.1.45-beta"
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent / ".toolchain"
 CLASSES = HERE / "build" / "classes"
+PROBE = HERE.parent / "tests" / "settings"
 
 
 def run(*command, **more):
@@ -109,6 +110,12 @@ def program(folder):
     return [own, *sorted(j for j in own.parent.glob("*.jar") if j != own)]
 
 
+def pack(java, name, manifest, folder, *parts):
+    jar = HERE / "build" / name
+    run(java / "jar", "--create", "--file", jar, "--manifest", manifest, "--date", "2026-01-01T00:00:00Z", "-C", folder, *parts)
+    print(f"{jar}, {jar.stat().st_size // 1000} kB")
+
+
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--version", default=NUVIO)
@@ -127,7 +134,8 @@ def main():
     run(*javac, "-d", CLASSES, *sorted(HERE.glob("src/**/*.java")))
     plugin = "plugin:androidx.compose.compiler.plugins.kotlin"
     run(
-        java / "java", "-Xmx768m", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
+        # It is over before Java's second compiler would pay off.
+        java / "java", "-Xmx768m", "-XX:TieredStopAtLevel=1", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow",
         "-cp", compiler / "lib/kotlin-preloader.jar", "org.jetbrains.kotlin.preloading.Preloader",
         "-cp", compiler / "lib/kotlin-compiler.jar", "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
         "-no-stdlib", "-Xjdk-release=24", "-nowarn", "-cp", f"{path}{os.pathsep}{CLASSES}", "-d", CLASSES,
@@ -138,9 +146,10 @@ def main():
     )
     run(*javac, "-cp", CLASSES, "-d", HERE / "build/tools", *sorted(HERE.glob("tools/**/*.java")))
     run(java / "java", "-cp", os.pathsep.join(map(str, (HERE / "build/tools", CLASSES, path))), "nuviomemento.agent.Collect", CLASSES)
-    jar = HERE / "build/agent.jar"
-    run(java / "jar", "--create", "--file", jar, "--manifest", HERE / "manifest.mf", "--date", "2026-01-01T00:00:00Z", "-C", CLASSES, "nuviomemento")
-    print(f"{jar}, {jar.stat().st_size // 1000} kB")
+    pack(java, "agent.jar", HERE / "manifest.mf", CLASSES, "nuviomemento")
+    # Only for tests/settings/check.py.
+    run(*javac, "-cp", path, "-d", HERE / "build/probe", PROBE / "Probe.java")
+    pack(java, "probe.jar", PROBE / "manifest.mf", HERE / "build/probe", ".")
 
 
 if __name__ == "__main__":
