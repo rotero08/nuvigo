@@ -210,7 +210,7 @@ fn convert_values(old: &BTreeMap<String, String>, anki: &Value, text: &str) -> R
     set_sources(&mut document, old);
 
     if on("ocr/enable") == Some(true) {
-        notes.push("Reading text from the picture: set the command for it under [ocr]".to_string());
+        notes.push("Reading text in the picture: choose the program for it again, in the settings under Player or in config.toml under [ocr]".to_string());
     }
     Ok((document.to_string(), notes))
 }
@@ -448,7 +448,8 @@ mod tests {
             {"name": "Second one", "host": "http://localhost", "port": "8766", "tags": ["memento"], "duplicate": 0, "audio-pad-end": 0.5, "screenshot": 2, "ex-glos": ["JMnedict"],
              "term": {"deck": "D", "model": "M", "fields": {"Word": "{expression}"}}},
         ]});
-        let (text, _) = convert_values(&read_ini(ini), &anki, config::DEFAULT).unwrap();
+        let (text, _) = convert_values(&read_ini(ini), &anki, &format!("{}\n[developer]\nproject = \"/source\"\n", config::DEFAULT)).unwrap();
+        assert!(parse(&text).unwrap().config.develops(), "the section for developers is gone");
         let loaded = parse(&text).unwrap();
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
         let c = loaded.config;

@@ -9,11 +9,14 @@ pub mod fonts;
 pub mod item;
 pub mod jobs;
 pub mod keys;
+#[cfg(test)]
+mod live;
 pub mod pages;
 pub mod records;
+pub mod updates;
 
-use crate::app::App;
-use crate::config::{self, Config, SourceType};
+use crate::app::{App, Message};
+use crate::config::{self, AudioSource, Config, SourceType};
 use crate::dict::store::matches;
 use crate::edit::{self, Edit};
 use anyhow::{Context, Result, anyhow, bail};
@@ -35,10 +38,9 @@ pub struct Facts {
     pub fonts: Arc<Vec<fonts::Font>>,
     /// The jobs that are under way.
     pub busy: Vec<String>,
-    /// The Nuvio that is running.
-    pub nuvio: String,
-    /// What to say about a newer Nuvio that the study tools cannot work in.
-    pub waiting: Option<String>,
+    pub versions: updates::Versions,
+    /// Memento is on this computer, so its settings can be taken over.
+    pub memento: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -61,8 +63,10 @@ pub struct Memory {
     jobs: Mutex<Vec<jobs::Job>>,
     ended: Mutex<Vec<jobs::Ended>>,
     anki: Mutex<anki::Asked>,
+    versions: Mutex<updates::Known>,
     fonts: OnceLock<Arc<Vec<fonts::Font>>>,
-    reading_fonts: AtomicBool,
+    memento: OnceLock<bool>,
+    looked_around: AtomicBool,
     /// When a page asked last.
     seen: Mutex<Option<Instant>>,
 }
@@ -74,8 +78,10 @@ impl Default for Memory {
             jobs: Mutex::default(),
             ended: Mutex::default(),
             anki: Mutex::default(),
+            versions: Mutex::default(),
             fonts: OnceLock::new(),
-            reading_fonts: AtomicBool::new(false),
+            memento: OnceLock::new(),
+            looked_around: AtomicBool::new(false),
             seen: Mutex::default(),
         }
     }
@@ -110,17 +116,18 @@ impl App {
             anki: self.settings.anki.lock().unwrap().anki.clone(),
             fonts: self.settings.fonts.get().cloned().unwrap_or_default(),
             busy: self.settings.jobs.lock().unwrap().iter().map(|j| j.id.clone()).collect(),
-            nuvio: self.nuvio.describe(),
-            waiting: None,
+            versions: self.versions(&config),
+            memento: self.settings.memento.get().copied().unwrap_or_default(),
             config,
         }
     }
 
-    /// Finding the fonts takes a moment, so it is done once, when a page is opened for the first time.
-    fn read_fonts(self: &Arc<Self>) {
-        if !self.settings.reading_fonts.swap(true, Ordering::Relaxed) {
+    /// What this computer has. Finding the fonts takes a moment, so it is done once, when a page is opened for the first time.
+    fn look_around(self: &Arc<Self>) {
+        if !self.settings.looked_around.swap(true, Ordering::Relaxed) {
             let app = self.clone();
             tokio::task::spawn_blocking(move || {
+                let _ = app.settings.memento.set(crate::memento::find(None).is_some());
                 let _ = app.settings.fonts.set(Arc::new(fonts::installed()));
                 app.settings_changed();
             });
@@ -130,14 +137,14 @@ impl App {
     fn describe_settings(&self) -> Value {
         // Taken first: a change in between is then seen as a new one.
         let revision = *self.settings.revision.borrow();
-        let ended = self.settings.ended.lock().unwrap();
-        let news = ended.iter().filter(|e| e.is_news()).map(|e| (e.level, e.text.clone()));
-        let notices: Vec<Notice> = self.problems().into_iter().chain(news).map(|(level, text)| Notice { level, text: sentence(&text) }).collect();
-        drop(ended);
+        let facts = self.facts(self.config());
+        let broken = facts.versions.broken.iter().map(|(_, text)| ("warning", text.clone()));
+        let news: Vec<Message> = self.settings.ended.lock().unwrap().iter().filter(|e| e.is_news()).map(|e| (e.level, e.text.clone())).collect();
+        let notices: Vec<Notice> = self.problems().into_iter().chain(broken).chain(news).map(|(level, text)| Notice { level, text: sentence(&text) }).collect();
         json!({
             "revision": revision,
             "version": env!("CARGO_PKG_VERSION"),
-            "pages": pages::describe(&self.facts(self.config())),
+            "pages": pages::describe(&facts),
             "markers": pages::markers(),
             "jobs": *self.settings.jobs.lock().unwrap(),
             "notices": notices,
@@ -170,7 +177,7 @@ impl App {
 /// Answers a request of a page.
 pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
     *app.settings.seen.lock().unwrap() = Some(Instant::now());
-    app.read_fonts();
+    app.look_around();
     app.ask_anki();
     if let Some(after) = request["after"].as_u64().filter(|_| request["do"] == "get") {
         let mut news = app.settings.revision.subscribe();
@@ -194,10 +201,15 @@ pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
     answer
 }
 
-/// With a capital letter at the start and a full stop at the end.
+/// With a capital letter at the start and a full stop at the end. Names of files and programs stay as they are.
 fn sentence(text: &str) -> String {
     let text = text.trim();
-    let mut out: String = text.chars().take(1).flat_map(char::to_uppercase).chain(text.chars().skip(1)).collect();
+    let is_name = text.split_whitespace().next().is_some_and(|word| word.trim_end_matches([':', '.', ',']).contains(['.', '-', '/', '_']));
+    let mut out: String = if is_name {
+        text.into()
+    } else {
+        text.chars().take(1).flat_map(char::to_uppercase).chain(text.chars().skip(1)).collect()
+    };
     if !out.is_empty() && !out.ends_with(['.', '?', '…', ':']) {
         out.push('.');
     }
@@ -224,9 +236,14 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
             "audio.sources" => {
                 let url = text("value");
                 pages::source_address(url)?;
-                let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url));
-                app.change_config(false, |facts, text| records::add_source(&facts.config, text, url, kind))?;
-                if kind == SourceType::Json {
+                let known = records::known_source(url);
+                let source = known.unwrap_or_else(|| {
+                    let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url));
+                    AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() }
+                });
+                let gives_lists = source.kind == SourceType::Json;
+                app.change_config(false, |facts, file| records::add_source(&facts.config, file, source))?;
+                if gives_lists {
                     return Ok(Some("Added. The address gives a list of recordings".into()));
                 }
             }
@@ -264,6 +281,20 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
         "fill-fields" => app.change_config(false, |facts, file| records::fill_fields(facts, file, kanji))?,
         "drop-fields" => app.change_config(false, |facts, file| records::drop_fields(facts, file, kanji))?,
         "open" => jobs::open(app, text("what"))?,
+        "check-updates" => updates::check(app, false)?,
+        "update" => updates::check(app, true)?,
+        "import-memento" => {
+            let found = crate::memento::find(None).context("Memento was not found on this computer")?;
+            jobs::import_memento(app, found, r["dictionaries"] == true)?;
+        }
+        "start-over" => {
+            let kept = updates::start_over(app)?;
+            return Ok(Some(format!("Everything is back to the default. Your settings from before are in {kept}")));
+        }
+        "repair" => {
+            updates::copy_prompt(app)?;
+            return Ok(Some("The prompt is in the clipboard".into()));
+        }
         other => bail!("The program does not know the request “{other}”"),
     }
     Ok(None)
@@ -410,7 +441,6 @@ mod tests {
         Facts {
             config: Arc::new(parse(text).unwrap().config),
             dictionaries: vec![installed("JMdict [2026-03-29]", false), installed("Made up", true)],
-            nuvio: "Nuvio 0.1.45".into(),
             ..Facts::default()
         }
     }
@@ -611,6 +641,13 @@ disabled = ["JMdict"]
     }
 
     #[test]
+    fn the_source_from_the_start_can_come_back() {
+        let back = |text: &str| items(&facts(text)).into_iter().find(|i| i.id == "audio.back").map(|i| i.request["value"].clone());
+        assert_eq!(back(DEFAULT), None);
+        assert_eq!(back("[audio]\nsources = []"), Some(json!(Config::default().audio.sources[0].url)));
+    }
+
+    #[test]
     fn the_same_key_twice() {
         let facts = facts("[keys]\nsearch = \"control+d\"\n[keys.mpv]\n\"Ctrl+D\" = \"screenshot\"");
         let warning = |id: &str| items(&facts).into_iter().find(|i| i.id == id).unwrap().warning;
@@ -629,5 +666,7 @@ disabled = ["JMdict"]
             assert!(!item.title.is_empty() && !item.title.ends_with('.'), "{}: {}", item.id, item.title);
         }
         assert_eq!(sentence("cards are off"), "Cards are off.");
+        assert_eq!(sentence("config.toml: \"a.b\" is not a setting"), "config.toml: \"a.b\" is not a setting.");
+        assert_eq!(sentence("nuvio-memento 0.1.3 is out"), "nuvio-memento 0.1.3 is out.");
     }
 }

@@ -723,6 +723,14 @@ impl Describe<'_> {
             ))),
             ..Item::new(Kind::Records, "audio.sources", "Sources")
         };
+        let mut items = vec![list];
+        // Whoever removed the source from the start would not find its address again.
+        for source in Config::default().audio.sources.iter().filter(|d| !sources.iter().any(|s| s.url == d.url)) {
+            items.push(
+                Item::action("audio.back", &source.name, "Add back", json!({"do": "add", "id": "audio.sources", "value": source.url}))
+                    .note("The source that was here at the start."),
+            );
+        }
         Page::new("audio", "Word audio", "Recordings of single words", "speaker")
             .group(
                 "playback",
@@ -732,7 +740,7 @@ impl Describe<'_> {
                     self.switch("popup.auto-play-audio", "Play the word by itself").note("As soon as the popup opens."),
                 ],
             )
-            .group("sources", "Sources", vec![list])
+            .group("sources", "Sources", items)
             .note("The first one that has the word is used. The others are in the menu of the speaker button.")
     }
 
@@ -826,16 +834,16 @@ impl Describe<'_> {
 
     fn updates(&self) -> Page {
         let c = &self.facts.config.updates;
+        let versions = &self.facts.versions;
         let modes = [("auto", "Download them"), ("notify", "Tell me"), ("off", "Off")];
-        Page::new("updates", "Updates and files", "Versions, the settings file, and repairs", "update")
+        let mut page = Page::new("updates", "Updates and files", "Versions, the settings file, and starting over", "update")
             .group("versions", "Versions", self.versions())
             .group(
                 "updating",
                 "New versions",
                 vec![
                     self.choice("updates.self", "nuvio-memento", &modes),
-                    self.choice("updates.nuvio", "Nuvio", &modes)
-                        .note("Downloaded versions are used from the next start. The study tools are checked in them first."),
+                    self.choice("updates.nuvio", "Nuvio", &modes).note("A new Nuvio is used from the next start, once nuvio-memento works with it."),
                     self.number("updates.check-every-hours", "Look every", 1.0, 168.0, 1.0)
                         .unit("hours")
                         .only_if(c.app != UpdateMode::Off || c.nuvio != UpdateMode::Off),
@@ -843,7 +851,7 @@ impl Describe<'_> {
                         .code()
                         .placeholder("The newest one")
                         .checked(nuvio_path)
-                        .note("The path of its program, or “flatpak”. Empty: the newest one on this computer."),
+                        .note(format!("The path of its program, or “flatpak”. Empty: the newest one on this computer. In use now: {}.", versions.place)),
                 ],
             )
             .group(
@@ -851,21 +859,61 @@ impl Describe<'_> {
                 "Files",
                 vec![
                     Item::action("files.config", "Settings file", "Open", json!({"do": "open", "what": "config"}))
-                        .note("Everything on these pages is saved there, and changes you make in it apply at once."),
+                        .note("Everything on these pages is saved in config.toml, and changes you make in it apply at once."),
+                    Item::action("files.log", "Log", "Open", json!({"do": "open", "what": "log"}))
+                        .note("What the program did, for when something does not work."),
+                    Item::action("files.start-over", "Default settings", "Reset everything", json!({"do": "start-over"}))
+                        .confirm("Set everything back to the default, also the profiles for cards? Your settings from now are kept in a file next to it."),
                 ],
-            )
-    }
-}
-
-impl Describe<'_> {
-    fn versions(&self) -> Vec<Item> {
-        let mut items = vec![
-            Item::info("updates.version.self", "nuvio-memento", env!("CARGO_PKG_VERSION"), None),
-            Item::info("updates.version.nuvio", "Nuvio", self.facts.nuvio.clone(), None),
-        ];
-        if let Some(waiting) = &self.facts.waiting {
-            items.push(Item::info("updates.waiting", "A newer Nuvio", waiting.clone(), Some(State::Warning)));
+            );
+        if self.facts.memento {
+            let free = !self.facts.busy.iter().any(|b| b == "memento");
+            let question = "Your settings here are replaced, and kept in a file next to the new one.";
+            page = page
+                .group(
+                    "memento",
+                    "Memento",
+                    vec![
+                        Item::action("memento.all", "Settings and dictionaries", "Import", json!({"do": "import-memento", "dictionaries": true}))
+                            .confirm(format!("Take over the settings, profiles and dictionaries of Memento? {question}"))
+                            .only_if(free),
+                        Item::action("memento.settings", "Only the settings", "Import", json!({"do": "import-memento"}))
+                            .confirm(format!("Take over the settings and profiles of Memento? {question}"))
+                            .only_if(free),
+                    ],
+                )
+                .note("Memento is on this computer. It is only read, never changed.");
         }
+        page
+    }
+
+    fn versions(&self) -> Vec<Item> {
+        let v = &self.facts.versions;
+        let [own, nuvio] = &v.news;
+        let row = |id: &str, title: &str, version: &str, news: &Option<(String, Option<State>)>| {
+            let (note, state) = news.clone().unwrap_or_default();
+            Item::info(id, title, version, state).note(note)
+        };
+        let mut items =
+            vec![row("updates.version.self", "nuvio-memento", env!("CARGO_PKG_VERSION"), own), row("updates.version.nuvio", "Nuvio", &v.nuvio, nuvio)];
+        if let Some((version, text)) = &v.broken {
+            items.push(Item::info("updates.broken", &format!("Nuvio {version}"), "Not supported yet", Some(State::Warning)).note(super::sentence(text)));
+        }
+        if !v.flags.is_empty() {
+            items.push(
+                Item::action("updates.repair", "Prompt for the repair", "Copy", json!({"do": "repair"}))
+                    .note(format!("For an AI agent like Claude Code or Codex. Raised flags in {}.", v.flags.join("; "))),
+            );
+        }
+        let free = !self.facts.busy.iter().any(|b| b == super::updates::JOB);
+        if !v.offers.is_empty() {
+            items.push(Item::action("updates.fetch", &v.offers.join(" and "), "Update now", json!({"do": "update"})).only_if(free));
+        }
+        items.push(
+            Item::action("updates.check", "Look for new versions", "Check now", json!({"do": "check-updates"}))
+                .note(format!("Last time: {}.", v.checked.to_lowercase()))
+                .only_if(free),
+        );
         items
     }
 }

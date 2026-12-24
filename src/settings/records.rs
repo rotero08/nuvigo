@@ -2,7 +2,7 @@
 //! these changes the text of the config file.
 
 use super::{Facts, anki, pages, short_name};
-use crate::config::{CardModel, Config, SourceType};
+use crate::config::{AudioSource, CardModel, Config, DEFAULT, SourceType};
 use crate::dict::store::matches;
 use crate::edit::Edit;
 use anyhow::{Context, Result, bail};
@@ -21,6 +21,13 @@ fn shift<T>(all: &mut Vec<T>, from: usize, to: usize) -> Result<()> {
     let one = all.remove(from);
     all.insert(to.min(all.len()), one);
     Ok(())
+}
+
+/// The default file. The section for developers stays, because nobody would know that it is gone.
+pub fn all_defaults(text: &str) -> String {
+    let (Ok(mut new), Ok(old)) = (Edit::new(DEFAULT), Edit::new(text)) else { return DEFAULT.into() };
+    new.carry_over(&old, "developer");
+    new.text()
 }
 
 // ---- Dictionaries ----
@@ -49,18 +56,29 @@ pub fn move_dictionary(facts: &Facts, text: &str, title: &str, to: usize) -> Res
 
 // ---- Word audio ----
 
-pub fn add_source(config: &Config, text: &str, url: &str, kind: SourceType) -> Result<String> {
-    let url = url.trim();
-    pages::source_address(url)?;
-    let address = reqwest::Url::parse(url).ok();
-    let host = address.as_ref().and_then(|a| Some((a.host_str()?, a.port())));
-    let name = host.map_or_else(|| "Source".into(), |(host, port)| port.map_or(host.to_string(), |port| format!("{host}:{port}")));
-    let mut source = Table::new();
-    source["name"] = toml_edit::value(another_name(&name, |n| config.audio.sources.iter().any(|s| s.name == n)));
-    source["url"] = toml_edit::value(url);
-    source["type"] = toml_edit::value(if kind == SourceType::Json { "json" } else { "file" });
+/// The source of the default file with this address.
+pub fn known_source(url: &str) -> Option<AudioSource> {
+    Config::default().audio.sources.into_iter().find(|s| s.url == url)
+}
+
+/// A new one, called after its site if it has no name.
+pub fn add_source(config: &Config, text: &str, source: AudioSource) -> Result<String> {
+    pages::source_address(&source.url)?;
+    let site = || {
+        let address = reqwest::Url::parse(&source.url).ok()?;
+        let host = address.host_str()?.to_string();
+        Some(address.port().map_or(host.clone(), |port| format!("{host}:{port}")))
+    };
+    let name = if source.name.is_empty() { site().unwrap_or_else(|| "Source".into()) } else { source.name.clone() };
+    let mut new = Table::new();
+    new["name"] = toml_edit::value(another_name(&name, |n| config.audio.sources.iter().any(|s| s.name == n)));
+    new["url"] = toml_edit::value(&source.url);
+    new["type"] = toml_edit::value(if source.kind == SourceType::Json { "json" } else { "file" });
+    if !source.skip_md5.is_empty() {
+        new["skip-md5"] = toml_edit::value(&source.skip_md5);
+    }
     change_sources(text, |all| {
-        all.push(source);
+        all.push(new);
         Ok(())
     })
 }
@@ -195,7 +213,7 @@ pub fn drop_fields(facts: &Facts, text: &str, kanji: bool) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{DEFAULT, parse};
+    use crate::config::parse;
     use crate::settings::Installed;
     use std::sync::Arc;
 
@@ -224,11 +242,22 @@ mod tests {
     }
 
     #[test]
+    fn starting_over_keeps_the_section_for_developers() {
+        let own = DEFAULT.replace("width = 500", "width = 600") + "\n# mine\n[developer]\nproject = \"/source\"\n";
+        let text = all_defaults(&own);
+        assert_eq!(text, DEFAULT.to_string() + "\n# mine\n[developer]\nproject = \"/source\"\n");
+        assert!(config(&text).develops());
+        assert_eq!((all_defaults(DEFAULT).as_str(), all_defaults("[popup").as_str()), (DEFAULT, DEFAULT));
+    }
+
+    #[test]
     fn sources_come_and_go() {
         let names = |text: &str| config(text).audio.sources.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
         let url = "http://localhost:5050/?term={term}&reading={reading}";
-        let one = add_source(&config(DEFAULT), DEFAULT, url, SourceType::Json).unwrap();
-        let two = add_source(&config(&one), &one, url, SourceType::File).unwrap();
+        let add =
+            |text: &str, url: &str, kind| add_source(&config(text), text, AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() });
+        let one = add(DEFAULT, url, SourceType::Json).unwrap();
+        let two = add(&one, url, SourceType::File).unwrap();
         assert_eq!(names(&two), ["JapanesePod101", "localhost:5050", "localhost:5050 2"]);
         let new = &config(&two).audio.sources[1];
         assert_eq!((new.url.as_str(), new.kind, new.skip_md5.as_str()), (url, SourceType::Json, ""));
@@ -244,8 +273,13 @@ mod tests {
         let none = ["0", "0", "0"].iter().fold(two, |text, number| remove_source(&text, number).unwrap());
         assert!(names(&none).is_empty());
         assert!(remove_source(&none, "0").is_err() && move_source(&none, "0", 0).is_err());
-        assert_eq!(names(&add_source(&config(&none), &none, url, SourceType::File).unwrap()), ["localhost:5050"]);
-        assert!(add_source(&config(DEFAULT), DEFAULT, "http://localhost/", SourceType::File).unwrap_err().to_string().contains("{term}"));
+        assert_eq!(names(&add(&none, url, SourceType::File).unwrap()), ["localhost:5050"]);
+        assert!(add(DEFAULT, "http://localhost/", SourceType::File).unwrap_err().to_string().contains("{term}"));
+        // The one from the start comes back with all it had.
+        let first = &config(DEFAULT).audio.sources[0];
+        let back = add_source(&config(&none), &none, known_source(&first.url).unwrap()).unwrap();
+        assert_eq!(format!("{:?}", config(&back).audio.sources), format!("{:?}", config(DEFAULT).audio.sources));
+        assert!(known_source(url).is_none());
     }
 
     #[test]
@@ -285,6 +319,24 @@ mod tests {
         let other = remove_profile(&config(&first), &first).unwrap();
         assert_eq!((names(&other), config(&other).anki.profile.as_str()), (vec!["My 2nd. one".to_string()], "My 2nd. one"));
         assert_eq!(other, DEFAULT.replace("profiles.default", "profiles.\"My 2nd. one\"").replace("profile = \"default\"", "profile = \"My 2nd. one\""));
+    }
+
+    #[test]
+    fn profiles_in_other_ways_to_write_them() {
+        let fields = "{ F = \"{expression}\" }";
+        for text in [
+            format!("[anki]\nenabled = true\nprofile = \"a\"\nprofiles = {{ a = {{ term = {{ deck = \"D\", fields = {fields} }} }} }}\n"),
+            format!("[anki]\nenabled = true\nprofile = \"a\"\nprofiles.a.term.deck = \"D\"\nprofiles.a.term.fields = {fields}\n"),
+            format!("anki.enabled = true\nanki.profile = \"a\"\n[anki.profiles]\na.term = {{ deck = \"D\", fields = {fields} }}\n"),
+        ] {
+            let shown = |text: &str| config(text).anki.profiles.iter().map(|(n, p)| format!("{n} {} {}", p.term.deck, p.term.fields["F"])).collect::<Vec<_>>();
+            let two = add_profile(&config(&text), &text, "b c").unwrap();
+            assert_eq!(shown(&two), ["a D {expression}", "b c D {expression}"], "{two}");
+            let renamed = rename_profile(&config(&two), &two, "d").unwrap();
+            assert_eq!((shown(&renamed).len(), config(&renamed).anki.profile.as_str()), (2, "d"), "{renamed}");
+            let one = remove_profile(&config(&renamed), &renamed).unwrap();
+            assert_eq!((shown(&one), config(&one).anki.profile.as_str()), (vec!["a D {expression}".to_string()], "a"), "{one}");
+        }
     }
 
     #[test]
