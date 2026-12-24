@@ -99,6 +99,11 @@ hide-pause-screen = true    # keep Nuvio's title screen from covering the subtit
 button = true               # a small button in Nuvio's control bar for the second subtitle and the list
 settings-button = true      # and one for the settings
 
+# A video opens with the stream you chose last, and the next episode with one of the same kind.
+# "Reuse Last Link" and "Reuse Binge Group" in Nuvio's playback settings turn that off.
+[streams]
+search-ahead = true         # look for streams as soon as a film or series is on the screen, not only after a click
+
 # Keys: "Ctrl+D", "Shift+F3", "Delete"... Several: ["Ctrl+D", "F8"]. "" turns one off.
 [keys]
 add-card = "Ctrl+D"
@@ -227,6 +232,7 @@ scripts = []                # paths of mpv scripts to load
 # Or the path of the program, or "flatpak".
 [nuvio]
 path = ""
+quick-start = true          # keep about 120 MB of it prepared, so that it opens faster. Made after the first video
 
 [updates]
 nuvio = "auto"              # "auto": download new versions that Nuvigo works with, and use them from the next start. "notify" or "off".

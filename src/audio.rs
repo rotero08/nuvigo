@@ -109,9 +109,7 @@ impl Audio {
                         Err(e) => return Err(e),
                     }
                 }
-                SourceType::Json => {
-                    self.json(&fill(&source.url, term, reading)).await?.audio_sources.into_iter().map(|l| recording(l.name, l.url)).collect()
-                }
+                SourceType::Json => self.json(&fill(&source.url, term, reading)).await?.audio_sources.into_iter().map(|l| recording(l.name, l.url)).collect(),
                 SourceType::Commons => {
                     let answer: Value = self.http.get(commons::search(&source.url, term)?).send().await?.error_for_status()?.json().await?;
                     commons::recordings(&answer, term, reading)

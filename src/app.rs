@@ -98,6 +98,8 @@ pub struct App {
     /// Our page was loaded, and our connection to a player worked.
     pub page_worked: AtomicBool,
     pub player_worked: AtomicBool,
+    /// Nuvio has begun to end.
+    pub closing: Notify,
     /// Messages from before there was a player to show them in.
     waiting: Mutex<Vec<Value>>,
     /// Held during a download that should not be cut short when Nuvio closes.
@@ -132,6 +134,7 @@ impl App {
             clipboard: Mutex::new(None),
             page_worked: AtomicBool::new(false),
             player_worked: AtomicBool::new(false),
+            closing: Notify::new(),
             waiting: Mutex::new(Vec::new()),
             busy: tokio::sync::Mutex::new(()),
         })

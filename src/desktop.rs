@@ -178,6 +178,29 @@ pub fn hidden(command: &mut Command) -> &mut Command {
     command
 }
 
+/// Work that nobody waits for leaves the computer to everything else.
+pub fn in_background(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
+        std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn nice(more: std::ffi::c_int) -> std::ffi::c_int;
+        }
+        // SAFETY: nothing else of this process is used between its two halves, and `nice` is made for that place.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(command, || {
+                nice(15);
+                Ok(())
+            });
+        }
+    }
+    command
+}
+
 #[cfg(windows)]
 fn message_box(text: &str, kind: u32) -> i32 {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_SETFOREGROUND, MessageBoxW};

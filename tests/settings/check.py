@@ -5,12 +5,14 @@
     python3 tests/settings/check.py                          the newest Nuvio that the player check has downloaded
     python3 tests/settings/check.py --version 0.1.44-beta    another one of those
     python3 tests/settings/check.py --nuvio PATH             your own copy, as an unpacked folder
+    python3 tests/settings/check.py --part 1/3               a third of it, while other terminals run --part 2/3 and 3/3
     python3 tests/settings/check.py --keep                   leaves it open afterwards
     python3 tests/settings/check.py --ask screen             what is on the screen of the one that was left open
 
 Nuvio runs without an account, with a home and a display of its own. First everything is used as a person would. Then
-some of our pages throw exceptions, and in the end there is a Nuvio in which something has another name.
-Pictures and logs are in target/settings-check.
+some of our pages throw exceptions, and there is a Nuvio in which something has another name. In the end it starts with
+prepared classes, which is quicker. Pictures and logs are in target/settings-check, or in target/settings-check-1 for
+the first part.
 """
 import argparse
 import json
@@ -81,19 +83,20 @@ class Played(driver.Played):
 
 
 class Nuvio:
-    """The complete Nuvio, open at its first page."""
+    """The complete Nuvio, open at its first page. `kept` is more of what it has in its folder, `settings` more of ours,
+    and `java` more options for its Java."""
 
-    def __init__(self, path, name, simulated=False):
+    def __init__(self, path, name, simulated=False, kept=(), settings="", environment=(), java=""):
         self.out = OUT / name
         self.mod, home = self.out / "mod", self.out / "home"
-        kept = home / "Nuvio" if WINDOWS else home / "Library/Application Support/Nuvio" if sys.platform == "darwin" else home / ".config/nuvio"
-        for folder in (kept, self.mod / "config"):
+        self.kept = home / "Nuvio" if WINDOWS else home / "Library/Application Support/Nuvio" if sys.platform == "darwin" else home / ".config/nuvio"
+        for folder in (self.kept, self.mod / "config"):
             folder.mkdir(parents=True, exist_ok=True)
-        for file, content in KEPT.items():
-            (kept / f"{file}.properties").write_text(content + "\n", encoding="utf-8")
+        for file, content in (KEPT | dict(kept)).items():
+            (self.kept / f"{file}.properties").write_text(content + "\n", encoding="utf-8")
         self.config = self.mod / "config" / "config.toml"
         # Nuvio's own dialog for updates stays away while updates come from here, and there is nothing to ask at this address.
-        self.config.write_text(f"[nuvio]\npath = '{path}'\n[updates]\nnuvio = \"notify\"\nself = \"off\"\n", encoding="utf-8")
+        self.config.write_text(f"[nuvio]\npath = '{path}'\n[updates]\nnuvio = \"notify\"\nself = \"off\"\n{settings}", encoding="utf-8")
         with socket.socket() as line:
             line.bind(("127.0.0.1", 0))
             self.port = line.getsockname()[1]
@@ -108,8 +111,8 @@ class Nuvio:
             "STUDY_TOOLS_DEBUG": "1",
             "STUDY_TOOLS_ALONE": "1",
             "STUDY_TOOLS_GITHUB": "http://127.0.0.1:9",
-            "JAVA_TOOL_OPTIONS": f'"-Duser.home={home}" "-javaagent:{PROBE}={self.port}"',
-        }
+            "JAVA_TOOL_OPTIONS": f'"-Duser.home={home}" "-javaagent:{PROBE}={self.port}" {java}',
+        } | dict(environment)
         if WINDOWS:
             environment |= {"APPDATA": str(home), "LOCALAPPDATA": str(home)}
         self.display, command = None, []
@@ -244,6 +247,14 @@ class Nuvio:
 
     def said(self, text):
         return text in self.said_in.read_text(encoding="utf-8", errors="replace")
+
+    def quit(self):
+        """Closes the window, as a person does. Says whether everything ended well."""
+        self.ask("quit")
+        try:
+            return self.process.wait(150) == 0
+        except subprocess.TimeoutExpired:
+            return False
 
     def close(self):
         if WINDOWS:
@@ -498,14 +509,43 @@ def something_missing():
     check("in a narrow window as well", works() and not nuvio.offers_ours(), seen)
 
 
+def prepared():
+    """After this run the classes that it used are prepared for the next one."""
+    nuvio.our_page()
+    since = time.time()
+    check("Nuvio ends well", nuvio.quit(), nuvio.said_in)
+    made = archive()
+    check(f"its classes are prepared ({made and made.stat().st_size >> 20} MB, {time.time() - since:.0f} seconds)", made, nuvio.said_in)
+
+
+def quickly():
+    """The next start uses them, and nothing is missing in it."""
+    lines = (nuvio.out / "classes.txt").read_text(encoding="utf-8", errors="replace").splitlines()
+    ready = sum("shared objects file" in line for line in lines)
+    check(f"the next start uses them ({ready} of {len(lines)} classes)", ready > len(lines) / 2)
+    check("with everything of ours", nuvio.our_page() and not nuvio.flags(), nuvio.flags)
+    nuvio.ask("hang")
+    check("a Nuvio that never ends is ended", nuvio.quit() and nuvio.said("so Nuvigo ended it"), nuvio.said_in)
+
+
+def damaged():
+    """Java does not notice every damage. Then it crashes at the start."""
+    check("Nuvio starts without them when they are damaged", not archive() and nuvio.said("does without them"), nuvio.said_in)
+    check("with everything of ours", nuvio.our_page() and not nuvio.flags(), nuvio.flags)
+
+
+def archive():
+    return next((OUT / "quick").rglob("*.jsa"), None)
+
+
 FIRST = [brand, entry, a_setting, keyboard, search, another_tab, narrow, no_flag, mistakes]
 # These need the layout with the categories. GitHub's smallest displays have no room for it.
 WIDE_ONLY = [entry, keyboard]
 
 
-def session(path, name, tests, chosen):
+def session(path, name, tests, chosen, **more):
     global nuvio
-    nuvio = Nuvio(path, name, chosen.simulated)
+    nuvio = Nuvio(path, name, chosen.simulated, **more)
     started = time.time()
     try:
         if not until(lambda: nuvio.process.poll() is not None or nuvio.shows("Settings"), 90) or not nuvio.shows("Settings"):
@@ -532,12 +572,36 @@ def session(path, name, tests, chosen):
         nuvio.close()
 
 
+def used(path, chosen):
+    session(path, "whole", [t for t in FIRST if not chosen.only or t.__name__ in chosen.only], chosen)
+    if not chosen.only and not chosen.keep:
+        session(path, "whole", [the_next_start], chosen)
+
+
+def spoiled(path, chosen):
+    session(path, "start", [a_mistake_at_the_start], chosen)
+    session(path, "background", [a_mistake_in_the_background], chosen)
+    session(renamed(path), "missing", [something_missing], chosen)
+
+
+def quick(path, chosen):
+    """Three starts one after the other: the first one is as slow as Nuvio's own."""
+    session(path, "quick", [prepared], chosen, environment={"STUDY_TOOLS_QUICK": "1"})
+    if made := archive():
+        session(path, "quick", [quickly], chosen, java="-Xlog:class+load=info:file=classes.txt")
+        content = made.read_bytes()
+        made.write_bytes(content[:1 << 20] + bytes(255 - byte for byte in content[1 << 20:]))
+        session(path, "quick", [damaged], chosen, java="-XX:-CreateCoredumpOnCrash")
+
+
 def main():
+    global OUT
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--nuvio", metavar="PATH")
     options.add_argument("--version", default="*", metavar="0.1.45-beta")
     options.add_argument("--only", nargs="+", choices=[t.__name__ for t in FIRST], default=[], metavar="CHECK", help="some of the checks in the unchanged Nuvio")
+    options.add_argument("--part", choices=["1/3", "2/3", "3/3"], help="the unchanged Nuvio, a spoiled one, or the quick start")
     options.add_argument("--simulated", action="store_true", help="play the input inside Nuvio, as it is done on Windows and macOS")
     options.add_argument("--keep", action="store_true")
     options.add_argument("--ask", metavar="LINE")
@@ -553,16 +617,16 @@ def main():
     path = Path(chosen.nuvio).resolve() if chosen.nuvio else max(downloaded, key=os.path.getmtime, default=None)
     if not path or not path.is_dir():
         sys.exit("There is no such Nuvio. Run tests/player/check.py first, which downloads one, or give an unpacked one with --nuvio PATH.")
+    parts = [used] if chosen.only or chosen.keep else [used, spoiled, quick]
+    if chosen.part:
+        number = int(chosen.part[0])
+        parts, OUT = parts[number - 1:number], OUT.with_name(f"{OUT.name}-{number}")
     shutil.rmtree(OUT, ignore_errors=True)
     (OUT / "pictures").mkdir(parents=True)
     started = time.time()
     try:
-        session(path, "whole", [t for t in FIRST if not chosen.only or t.__name__ in chosen.only], chosen)
-        if not chosen.only and not chosen.keep:
-            session(path, "whole", [the_next_start], chosen)
-            session(path, "start", [a_mistake_at_the_start], chosen)
-            session(path, "background", [a_mistake_in_the_background], chosen)
-            session(renamed(path), "missing", [something_missing], chosen)
+        for part in parts:
+            part(path, chosen)
         print(f"\n{len(passed)} passed, {len(failed)} failed, {time.time() - started:.0f} seconds. Pictures and logs: {OUT}")
     except KeyboardInterrupt:
         pass

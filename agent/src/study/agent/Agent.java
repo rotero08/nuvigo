@@ -20,11 +20,16 @@ public final class Agent {
             inst.addTransformer(bridge, false);
             inst.setNativeMethodPrefix(bridge, BridgeTransformer.PREFIX);
             if (Backend.HIDE_NUVIO_UPDATER) inst.addTransformer(new UpdaterTransformer(), false);
+            StreamsTransformer streams = new StreamsTransformer();
+            inst.addTransformer(streams, false);
+            streams.start();
             if (Backend.SETTINGS) {
                 SettingsTransformer settings = new SettingsTransformer();
                 inst.addTransformer(settings, false);
                 settings.start();
             }
+            // On Linux, Nuvio can wait for itself forever at its very end. The program ends it then.
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> Backend.post("closing", ""), "study tools end"));
             Log.info("agent loaded");
         } catch (Throwable t) {
             Log.warn("agent disabled", t);

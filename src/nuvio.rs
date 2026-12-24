@@ -393,6 +393,17 @@ impl Nuvio {
         }
     }
 
+    /// Tells this copy from every other one, also from an update in the same place. None for those whose files are in
+    /// another place at every start.
+    pub fn print(&self) -> Option<String> {
+        use sha2::Digest;
+        let file = config_of(&self.path).filter(|_| self.kind == Kind::Program)?;
+        let about = std::fs::metadata(&file).ok()?;
+        let changed = about.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+        let print = sha2::Sha256::digest(format!("{}|{}|{changed}", file.display(), about.len()));
+        Some(format!("{}-{}", self.version, &hex::encode(print)[..12]))
+    }
+
     pub fn describe(&self) -> String {
         format!("Nuvio {} ({})", self.version, self.place())
     }

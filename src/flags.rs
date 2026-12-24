@@ -46,6 +46,17 @@ const BRAND: &[(&str, &str)] = &[
     ("com/nuvio/app/features/settings/SentrySettingsRepository", "isSupported"),
     ("com/nuvio/app/features/settings/WindowIconsKt", "getResourceAsStream"),
 ];
+/// The classes that StreamsTransformer.java changes and Streams.java uses, with what they look for in them.
+const STREAMS: &[(&str, &str)] = &[
+    ("com/nuvio/app/features/details/MetaDetailsScreenKt", "canPlay"),
+    ("com/nuvio/app/features/player/PlayerSettingsRepository", "loadStreamAutoPlayReuseBingeGroup"),
+    ("com/nuvio/app/features/player/PlayerSettingsRepository", "loadStreamAutoPlayTimeoutSeconds"),
+    ("com/nuvio/app/features/player/PlayerSettingsRepository", "loadStreamReuseLastLinkEnabled"),
+    ("com/nuvio/app/features/streams/StreamBehaviorHints", "bingeGroup"),
+    ("com/nuvio/app/features/streams/StreamFetchSupportKt", "toStreamItem"),
+    ("com/nuvio/app/features/streams/StreamItem", "behaviorHints"),
+    ("com/nuvio/app/features/streams/StreamParser", "parse"),
+];
 
 const BRIDGE_SOURCE: &str = "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/player/desktop/NativePlayerBridge.kt";
 const PAGE_SOURCE: &str = "composeApp/src/desktopMain/resources/player-ui/ (controls.html, controls.js)";
@@ -159,6 +170,14 @@ const NEEDS: &[Need] = &[
         ours: "agent/src/study/agent/BrandTransformer.java, Brand.java, assets/brand/",
         theirs: "composeApp/src/desktopMain/kotlin/com/nuvio/app/ (Main.kt, core/window/, features/player/Linux*.kt, features/settings/WindowIcons.kt)",
     },
+    Need {
+        name: "streams",
+        vital: false,
+        expects: "the defaults of three playback settings, the functions that make a stream out of what an addon or a plugin says, the play button of a details page, \
+            the cards of Continue watching, and the player's search for the streams of an episode, to open videos with the last stream and to search ahead",
+        ours: "agent/src/study/agent/StreamsTransformer.java, Streams.java, agent/streams/Ahead.kt",
+        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/ (StreamDestination.kt, features/streams/, features/player/PlayerSettingsRepository.kt, PlayerStreamsRepository.kt)",
+    },
 ];
 
 /// Something the mod needs and did not find.
@@ -197,7 +216,7 @@ pub fn look(jars: &Path) -> Result<Vec<Flag>> {
     for file in &files {
         let mut jar = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(file)?))?;
         if jar.index_for_name(BRIDGE).is_some() {
-            return Ok(look_into(&mut jar, &used_in_settings()));
+            return Ok(look_into(&mut jar, &used_by("needs.txt"), &used_by("needs-streams.txt")));
         }
     }
     let similar = files.iter().take(1).filter_map(|f| zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(f).ok()?)).ok());
@@ -213,15 +232,15 @@ pub fn look(jars: &Path) -> Result<Vec<Flag>> {
     )])
 }
 
-/// What our pages in Nuvio's settings use, as the build of the agent found it. Needs.java describes the lines.
-fn used_in_settings() -> String {
+/// What our pages in Nuvio's settings use, or our search for streams, as the build of the agent found it. Needs.java describes the lines.
+fn used_by(part: &str) -> String {
     let mut text = String::new();
     let agent = zip::ZipArchive::new(std::io::Cursor::new(crate::launch::AGENT));
-    let _ = agent.map(|mut jar| jar.by_name("study/needs.txt").map(|mut f| f.read_to_string(&mut text)));
+    let _ = agent.map(|mut jar| jar.by_name(&format!("study/{part}")).map(|mut f| f.read_to_string(&mut text)));
     text
 }
 
-fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, used_in_settings: &str) -> Vec<Flag> {
+fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, by_settings: &str, by_streams: &str) -> Vec<Flag> {
     let mut flags = Vec::new();
     let mut read = |name: &str| {
         let mut bytes = Vec::new();
@@ -250,29 +269,41 @@ fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, used_in_sett
     let calls = ["SaveableStateProvider", "SettingsSidebarItem", "settingsRootContent", "settingsSearchRootContent"];
     let mut gone: Vec<String> = calls.iter().filter(|call| !has(&screen, call)).map(|call| format!("the call of {call} in {SETTINGS}")).collect();
     // Only Nuvio's own part is looked at here. The agent compares all of it when Nuvio runs.
-    let mut class = (String::new(), None);
-    for line in used_in_settings.lines() {
-        match line.split(' ').collect::<Vec<_>>()[..] {
-            [name] => {
-                class = (name.into(), read(&format!("{name}.class")).filter(|_| name.starts_with("com/nuvio/")));
-                if class.1.is_none() && name.starts_with("com/nuvio/") {
-                    gone.push(name.into());
+    let mut unlike = |used: &str| {
+        let mut gone = Vec::new();
+        let mut class = (String::new(), None);
+        for line in used.lines() {
+            match line.split(' ').collect::<Vec<_>>()[..] {
+                [name] => {
+                    class = (name.into(), read(&format!("{name}.class")).filter(|_| name.starts_with("com/nuvio/")));
+                    if class.1.is_none() && name.starts_with("com/nuvio/") {
+                        gone.push(name.into());
+                    }
                 }
+                ["", _, name, shape] if class.1.as_ref().is_some_and(|bytes| !has(bytes, name) || !has(bytes, shape)) => {
+                    gone.push(format!("{}.{name}", class.0));
+                }
+                _ => {}
             }
-            ["", _, name, shape] if class.1.as_ref().is_some_and(|bytes| !has(bytes, name) || !has(bytes, shape)) => gone.push(format!("{}.{name}", class.0)),
-            _ => {}
         }
-    }
+        gone
+    };
+    gone.extend(unlike(by_settings));
     if !gone.is_empty() {
         flags.push(Flag::new("settings", format!("missing: {}", gone.join(", "))));
     }
-    let gone: Vec<String> = BRAND
-        .iter()
-        .filter(|(class, part)| !read(&format!("{class}.class")).is_some_and(|bytes| has(&bytes, part)))
-        .map(|(class, part)| format!("{part} in {class}"))
-        .collect();
+    let mut streams = unlike(by_streams);
+    let mut without = |parts: &[(&str, &str)]| -> Vec<String> {
+        let gone = parts.iter().filter(|(class, part)| !read(&format!("{class}.class")).is_some_and(|bytes| has(&bytes, part)));
+        gone.map(|(class, part)| format!("{part} in {class}")).collect()
+    };
+    let gone = without(BRAND);
     if !gone.is_empty() {
         flags.push(Flag::new("brand", format!("missing: {}", gone.join(", "))));
+    }
+    streams.extend(without(STREAMS));
+    if !streams.is_empty() {
+        flags.push(Flag::new("streams", format!("missing: {}", streams.join(", "))));
     }
     let pages: Vec<String> = jar.file_names().filter(|n| n.ends_with(".html")).map(String::from).collect();
     let Some(page) = pages.iter().find(|n| n.rsplit('/').next() == Some("controls.html")) else {
@@ -491,30 +522,35 @@ mod tests {
             ("player-ui/controls.html", HTML),
             ("player-ui/controls.js", b"chrome-hidden"),
         ];
-        let brand: Vec<(String, Vec<u8>)> =
-            BRAND.iter().map(|(class, part)| (format!("{class}.class"), [&(part.len() as u16).to_be_bytes(), part.as_bytes()].concat())).collect();
-        let brand = || brand.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+        let mut changed_ones: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        for (class, part) in BRAND.iter().chain(STREAMS) {
+            changed_ones.entry(format!("{class}.class")).or_default().extend([&(part.len() as u16).to_be_bytes(), part.as_bytes()].concat());
+        }
+        let ours = || changed_ones.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
         let used = "com/nuvio/Rows\n class\n static row (I)V\n method name ()V from java/lang/Enum\nkotlin/Unit\n static-field INSTANCE Lkotlin/Unit;\n";
-        assert_eq!(look_into(&mut jar(&whole.iter().copied().chain(brand()).collect::<Vec<_>>()), used), []);
+        assert_eq!(look_into(&mut jar(&whole.iter().copied().chain(ours()).collect::<Vec<_>>()), used, used), []);
         let changed: &[(&str, &[u8])] = &[
             (BRIDGE, b"\x01\x00\x0acreateView\x01\x00\x07dispose\x01\x00\x12subtitleTracksJson"),
             ("com/nuvio/app/features/settings/SettingsScreenKt.class", screen),
             ("com/nuvio/Rows.class", b"\x01\x00\x03row\x01\x00\x05(IZ)V"),
             ("ui/player.html", HTML),
         ];
-        let flags = look_into(&mut jar(&changed.iter().copied().chain(brand().skip(1)).collect::<Vec<_>>()), &format!("{used}com/nuvio/Slider\n class\n"));
-        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, brand, page");
+        let rest = ours().filter(|(name, _)| !name.contains("ComposableSingletons") && !name.ends_with("StreamParser.class"));
+        let flags = look_into(&mut jar(&changed.iter().copied().chain(rest).collect::<Vec<_>>()), &format!("{used}com/nuvio/Slider\n class\n"), used);
+        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, brand, streams, page");
         assert_eq!(flags.iter().filter(|f| f.vital()).count(), 2);
         assert_eq!(flags[4].found, "missing: com/nuvio/Rows.row, com/nuvio/Slider");
         assert_eq!(flags[5].found, "missing: Nuvio in com/nuvio/app/ComposableSingletons$MainKt");
-        assert_eq!(flags[6].found, "only ui/player.html");
+        assert_eq!(flags[6].found, "missing: com/nuvio/Rows.row, parse in com/nuvio/app/features/streams/StreamParser");
+        assert_eq!(flags[7].found, "only ui/player.html");
     }
 
     #[test]
     fn the_agent_brings_the_list_of_what_its_pages_use() {
-        let used = used_in_settings();
+        let used = used_by("needs.txt");
         assert!(used.lines().any(|l| l == "com/nuvio/app/features/settings/SettingsComponentsKt"));
         assert!(used.lines().any(|l| l.starts_with(" static SettingsSidebarItem (Ljava/lang/String;")));
+        assert!(used_by("needs-streams.txt").lines().any(|l| l.starts_with(" method loadEpisodeStreams (Ljava/lang/String;")));
     }
 
     #[test]

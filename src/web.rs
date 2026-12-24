@@ -145,6 +145,8 @@ async fn agent(State(app): State<Arc<App>>, Params(what): Params<String>, body: 
             let answer = settings::handle(&app, &value()).await;
             return ([(header::CONTENT_TYPE, "application/json")], answer.to_string()).into_response();
         }
+        "closing" => app.closing.notify_one(),
+        "search-ahead" => return if app.config().streams.search_ahead { "on" } else { "off" }.into_response(),
         "created" => {
             let v = value();
             let (Some(id), Some(ipc)) = (v["player"].as_u64(), v["ipc"].as_str()) else {
