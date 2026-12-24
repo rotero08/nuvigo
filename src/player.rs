@@ -86,6 +86,8 @@ pub struct Player {
     pub mpv: Arc<Client>,
     pub libmpv: String,
     state: Mutex<State>,
+    /// Held while both subtitles change places.
+    exchange: tokio::sync::Mutex<()>,
 }
 
 const OBSERVED: [&str; 13] = [
@@ -110,7 +112,8 @@ impl Player {
         let (mpv, mut events) = Client::connect(&ipc, Duration::from_secs(30)).await?;
         crate::log!("player {id}: connected");
         app.connection_works(&app.player_worked);
-        let player = Arc::new(Self { id, mpv, libmpv, state: Mutex::new(State { wanted: true, ..State::default() }) });
+        let state = Mutex::new(State { wanted: true, ..State::default() });
+        let player = Arc::new(Self { id, mpv, libmpv, state, exchange: Default::default() });
         *app.player.write().unwrap() = Some(player.clone());
         player.apply_mpv_settings(&app.config()).await;
         for (i, property) in OBSERVED.iter().enumerate() {
@@ -119,6 +122,7 @@ impl Player {
                 let _ = player.mpv.command(json!(["observe_property", i + 1, property])).await;
             }
         }
+        let _ = player.mpv.command(json!(["request_log_messages", "error"])).await;
         player.announce(&app);
         while let Some(event) = events.recv().await {
             match event["event"].as_str() {
@@ -139,6 +143,9 @@ impl Player {
                     if !ours {
                         app.send(&json!({"type": "seek"}));
                     }
+                }
+                Some("log-message") => {
+                    player.refused(event["text"].as_str().unwrap_or_default()).await;
                 }
                 // The end of a jump.
                 Some("playback-restart") => {
@@ -516,12 +523,10 @@ impl Player {
     }
 
     pub async fn swap(&self) -> Result<()> {
-        let [first, second] = {
-            let mut state = self.state.lock().unwrap();
-            state.settled = true;
-            state.selected
-        };
-        let second = second.context("there is no second subtitle to swap with")?;
+        let _one_at_a_time = self.exchange.lock().await;
+        let first = self.selected(Slot::Primary).await;
+        let second = self.selected(Slot::Secondary).await.context("there is no second subtitle to swap with")?;
+        self.state.lock().unwrap().settled = true;
         // mpv refuses one track in both places, so the second one is freed first.
         self.mpv.set("secondary-sid", "no").await?;
         self.mpv.set("sid", second).await?;
@@ -529,6 +534,24 @@ impl Player {
             self.mpv.set("secondary-sid", first).await?;
         }
         Ok(())
+    }
+
+    /// What mpv itself says. Its events may still be on their way to our own copy of that.
+    async fn selected(&self, slot: Slot) -> Option<i64> {
+        self.mpv.get(&format!("{}sid", slot.prefix())).await?.as_i64()
+    }
+
+    /// Nuvio's menu can choose the second subtitle as the first one. mpv does not show one in both places and only
+    /// writes an error, so this does what was meant. The second place is then filled again, if there is another one.
+    async fn refused(&self, message: &str) -> Option<()> {
+        let id = message.trim().strip_prefix("Track ")?.strip_suffix(" is already selected.")?.parse().ok()?;
+        let _one_at_a_time = self.exchange.lock().await;
+        if self.selected(Slot::Secondary).await != Some(id) {
+            return None;
+        }
+        self.state.lock().unwrap().settled = false;
+        self.mpv.set("secondary-sid", "no").await.ok()?;
+        self.mpv.set("sid", id).await.ok()
     }
 
     // ---- Lines ----

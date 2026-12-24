@@ -34,6 +34,7 @@ import driver
 import files
 import installer
 import standins
+from driver import until
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "target" / "player-check"
@@ -228,14 +229,6 @@ passed, failed = [], []
 
 def js(code):
     return nuvio.js(code)
-
-
-def until(test, seconds=4.0):
-    """Waits for something to become true, and gives the last answer."""
-    end = time.time() + seconds
-    while not (value := test()) and time.time() < end:
-        time.sleep(0.07)
-    return value
 
 
 def check(what, value, seen=None):
@@ -556,7 +549,14 @@ def second_subtitle():
     key("Ctrl+x")
     check("both can be swapped", until(lambda: chosen() == (2, 1)), chosen)
     key("Ctrl+x")
-    until(lambda: chosen() == first)
+    check("and back", until(lambda: chosen() == first), chosen)
+    js("Promise.all([ask('swap'), ask('swap')]).then(() => 0)")
+    check("and twice at once", chosen() == first, chosen)
+    # Nuvio's own menu does this. mpv only writes an error then.
+    nuvio.mpv("set_property", "sid", 2)
+    check("in Nuvio's menu the second one can become the first one", until(lambda: chosen() == (2, False)), chosen)
+    nuvio.mpv("set_property", "sid", 1)
+    check("and is the second one again after that", until(lambda: chosen() == first), chosen)
     offer = [{"url": f"http://127.0.0.1:{nuvio.site.port}/third.srt", "language": "spa", "display": "Third", "addonName": "Test addon"}]
     tell_agent("addon-subtitles", offer)
     menu = lambda label: js(f"menu.items.findIndex(i => i.label === {label!r})")
@@ -798,19 +798,22 @@ def panel_colors():
 def panel_keys():
     search, find = "keys.search", "keys.find"
     open_page("Keys")
-    press(search, ".caps")
-    until(lambda: js("Boolean(panel.recording)"))
+
+    def listen(row, part):
+        press(row, part)
+        until(lambda: js("Boolean(panel.recording)"))
+    listen(search, ".caps")
     picture("settings-keys")
     key("Escape")
     check("Escape does not become a key", until(lambda: js("!panel.recording && panel.page === 'keys'")) and setting(search) == {}, lambda: setting(search))
-    press(search, ".caps")
+    listen(search, ".caps")
     key("Ctrl+j")
     check("pressed keys become the setting", until(lambda: setting(search) == "Ctrl+J"), lambda: setting(search))
     until(lambda: js("config.keys.search") == "Ctrl+J")
     key("Ctrl+j")
     check("and work at once", until(lambda: js("Boolean(popup.input)")))
     js("closePopup(), 0")
-    press(find, ".more")
+    listen(find, ".more")
     key("Ctrl+j")
     check("one thing can have several", until(lambda: setting(find) == ["Ctrl+F", "Ctrl+J"]), lambda: setting(find))
     check("two things with the same key are told", until(lambda: "same key" in said(search, "warning") and "same key" in said(find, "warning")), lambda: said(search, "warning"))
@@ -825,7 +828,7 @@ def panel_texts():
     press(cut, ".in")
     # Letters and the space are keys of Nuvio.
     nuvio.hands.type("a problem \n(m|f")
-    check("what is typed stays in the field", typed(cut) == "a problem \n(m|f" and nuvio.get("pause") is True, lambda: (typed(cut), nuvio.get("pause")))
+    check("what is typed stays in the field", until(lambda: typed(cut) == "a problem \n(m|f") and nuvio.get("pause") is True, lambda: (typed(cut), nuvio.get("pause")))
     click(".settings h2")
     check("a mistake is explained, and what was typed is kept", until(lambda: "regular expression" in said(cut)) and typed(cut).endswith("(m|f") and setting(cut) == {}, lambda: (said(cut), typed(cut)))
     picture("settings-error")
@@ -1073,7 +1076,7 @@ def main():
     try:
         if not nuvio.wait(chosen.simulated):
             return
-        print(f"Nuvio plays after {time.time() - started:.0f} seconds, with {'real' if nuvio.hands.real else 'simulated'} input", flush=True)
+        print(f"Nuvio plays after {driver.started_in(time.time() - started)}, with {'real' if nuvio.hands.real else 'simulated'} input", flush=True)
         for test in tests:
             try:
                 start_again()
