@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -34,7 +34,7 @@ final class AddonSubtitles {
             } finally {
                 RUNNING.set(false);
             }
-        }, "nuvio-memento-addon-subtitles");
+        }, "study-addon-subtitles");
         thread.setDaemon(true);
         thread.start();
     }

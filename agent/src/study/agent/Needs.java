@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,7 +25,7 @@ import java.util.function.Function;
  * the "abstract" methods that ours bring for it.
  */
 final class Needs {
-    static final String FILE = "nuviomemento/needs.txt";
+    static final String FILE = "study/needs.txt";
 
     private final Function<String, byte[]> files;
     private final Map<String, Shape> shapes = new HashMap<>();

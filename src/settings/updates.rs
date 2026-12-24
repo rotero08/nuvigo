@@ -18,7 +18,7 @@ pub struct Versions {
     /// The Nuvio that is running, and where it is.
     pub nuvio: String,
     pub place: String,
-    /// What was found out when newer versions were last looked for, for nuvio-memento and for Nuvio.
+    /// What was found out when newer versions were last looked for, for Nuvigo and for Nuvio.
     pub news: [Option<(String, Option<item::State>)>; 2],
     /// Newer versions that can be fetched now.
     pub offers: Vec<String>,
@@ -64,17 +64,13 @@ impl App {
         let mut offers = Vec::new();
         let own = found.own.as_ref().map(|outcome| {
             if let (Outcome::Available(tag), true) = (outcome, own_copy) {
-                offers.push(format!("nuvio-memento {tag}"));
+                offers.push(format!("Nuvigo {tag}"));
             }
             let instead = (!own_copy).then(|| format!("Get it from {}/releases", env!("CARGO_PKG_REPOSITORY")));
             in_words(outcome, instead)
         });
         let nuvio = found.nuvio.as_ref().map(|outcome| {
-            let instead = if self.nuvio.is_flatpak() {
-                Some("Flatpak updates this one".to_string())
-            } else {
-                chosen.then(|| "It is not fetched from here while the path of your Nuvio is set below".into())
-            };
+            let instead = chosen.then(|| "It is not fetched from here while the path of your Nuvio is set below".into());
             if let (Outcome::Available(tag), None) = (outcome, &instead) {
                 offers.push(format!("Nuvio {tag}"));
             }
@@ -114,7 +110,7 @@ fn in_words(outcome: &Outcome, instead: Option<String>) -> (String, Option<item:
         Outcome::Current => ("This is the newest version.".into(), Some(item::State::Ok)),
         Outcome::Available(tag) => (instead.map_or(format!("{tag} is out."), |instead| format!("{tag} is out. {instead}.")), None),
         Outcome::Ready(tag) => (format!("{tag} is ready and will be used from the next start."), Some(item::State::Ok)),
-        Outcome::Waiting(tag) => (format!("{tag} is out. It is used once nuvio-memento has been checked with it."), None),
+        Outcome::Waiting(tag) => (format!("{tag} is out. It is used once Nuvigo has been checked with it."), None),
         // It has a line of its own.
         Outcome::Flagged(..) => (String::new(), None),
     }
@@ -147,7 +143,7 @@ pub fn check(app: &Arc<App>, fetch: bool) -> Result<()> {
         let (own, nuvio) = update::look(&app, mode(updates.app), mode(updates.nuvio), &|text| job.say(&text)).await;
         let mut failed = false;
         let mut texts = Vec::new();
-        for (name, outcome) in [("nuvio-memento", own), ("Nuvio", nuvio)] {
+        for (name, outcome) in [("Nuvigo", own), ("Nuvio", nuvio)] {
             match outcome {
                 // The notice about it stands right there, and says what that means.
                 Some(Ok(Outcome::Flagged(version, _))) => texts.push(format!("{name} {version} is not supported yet")),
@@ -169,7 +165,7 @@ pub fn check(app: &Arc<App>, fetch: bool) -> Result<()> {
 pub fn copy_prompt(app: &App) -> Result<()> {
     let config = app.config();
     if !config.develops() {
-        bail!("This is for developers of nuvio-memento");
+        bail!("This is for developers of Nuvigo");
     }
     let repair = flags::repair(&app.paths, &config.nuvio.path, false, "")?.context("no flag is raised any more")?;
     app.copy(&repair.prompt())

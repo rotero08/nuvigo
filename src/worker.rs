@@ -182,7 +182,7 @@ pub fn play(library: &str) -> Result<()> {
         ("ytdl", "no"),
         ("load-scripts", "no"),
         ("volume-max", "200"),
-        ("audio-client-name", "nuvio-memento"),
+        ("audio-client-name", "nuvigo"),
     ] {
         let _ = mpv.option(name, value);
     }

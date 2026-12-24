@@ -422,7 +422,7 @@ pub fn add_archive(paths: &Paths, file: &std::path::Path, progress: import::Prog
 
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .user_agent(concat!("nuvio-memento/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("nuvigo/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .build()
         .expect("the HTTP client has valid settings")

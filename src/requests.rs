@@ -394,7 +394,7 @@ async fn store(connection: &Connection<'_>, file: &File) -> Result<String> {
     };
     let data = tokio::fs::read(path).await?;
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("bin");
-    let name = format!("nuvio_memento_{}.{extension}", hex::encode(md5::Md5::digest(&data)));
+    let name = format!("nuvigo_{}.{extension}", hex::encode(md5::Md5::digest(&data)));
     let name = connection.store(&name, &data).await?;
     Ok(if matches!(extension, "png" | "jpg" | "webp") {
         format!("<img src=\"{name}\">")

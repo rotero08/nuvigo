@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;

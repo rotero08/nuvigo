@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.lang.reflect.Method;
 import java.util.Map;

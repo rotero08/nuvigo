@@ -1,9 +1,9 @@
 // Runs inside Nuvio's player page: draws the subtitles, the dictionary popup, the subtitle list and the settings.
-// Everything it shows comes from nuvio-memento through a socket on this computer.
+// Everything it shows comes from Nuvigo through a socket on this computer.
 (() => {
 "use strict";
 
-const { base, platform, css } = window.nuvioMemento;
+const { base, platform, css } = window.studyTools;
 const nuvio = document.getElementById("playerRoot");
 if (!nuvio) return;
 
@@ -76,7 +76,7 @@ const connect = () => {
   socket.onopen = () => { lost = 0; };
   socket.onmessage = event => receive(JSON.parse(event.data));
   socket.onclose = () => {
-    for (const { reject } of waiting.values()) reject(new Error("nuvio-memento is not running"));
+    for (const { reject } of waiting.values()) reject(new Error("Nuvigo is not running"));
     waiting.clear();
     // Without the program behind this page there are no subtitles here, so Nuvio shows its own again.
     if (++lost === 3 && config) {
@@ -89,7 +89,7 @@ const connect = () => {
 };
 /** Sends a request and waits for its answer. */
 const ask = (cmd, data = {}) => new Promise((resolve, reject) => {
-  if (socket.readyState !== WebSocket.OPEN) return reject(new Error("nuvio-memento is not running"));
+  if (socket.readyState !== WebSocket.OPEN) return reject(new Error("Nuvigo is not running"));
   const id = nextId++;
   waiting.set(id, { resolve, reject });
   socket.send(JSON.stringify({ ...data, cmd, id }));
@@ -162,7 +162,7 @@ const receive = message => {
 // ---- The two layers: subtitles below Nuvio's controls, everything else above them ----
 
 const makeLayer = name => {
-  const host = el("div", { id: `nuvio-memento-${name}` });
+  const host = el("div", { id: `study-${name}` });
   host.style.cssText = "position:fixed;inset:0;pointer-events:none;margin:0;";
   const root = host.attachShadow({ mode: "open" });
   const style = el("style");
@@ -214,7 +214,7 @@ const pointer = { x: -1, y: -1, inside: false, shift: false, ctrl: false, alt: f
 const width = () => window.innerWidth - dock.width;
 const originX = () => (dock.side === "left" ? dock.width : 0);
 const height = () => window.innerHeight;
-const controlsShown = () => !nuvio.classList.contains("chrome-hidden") && !nuvio.classList.contains("info-open") && !document.documentElement.classList.contains("nuvio-memento-bare");
+const controlsShown = () => !nuvio.classList.contains("chrome-hidden") && !nuvio.classList.contains("info-open") && !document.documentElement.classList.contains("study-bare");
 
 const FONTS = '"Noto Sans CJK JP","Noto Sans JP","Source Han Sans JP","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif';
 const fontList = name => (name ? `"${name.replace(/["\\]/g, "")}",${FONTS}` : FONTS);
@@ -239,11 +239,11 @@ const applyConfig = next => {
   dress(above.style, `${css}\n${config.styles}\n${config["custom-css"]}`);
   dress(outside, `
     ${config.player["hide-pause-screen"] ? ".pause-metadata-overlay{display:none!important}" : ""}
-    .nuvio-memento-snip #nuvio-memento-subtitles{opacity:0!important}
-    :is(.nuvio-memento-bare,.nuvio-memento-snip) .player :is(.top-gradient,.bottom-gradient,.metadata,.header-actions,.center-controls,.progress){opacity:0!important;pointer-events:none!important}
-    .nuvio-memento-quiet .player :is(.bottom-gradient,.metadata,.center-controls,.progress){opacity:0!important;pointer-events:none!important}
-    .nuvio-memento-docked .player{width:calc(100% - var(--nuvio-memento-dock))!important;margin-left:var(--nuvio-memento-left)!important}
-    .pip-mode~#nuvio-memento-windows{display:none}`);
+    .study-snip #study-subtitles{opacity:0!important}
+    :is(.study-bare,.study-snip) .player :is(.top-gradient,.bottom-gradient,.metadata,.header-actions,.center-controls,.progress){opacity:0!important;pointer-events:none!important}
+    .study-quiet .player :is(.bottom-gradient,.metadata,.center-controls,.progress){opacity:0!important;pointer-events:none!important}
+    .study-docked .player{width:calc(100% - var(--study-dock))!important;margin-left:var(--study-left)!important}
+    .pip-mode~#study-windows{display:none}`);
   for (const slot of ["primary", "secondary"]) {
     const s = config.subtitle[slot];
     const { node } = subs[slot];
@@ -445,7 +445,7 @@ const layout = () => {
     const r = s.node.getBoundingClientRect();
     return s.placed === "bottom" && holds(s) && r.bottom > controlsTop(r);
   });
-  document.documentElement.classList.toggle("nuvio-memento-quiet", covered);
+  document.documentElement.classList.toggle("study-quiet", covered);
   keepDrawing();
 };
 new MutationObserver(() => { if (config) sizeDock(); layout(); placeButton(); }).observe(nuvio, { attributes: true, attributeFilter: ["class"] });
@@ -460,7 +460,7 @@ const keepDrawing = () => {
   const now = performance.now();
   if (now - lastKept < 700) return;
   lastKept = now;
-  tellNuvio("keyboardMemento");
+  tellNuvio("keyboardStudy");
 };
 window.setInterval(keepDrawing, 1200);
 
@@ -972,7 +972,7 @@ const openText = text => {
 const snip = { node: el("div", { className: "snip" }, el("div", { className: "frame" })), open: false, from: null };
 above.layer.append(snip.node);
 /** Only the video stays while text in it is marked, and until the picture of it is taken. */
-const showOnlyVideo = on => document.documentElement.classList.toggle("nuvio-memento-snip", on);
+const showOnlyVideo = on => document.documentElement.classList.toggle("study-snip", on);
 const openSnip = () => {
   if (!config.ocr) return toast("Set the command that reads text from pictures under [ocr] in the settings file", "error");
   closePopup();
@@ -1130,9 +1130,9 @@ const sizeDock = () => {
     open.node.style.width = covers ? "100%" : `${wide}px`;
   }
   const root = document.documentElement;
-  root.classList.toggle("nuvio-memento-docked", dock.width > 0);
-  root.style.setProperty("--nuvio-memento-dock", `${dock.width}px`);
-  root.style.setProperty("--nuvio-memento-left", dock.side === "left" ? `${dock.width}px` : "0px");
+  root.classList.toggle("study-docked", dock.width > 0);
+  root.style.setProperty("--study-dock", `${dock.width}px`);
+  root.style.setProperty("--study-left", dock.side === "left" ? `${dock.width}px` : "0px");
   const place = { side: dock.side, size: dock.width / window.innerWidth };
   const told = JSON.stringify(place);
   if (told === dock.told || (!dock.width && !dock.told)) return;
@@ -2425,7 +2425,7 @@ const run = {
   "move-up": () => move(true),
   "move-down": () => move(false),
   "furigana": () => flip("subtitle.primary.furigana", config.subtitle.primary.furigana),
-  "hide-controls": () => { document.documentElement.classList.toggle("nuvio-memento-bare"); layout(); },
+  "hide-controls": () => { document.documentElement.classList.toggle("study-bare"); layout(); },
   "ocr": openSnip,
   "next-anki-profile": () => ask("profile").then(name => { toast(`Anki profile: ${name}`); if (view()) checkCards(view()); }, error => toast(error.message, "error")),
   "open-config": () => (panel.open ? panel.close() : openPanel()),
@@ -2477,7 +2477,7 @@ const keepCursor = () => {
   const now = performance.now();
   if (now - cursorShown > 400) {
     cursorShown = now;
-    tellNuvio("mementoCursor");
+    tellNuvio("studyCursor");
   }
   window.clearTimeout(cursorTimer);
   cursorTimer = window.setTimeout(function hide() {

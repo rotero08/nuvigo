@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 /** What the pages in Nuvio's settings tell the agent when something goes wrong in them. */
 public final class Settings {
@@ -15,7 +15,7 @@ public final class Settings {
     public static void failed(Throwable t) {
         log(t);
         String found = t + place(t);
-        new Thread(() -> Backend.flag("settings", found), "nuvio-memento flag").start();
+        new Thread(() -> Backend.flag("settings", found), "study tools flag").start();
     }
 
     /** Whether something of ours was running. */
@@ -26,7 +26,7 @@ public final class Settings {
     private static String place(Throwable t) {
         for (Throwable cause = t; cause != null; cause = cause.getCause()) {
             for (StackTraceElement frame : cause.getStackTrace()) {
-                if (frame.getClassName().startsWith("nuviomemento.door.") || frame.getClassName().startsWith("nuviomemento.page.")) return ", in " + frame;
+                if (frame.getClassName().startsWith("study.door.") || frame.getClassName().startsWith("study.page.")) return ", in " + frame;
             }
         }
         return "";

@@ -1,4 +1,4 @@
-package nuviomemento.page
+package study.page
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -236,7 +236,7 @@ private fun LazyListScope.news(described: Described?, wide: Boolean, passed: Boo
         SettingsGroup(isTablet = wide, modifier = reachable) {
             SettingsNavigationRow(
                 title = "The study tools do not answer",
-                description = "These settings come from nuvio-memento, the program that starts Nuvio. If this stays, close Nuvio and open it again.",
+                description = "These settings come from Nuvigo, the program that starts Nuvio. If this stays, close Nuvio and open it again.",
                 icon = Icons.Rounded.CloudOff,
                 isTablet = wide,
                 trailingContent = { Strong("Try again") },

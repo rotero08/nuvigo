@@ -1,4 +1,4 @@
-package nuviomemento.door
+package study.door
 
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.RememberObserver
@@ -14,7 +14,7 @@ import java.awt.Window
 import java.awt.event.MouseEvent
 import javax.swing.Timer
 import kotlinx.coroutines.CancellationException
-import nuviomemento.agent.Settings
+import study.agent.Settings
 
 /**
  * Keeps Nuvio's window open when something in our pages throws, by closing our pages. Without this, Compose shows

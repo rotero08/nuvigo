@@ -1,4 +1,4 @@
-Premain-Class: nuviomemento.agent.Agent
+Premain-Class: study.agent.Agent
 Can-Set-Native-Method-Prefix: true
 Can-Redefine-Classes: false
 Can-Retransform-Classes: false

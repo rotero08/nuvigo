@@ -34,11 +34,23 @@ const BRIDGE: &str = "com/nuvio/app/features/player/desktop/NativePlayerBridge.c
 const SUBTITLES: &str = "com/nuvio/app/features/player/SubtitleRepository.class";
 const UPDATER: &str = "com/nuvio/app/features/updater/AppUpdaterPlatform.class";
 const SETTINGS: &str = "com/nuvio/app/features/settings/SettingsScreenKt";
+/// The classes that BrandTransformer.java changes, and what it looks for in them.
+const BRAND: &[(&str, &str)] = &[
+    ("com/nuvio/app/ComposableSingletons$MainKt", "Nuvio"),
+    ("com/nuvio/app/MainKt", "getResourceAsStream"),
+    ("com/nuvio/app/core/window/DesktopSystemTrayIcon", "Nuvio"),
+    ("com/nuvio/app/features/player/LinuxMprisPlayer", "org.mpris.MediaPlayer2.nuvio"),
+    ("com/nuvio/app/features/player/LinuxScreenSaverInhibitor$Companion", "Nuvio"),
+    ("com/nuvio/app/features/player/desktop/DesktopWindowChromeKt", "configureMacosWindowBeforePeer"),
+    ("com/nuvio/app/features/settings/AppIconPlatform", "isSupported"),
+    ("com/nuvio/app/features/settings/SentrySettingsRepository", "isSupported"),
+    ("com/nuvio/app/features/settings/WindowIconsKt", "getResourceAsStream"),
+];
 
 const BRIDGE_SOURCE: &str = "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/player/desktop/NativePlayerBridge.kt";
 const PAGE_SOURCE: &str = "composeApp/src/desktopMain/resources/player-ui/ (controls.html, controls.js)";
 const NATIVE_SOURCE: &str = "composeApp/src/desktopMain/native/*/player_bridge.*";
-const WRAPPER: &str = "agent/src/nuviomemento/agent/BridgeTransformer.java, Hooks.java";
+const WRAPPER: &str = "agent/src/study/agent/BridgeTransformer.java, Hooks.java";
 
 const NEEDS: &[Need] = &[
     Need {
@@ -59,35 +71,35 @@ const NEEDS: &[Need] = &[
         name: "page",
         vital: true,
         expects: "the page with the player's controls, controls.html, with the element #playerRoot",
-        ours: "src/web.rs (prepare_page), assets/web/memento.js",
+        ours: "src/web.rs (prepare_page), assets/web/study.js",
         theirs: PAGE_SOURCE,
     },
     Need {
         name: "page-address",
         vital: true,
         expects: "the address of controls.html as a file: URL among the arguments of `create`, so that a copy with our script can take its place",
-        ours: "agent/src/nuviomemento/agent/Hooks.java (withOurPage)",
+        ours: "agent/src/study/agent/Hooks.java (withOurPage)",
         theirs: "NativePlayerController.kt next to NativePlayerBridge.kt",
     },
     Need {
         name: "script",
         vital: true,
         expects: "that a script added at the end of the page runs and may open a WebSocket to 127.0.0.1",
-        ours: "src/web.rs (with_script, socket), assets/web/memento.js (connect)",
+        ours: "src/web.rs (with_script, socket), assets/web/study.js (connect)",
         theirs: PAGE_SOURCE,
     },
     Need {
         name: "mpv",
         vital: true,
         expects: "libmpv loaded in Nuvio's process, and a pointer to its handle in the player object behind the result of `create`",
-        ours: "agent/src/nuviomemento/agent/Mpv.java (openIpc)",
+        ours: "agent/src/study/agent/Mpv.java (openIpc)",
         theirs: NATIVE_SOURCE,
     },
     Need {
         name: "start",
         vital: true,
         expects: "that Nuvio brings Java 24 or newer, and starts with -javaagent in JAVA_TOOL_OPTIONS",
-        ours: "src/launch.rs (run), agent/src/nuviomemento/agent/Agent.java",
+        ours: "src/launch.rs (run), agent/src/study/agent/Agent.java",
         theirs: "composeApp/build.gradle.kts, for the bundled Java version and its options",
     },
     Need {
@@ -115,21 +127,21 @@ const NEEDS: &[Need] = &[
         name: "controls",
         vital: false,
         expects: "the parts of the page that ours are placed around: .action-pill with [data-command=\"subtitles\"], .bottom-gradient, #seek, and the class chrome-hidden",
-        ours: "assets/web/memento.js (placeButton, layout, controlsShown)",
+        ours: "assets/web/study.js (placeButton, layout, controlsShown)",
         theirs: PAGE_SOURCE,
     },
     Need {
         name: "addon-subtitles",
         vital: false,
         expects: "SubtitleRepository.getAddonSubtitles(), to offer the subtitles of addons as the second one",
-        ours: "agent/src/nuviomemento/agent/AddonSubtitles.java",
+        ours: "agent/src/study/agent/AddonSubtitles.java",
         theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleRepository.kt",
     },
     Need {
         name: "updater",
         vital: false,
-        expects: "AppUpdaterPlatform.isSupported(), to keep Nuvio's own update dialog away while updates come from nuvio-memento",
-        ours: "agent/src/nuviomemento/agent/UpdaterTransformer.java",
+        expects: "AppUpdaterPlatform.isSupported(), to keep Nuvio's own update dialog away while updates come from Nuvigo",
+        ours: "agent/src/study/agent/UpdaterTransformer.java",
         theirs: "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/updater/AppUpdaterPlatform.desktop.kt",
     },
     Need {
@@ -137,8 +149,15 @@ const NEEDS: &[Need] = &[
         vital: false,
         expects: "Nuvio's settings screen with the calls that ours take the place of, and everything that our pages there use from Nuvio, Compose and Kotlin. \
             `agent/build.sh --version TAG` compiles them against another Nuvio and says what does not fit",
-        ours: "agent/src/nuviomemento/agent/SettingsTransformer.java, agent/door/, agent/page/",
+        ours: "agent/src/study/agent/SettingsTransformer.java, agent/door/, agent/page/",
         theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ (SettingsScreen.kt, SettingsComponents.kt) and core/ui/",
+    },
+    Need {
+        name: "brand",
+        vital: false,
+        expects: "the places where Nuvio says its name and reads its icons, its wordmark and the animation at the start, to be an app of our own next to Nuvio",
+        ours: "agent/src/study/agent/BrandTransformer.java, Brand.java, assets/brand/",
+        theirs: "composeApp/src/desktopMain/kotlin/com/nuvio/app/ (Main.kt, core/window/, features/player/Linux*.kt, features/settings/WindowIcons.kt)",
     },
 ];
 
@@ -198,7 +217,7 @@ pub fn look(jars: &Path) -> Result<Vec<Flag>> {
 fn used_in_settings() -> String {
     let mut text = String::new();
     let agent = zip::ZipArchive::new(std::io::Cursor::new(crate::launch::AGENT));
-    let _ = agent.map(|mut jar| jar.by_name("nuviomemento/needs.txt").map(|mut f| f.read_to_string(&mut text)));
+    let _ = agent.map(|mut jar| jar.by_name("study/needs.txt").map(|mut f| f.read_to_string(&mut text)));
     text
 }
 
@@ -246,6 +265,14 @@ fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, used_in_sett
     }
     if !gone.is_empty() {
         flags.push(Flag::new("settings", format!("missing: {}", gone.join(", "))));
+    }
+    let gone: Vec<String> = BRAND
+        .iter()
+        .filter(|(class, part)| !read(&format!("{class}.class")).is_some_and(|bytes| has(&bytes, part)))
+        .map(|(class, part)| format!("{part} in {class}"))
+        .collect();
+    if !gone.is_empty() {
+        flags.push(Flag::new("brand", format!("missing: {}", gone.join(", "))));
     }
     let pages: Vec<String> = jar.file_names().filter(|n| n.ends_with(".html")).map(String::from).collect();
     let Some(page) = pages.iter().find(|n| n.rsplit('/').next() == Some("controls.html")) else {
@@ -341,9 +368,9 @@ fn words(version: &Version, other: Option<&Version>, develops: bool, renews: boo
     let rest = if develops {
         format!("An AI agent like Claude Code or Codex can repair them with a prompt that is ready for it. Until then {meanwhile}")
     } else if renews {
-        format!("Until nuvio-memento has an update for it, {meanwhile}. The update installs itself")
+        format!("Until Nuvigo has an update for it, {meanwhile}. The update installs itself")
     } else {
-        format!("Until nuvio-memento has an update for it, {meanwhile}. Updates are on {}/releases", env!("CARGO_PKG_REPOSITORY"))
+        format!("Until Nuvigo has an update for it, {meanwhile}. Updates are on {}/releases", env!("CARGO_PKG_REPOSITORY"))
     };
     format!("Nuvio {version} changed something the study tools need. {rest}")
 }
@@ -464,19 +491,23 @@ mod tests {
             ("player-ui/controls.html", HTML),
             ("player-ui/controls.js", b"chrome-hidden"),
         ];
+        let brand: Vec<(String, Vec<u8>)> =
+            BRAND.iter().map(|(class, part)| (format!("{class}.class"), [&(part.len() as u16).to_be_bytes(), part.as_bytes()].concat())).collect();
+        let brand = || brand.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
         let used = "com/nuvio/Rows\n class\n static row (I)V\n method name ()V from java/lang/Enum\nkotlin/Unit\n static-field INSTANCE Lkotlin/Unit;\n";
-        assert_eq!(look_into(&mut jar(whole), used), []);
+        assert_eq!(look_into(&mut jar(&whole.iter().copied().chain(brand()).collect::<Vec<_>>()), used), []);
         let changed: &[(&str, &[u8])] = &[
             (BRIDGE, b"\x01\x00\x0acreateView\x01\x00\x07dispose\x01\x00\x12subtitleTracksJson"),
             ("com/nuvio/app/features/settings/SettingsScreenKt.class", screen),
             ("com/nuvio/Rows.class", b"\x01\x00\x03row\x01\x00\x05(IZ)V"),
             ("ui/player.html", HTML),
         ];
-        let flags = look_into(&mut jar(changed), &format!("{used}com/nuvio/Slider\n class\n"));
-        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, page");
+        let flags = look_into(&mut jar(&changed.iter().copied().chain(brand().skip(1)).collect::<Vec<_>>()), &format!("{used}com/nuvio/Slider\n class\n"));
+        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, brand, page");
         assert_eq!(flags.iter().filter(|f| f.vital()).count(), 2);
         assert_eq!(flags[4].found, "missing: com/nuvio/Rows.row, com/nuvio/Slider");
-        assert_eq!(flags[5].found, "only ui/player.html");
+        assert_eq!(flags[5].found, "missing: Nuvio in com/nuvio/app/ComposableSingletons$MainKt");
+        assert_eq!(flags[6].found, "only ui/player.html");
     }
 
     #[test]
@@ -492,7 +523,7 @@ mod tests {
         let prompt = words(&new, Some(&old), true, true);
         assert!(prompt.contains("Nuvio 0.1.47 changed") && prompt.contains("a prompt") && prompt.ends_with("Until then Nuvio 0.1.46 is used"), "{prompt}");
         for text in [words(&new, Some(&old), false, true), words(&new, None, false, true), words(&new, None, false, false)] {
-            assert!(text.contains("Until nuvio-memento has an update for it, Nuvio "), "{text}");
+            assert!(text.contains("Until Nuvigo has an update for it, Nuvio "), "{text}");
             for word in ["AI", "agent", "prompt", "repair", "flag"] {
                 assert!(!text.contains(word), "{word} is in: {text}");
             }

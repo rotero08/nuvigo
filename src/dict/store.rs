@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn a_newer_one_takes_the_place_of_an_open_one() {
         use std::io::Write;
-        let folder = std::env::temp_dir().join(format!("nuvio-memento-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("nuvigo-test-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let archive = folder.join("test.zip");
         let add = |meaning: &str| {

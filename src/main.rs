@@ -3,6 +3,7 @@
 mod anki;
 mod app;
 mod audio;
+mod before;
 mod cards;
 mod cli;
 mod config;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts the real Nuvio with this build of nuvio-memento and uses the study tools in it.
+"""Starts the real Nuvio with this build of Nuvigo and uses the study tools in it.
 
     agent/build.sh && cargo build
     python3 tests/player/check.py                          the newest Nuvio, which is downloaded and kept
@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "target" / "player-check"
 HOME, MOD, PICTURES = OUT / "home", OUT / "mod", OUT / "pictures"
 WINDOWS, LINUX = os.name == "nt", sys.platform.startswith("linux")
-PROGRAM = ROOT / "target" / "debug" / ("nuvio-memento.exe" if WINDOWS else "nuvio-memento")
+PROGRAM = ROOT / "target" / "debug" / ("nuvigo.exe" if WINDOWS else "nuvigo")
 
 CONFIG = """
 [anki]
@@ -87,7 +87,7 @@ class Nuvio:
     """The running player, with the ways to look into it."""
 
     def __init__(self, path, release):
-        """`path` is a copy of Nuvio. Without one, nuvio-memento downloads `release`."""
+        """`path` is a copy of Nuvio. Without one, Nuvigo downloads `release`."""
         self.path = path
         self.anki, self.site, self.page = standins.Anki(), standins.Site(), standins.Page()
         self.site.releases = [release]
@@ -103,21 +103,21 @@ class Nuvio:
         web = OUT / "web"
         web.mkdir(exist_ok=True)
         source = ROOT / "assets" / "web"
-        script, end = (source / "memento.js").read_text(encoding="utf-8"), "connect();\n})();"
-        assert script.count(end) == 1, "memento.js ends in another way"
+        script, end = (source / "study.js").read_text(encoding="utf-8"), "connect();\n})();"
+        assert script.count(end) == 1, "study.js ends in another way"
         harness = (files.HERE / "harness.js").read_text(encoding="utf-8").replace("${HARNESS}", str(self.page.port))
-        (web / "memento.js").write_text(script.replace(end, f"{harness}\n{end}"), encoding="utf-8")
-        shutil.copy(source / "memento.css", web)
+        (web / "study.js").write_text(script.replace(end, f"{harness}\n{end}"), encoding="utf-8")
+        shutil.copy(source / "study.css", web)
 
         self.log = open(OUT / "nuvio.txt", "wb")
         self.environment = {
             **os.environ,
             "HOME": str(HOME),
-            "NUVIO_MEMENTO_HOME": str(MOD),
-            "NUVIO_MEMENTO_WEB": str(web),
-            "NUVIO_MEMENTO_DEBUG": "1",
-            "NUVIO_MEMENTO_GITHUB": f"http://127.0.0.1:{self.site.port}",
-            "NUVIO_MEMENTO_ALONE": "1",
+            "STUDY_TOOLS_HOME": str(MOD),
+            "STUDY_TOOLS_WEB": str(web),
+            "STUDY_TOOLS_DEBUG": "1",
+            "STUDY_TOOLS_GITHUB": f"http://127.0.0.1:{self.site.port}",
+            "STUDY_TOOLS_ALONE": "1",
             "NUVIO_MPV_AUDIO_DEVICE": "null",
             "NUVIO_DESKTOP_SMOKE_PLAYER_URL": f"http://127.0.0.1:{self.site.port}/test.mkv",
             # Where Java looks for the home folder, on every system.
@@ -128,7 +128,7 @@ class Nuvio:
         if sys.platform == "darwin" and "CI" in os.environ:
             library = OUT / "software_gl.dylib"
             subprocess.run(["cc", "-dynamiclib", "-Wno-deprecated-declarations", "-framework", "OpenGL", files.HERE / "software_gl.c", "-o", library], check=True)
-            self.environment["NUVIO_MEMENTO_INSERT"] = str(library)
+            self.environment["STUDY_TOOLS_INSERT"] = str(library)
         self.display, command = None, []
         if LINUX:
             self.display = driver.Display(self.log)
@@ -143,7 +143,7 @@ class Nuvio:
         self.process = subprocess.Popen([*command, PROGRAM, "run"], env=self.environment, stdout=self.log, stderr=self.log, start_new_session=True, cwd=OUT)
 
     def run(self, *arguments, **environment):
-        """Another command of nuvio-memento, with the same settings."""
+        """Another command of Nuvigo, with the same settings."""
         return subprocess.run([PROGRAM, *map(str, arguments)], env=self.environment | environment, capture_output=True, text=True, encoding="utf-8", timeout=60)
 
     def chosen(self):
@@ -189,14 +189,14 @@ class Nuvio:
         """A command for the player, past the mod."""
         request = json.dumps({"command": command, "request_id": 1}).encode() + b"\n"
         if WINDOWS:
-            names = [n for n in os.listdir(r"\\.\pipe") if n.startswith("nuvio-memento-")]
+            names = [n for n in os.listdir(r"\\.\pipe") if n.startswith("nuvigo-")]
             with open(rf"\\.\pipe\{names[-1]}", "r+b", buffering=0) as pipe:
                 pipe.write(request)
                 return self.answer(pipe)
         # Deep down in the folders the program gives its sockets a place with a short name.
         short = Path(self.environment.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
         with socket.socket(socket.AF_UNIX) as line:
-            line.connect(str(max([*MOD.glob("run/mpv-*"), *short.glob("nuvio-memento-*/mpv-*")], key=os.path.getmtime)))
+            line.connect(str(max([*MOD.glob("run/mpv-*"), *short.glob("nuvigo-*/mpv-*")], key=os.path.getmtime)))
             line.sendall(request)
             with line.makefile("rb") as pipe:
                 return self.answer(pipe)
@@ -356,7 +356,7 @@ def controls():
     check("under the pointer it stays, and the controls keep away", js(f"{low} > {bar} && getComputedStyle(document.querySelector('.progress')).opacity < 0.5"), lambda: js(f"[{low}, {bar}, document.documentElement.className]"))
     key("Escape")
     nuvio.hands.move(640, 100)
-    check("afterwards they are back", until(lambda: js(f"{low} <= {bar} && !document.documentElement.classList.contains('nuvio-memento-quiet')")), lambda: js(f"[{low}, {bar}]"))
+    check("afterwards they are back", until(lambda: js(f"{low} <= {bar} && !document.documentElement.classList.contains('study-quiet')")), lambda: js(f"[{low}, {bar}]"))
     configure('\n[subtitle.secondary]\nvisibility = "always"\nsize = 0.08\n')
     top = "subs.secondary.node.getBoundingClientRect().top"
     button = "Math.max(...[...document.querySelectorAll('.header-button')].map(b => b.getBoundingClientRect().bottom))"
@@ -411,7 +411,7 @@ def card():
     check("with the other subtitle as translation", fields["Translation"] == files.LINES[2][3], fields["Translation"])
     check("with frequency and accent", "184" in fields["Frequency"] and "2" in fields["Pitch"], fields)
     for name, start in {"Audio": b"ID3", "SentenceAudio": None, "Picture": None, "Video": None}.items():
-        file = re.search(r"nuvio_memento_[\w.-]+", fields[name])
+        file = re.search(r"nuvigo_[\w.-]+", fields[name])
         data = nuvio.anki.media.get(file[0], b"") if file else b""
         check(f"with media: {name}", len(data) > 500 and (start is None or data.startswith(start) or data[:1] == b"\xff"), fields[name])
         if name == "Video":
@@ -443,7 +443,7 @@ def sound():
         configure(f'\n[media]\naudio-format = "wav"\nencoder = "{encoder}"\n')
         point(11)
         fields = add_card(lambda: key("Ctrl+d")) or {}
-        name = re.search(r"nuvio_memento_\w+\.wav", fields.get("SentenceAudio", ""))
+        name = re.search(r"nuvigo_\w+\.wav", fields.get("SentenceAudio", ""))
         found = files.moment(nuvio.anki.media[name[0]]) if name else (0, 0)
         check(f"{encoder} records the right moment", abs(found[0] - start) < 0.05 and abs(found[1] - (end - start)) < 0.1, (found, fields.get("SentenceAudio")))
         nuvio.anki.notes.pop()
@@ -474,7 +474,7 @@ def ocr():
     if nuvio.hands.real:
         # The window is twice as big as the video.
         check("it gets the marked part, as sharp as the video is", size == (320, 180), size)
-    check("afterwards the page is as before", js("!document.documentElement.classList.contains('nuvio-memento-snip')"))
+    check("afterwards the page is as before", js("!document.documentElement.classList.contains('study-snip')"))
     key("Escape")
     configure()
 
@@ -535,7 +535,7 @@ def keys():
     key("Ctrl+0")
     check("and on", until(shown))
     key("Delete")
-    check("controls off", until(lambda: js("document.documentElement.classList.contains('nuvio-memento-bare')")))
+    check("controls off", until(lambda: js("document.documentElement.classList.contains('study-bare')")))
     key("Delete")
 
 
@@ -983,7 +983,7 @@ def updates():
     nuvio.site.own = [{"tag_name": f"v{version}", "assets": [{"name": "works-with.json", "browser_download_url": f"{site}/checked"}]}]
 
     def someone(*arguments):
-        said = nuvio.run(*arguments, NUVIO_MEMENTO_HOME=str(HOME / "someone"))
+        said = nuvio.run(*arguments, STUDY_TOOLS_HOME=str(HOME / "someone"))
         return said.stdout + said.stderr
 
     def expect(name, checked, text):

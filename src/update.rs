@@ -1,4 +1,4 @@
-//! New versions of Nuvio and of nuvio-memento itself. They are downloaded while Nuvio runs and
+//! New versions of Nuvio and of Nuvigo itself. They are downloaded while Nuvio runs and
 //! used from the next start, so nothing changes in the middle of a video.
 //!
 //! The mod is never written into Nuvio's files. A new version of Nuvio is unpacked next to the old
@@ -6,7 +6,7 @@
 //! it, the version before stays in use.
 //!
 //! The checks on GitHub use the mod in every new Nuvio, and people get it when they have passed.
-//! When they fail, people wait for the next nuvio-memento. Its developer is the first to try and to repair.
+//! When they fail, people wait for the next Nuvigo. Its developer is the first to try and to repair.
 
 use crate::app::App;
 use crate::config::UpdateMode;
@@ -24,8 +24,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const NUVIO: &str = "NuvioMedia/NuvioDesktop";
-const SELF: &str = "rotero08/nuvio-memento";
-/// The versions of Nuvio that were checked with a release of nuvio-memento, and whether it works in them.
+const SELF: &str = "rotero08/nuvigo";
+/// The versions of Nuvio that were checked with a release of Nuvigo, and whether it works in them.
 /// It is one of the files of that release, and the checks on GitHub add to it.
 const CHECKED: &str = "works-with.json";
 /// A version that nobody checked is used after this many seconds, in case the checks have stopped.
@@ -53,7 +53,7 @@ impl Outcome {
             Self::Current => format!("{name} is up to date"),
             Self::Available(tag) => format!("{name} {tag} is out"),
             Self::Ready(tag) => format!("{name} {tag} is ready and will be used from the next start"),
-            Self::Waiting(tag) => format!("{name} {tag} is out. It is used once nuvio-memento has been checked with it"),
+            Self::Waiting(tag) => format!("{name} {tag} is out. It is used once Nuvigo has been checked with it"),
             Self::Flagged(version, _) => flags::notice(paths, version),
         }
     }
@@ -77,7 +77,7 @@ fn nuvio_asset(release: &Release) -> Option<&Asset> {
     release.assets.iter().find(|a| a.name.starts_with(start) && a.name.ends_with(end))
 }
 
-/// The newest release the mod may work in, if it is newer than every working copy here.
+/// The newest release the mod may work in, if it is newer than every working one of `copies`.
 fn next<'a>(copies: &[Nuvio], releases: &'a [Release], state: &State) -> Option<&'a Release> {
     let have = copies.iter().filter(|c| !state.is_broken(&c.version)).map(|c| &c.version).max();
     releases
@@ -87,7 +87,7 @@ fn next<'a>(copies: &[Nuvio], releases: &'a [Release], state: &State) -> Option<
         .filter(|r| have.is_none_or(|have| Version::released(&r.tag) > *have))
 }
 
-/// What the checks on GitHub found out for this version of nuvio-memento.
+/// What the checks on GitHub found out for this version of Nuvigo.
 async fn checked(http: &reqwest::Client) -> Result<BTreeMap<String, bool>> {
     let releases = github::releases(http, SELF).await?;
     let own = releases.iter().find(|r| r.tag.trim_start_matches('v') == env!("CARGO_PKG_VERSION"));
@@ -116,14 +116,18 @@ pub async fn update_nuvio(http: &reqwest::Client, paths: &Paths, chosen: &str, m
     let mut flagged = None;
     loop {
         let (place, wanted) = (paths.clone(), chosen.to_string());
-        let copies = tokio::task::spawn_blocking(move || nuvio::find(&place, &wanted)).await?;
+        let mut copies = tokio::task::spawn_blocking(move || nuvio::find(&place, &wanted)).await?;
+        if mode == UpdateMode::Auto && chosen.trim().is_empty() {
+            // One that is installed changes and goes when somebody else wants it, so there is always a copy of our own.
+            copies.retain(|c| c.managed);
+        }
         let state = State::load(paths);
         let Some(release) = next(&copies, &releases, &state) else {
             let waits = || next(&copies, &waiting, &state).map(|r| Outcome::Waiting(r.tag.clone()));
             return Ok(flagged.or_else(waits).unwrap_or(Outcome::Current));
         };
-        // A copy the user pointed at is theirs to update, and so is the Flatpak: its settings are its own.
-        if mode != UpdateMode::Auto || !chosen.trim().is_empty() || copies.first().is_some_and(Nuvio::is_flatpak) {
+        // A copy the user pointed at is theirs to update.
+        if mode != UpdateMode::Auto || !chosen.trim().is_empty() {
             return Ok(Outcome::Available(release.tag.clone()));
         }
         match get(http, paths, release, say).await? {
@@ -247,14 +251,14 @@ pub fn tidy(paths: &Paths, works: &Version) {
     }
 }
 
-// ---- nuvio-memento ----
+// ---- Nuvigo ----
 
 fn own_file() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => Some("nuvio-memento-linux-x86_64"),
-        ("windows", "x86_64") => Some("nuvio-memento-windows-x86_64.exe"),
-        ("macos", "aarch64") => Some("nuvio-memento-macos-arm64"),
-        ("macos", "x86_64") => Some("nuvio-memento-macos-x86_64"),
+        ("linux", "x86_64") => Some("nuvigo-linux-x86_64"),
+        ("windows", "x86_64") => Some("nuvigo-windows-x86_64.exe"),
+        ("macos", "aarch64") => Some("nuvigo-macos-arm64"),
+        ("macos", "x86_64") => Some("nuvigo-macos-x86_64"),
         _ => None,
     }
 }
@@ -273,10 +277,10 @@ pub async fn update_self(http: &reqwest::Client, mode: UpdateMode, say: Say<'_>)
     if mode != UpdateMode::Auto || !install::is_installed_copy() {
         return Ok(Outcome::Available(tag));
     }
-    say(format!("Downloading nuvio-memento {tag}"));
+    say(format!("Downloading Nuvigo {tag}"));
     let program = install::program();
     let folder = program.parent().context("no folder")?.to_path_buf();
-    let work = Work::new(folder.join(format!(".nuvio-memento-{}", std::process::id())))?;
+    let work = Work::new(folder.join(format!(".nuvigo-{}", std::process::id())))?;
     let file = work.0.join(program.file_name().context("no name")?);
     github::download(http, asset, &file, &|_| ()).await?;
     let wanted = tag.clone();
@@ -314,7 +318,7 @@ pub async fn in_background(app: Arc<App>) {
     }
 }
 
-/// Looks for new versions of nuvio-memento and of Nuvio, and gets them if the modes say so.
+/// Looks for new versions of Nuvigo and of Nuvio, and gets them if the modes say so.
 pub async fn look(app: &Arc<App>, own: UpdateMode, nuvio: UpdateMode, say: Say<'_>) -> (Option<Result<Outcome>>, Option<Result<Outcome>>) {
     let _busy = app.busy.lock().await;
     let settings = app.config();
@@ -339,7 +343,7 @@ pub async fn look(app: &Arc<App>, own: UpdateMode, nuvio: UpdateMode, say: Say<'
         Some(Ok(Outcome::Ready(tag))) => Some(format!("{name} was updated to {tag}")),
         _ => None,
     };
-    let news = [ready("nuvio-memento", &own), ready("Nuvio", &nuvio)];
+    let news = [ready("Nuvigo", &own), ready("Nuvio", &nuvio)];
     State::change(&app.paths, |s| {
         for text in news.into_iter().flatten().filter(|text| !s.news.contains(text)).collect::<Vec<_>>() {
             s.news.push(text);
@@ -357,8 +361,8 @@ async fn in_the_background(app: &Arc<App>, settings: &config::Config) {
     let before = app.found_versions().nuvio;
     let (own, nuvio) = look(app, settings.updates.app, settings.updates.nuvio, &|text| crate::log!("{text}")).await;
     match &own {
-        Some(Ok(Outcome::Available(tag))) => app.tell("info", format!("nuvio-memento {tag} is out")),
-        Some(Err(e)) => crate::log!("updates of nuvio-memento: {e:#}"),
+        Some(Ok(Outcome::Available(tag))) => app.tell("info", format!("Nuvigo {tag} is out")),
+        Some(Err(e)) => crate::log!("updates of Nuvigo: {e:#}"),
         _ => {}
     }
     match nuvio {

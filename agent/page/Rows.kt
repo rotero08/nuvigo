@@ -1,4 +1,4 @@
-package nuviomemento.page
+package study.page
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

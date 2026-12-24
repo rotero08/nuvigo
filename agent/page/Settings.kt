@@ -1,4 +1,4 @@
-package nuviomemento.page
+package study.page
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -119,7 +119,7 @@ private class Answer(val settings: Described? = null, val message: String? = nul
 
 /** The program that started Nuvio, reached the way the agent reaches it. */
 private object Program {
-    private val address = System.getenv("NUVIO_MEMENTO_URL").orEmpty().trimEnd('/') + "/agent/settings"
+    private val address = System.getenv("STUDY_TOOLS_URL").orEmpty().trimEnd('/') + "/agent/settings"
 
     suspend fun ask(request: JsonObject, seconds: Int): Answer = suspendCancellableCoroutine { asking ->
         val line = runCatching { URI(address).toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection }.getOrNull()
@@ -225,7 +225,7 @@ internal object Settings {
             answer.settings?.let(::take)
             if (changes[id] === change) changes.remove(id)
             answer.message?.let { NuvioToastController.show(it) }
-            done(if (answer.silent) "That did not work, because nuvio-memento does not answer." else answer.error)
+            done(if (answer.silent) "That did not work, because Nuvigo does not answer." else answer.error)
         }
     }
 

@@ -12,7 +12,7 @@ from pathlib import Path
 WINDOWS, LINUX = os.name == "nt", sys.platform.startswith("linux")
 # Windows does not let a program have another home folder, so there it takes a computer that nobody uses.
 POSSIBLE = not WINDOWS or "CI" in os.environ
-UNINSTALLER = r"(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\nuvio-memento).UninstallString"
+UNINSTALLER = r"(Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\nuvigo).UninstallString"
 
 
 def shell(script):
@@ -26,14 +26,13 @@ class Installed:
     def __init__(self, home, environment):
         self.home, self.environment = home, environment
         if WINDOWS:
-            self.program = Path(os.environ["LOCALAPPDATA"], "Programs", "nuvio-memento", "nuvio-memento.exe")
-            self.entry = Path(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "Nuvio Memento.lnk")
+            self.program = Path(os.environ["LOCALAPPDATA"], "Programs", "nuvigo", "nuvigo.exe")
+            self.entry = Path(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "Nuvigo.lnk")
         elif LINUX:
-            self.program = home / ".local" / "bin" / "nuvio-memento"
-            entries = home.glob(".local/share/applications/*.desktop")
-            self.entry = next((e for e in entries if "X-Nuvio-Memento" in e.read_text(encoding="utf-8")), home / "no menu entry")
+            self.program = home / ".local" / "bin" / "nuvigo"
+            self.entry = home / ".local" / "share" / "applications" / "nuvigo.desktop"
         else:
-            self.program = home / "Applications" / "Nuvio Memento.app" / "Contents" / "MacOS" / "nuvio-memento"
+            self.program = home / "Applications" / "Nuvigo.app" / "Contents" / "MacOS" / "nuvigo"
             self.entry = self.program.parents[1] / "Info.plist"
 
     def there(self):
@@ -69,7 +68,7 @@ class Installed:
         subprocess.run([sys.executable, "-c", start, shell(UNINSTALLER)], env=self.environment, creationflags=subprocess.DETACHED_PROCESS, check=True)
         time.sleep(6)
         assert self.program.exists(), "the uninstaller did not wait for Enter"
-        return shell(f"Get-Process nuvio-memento | Where-Object Path -eq '{self.program}' | Stop-Process")
+        return shell(f"Get-Process nuvigo | Where-Object Path -eq '{self.program}' | Stop-Process")
 
 
 class Neighbour:
@@ -98,5 +97,5 @@ def newer(program, folder, address):
         subprocess.run(["codesign", "--force", "--sign", "-", file], check=True, capture_output=True)
     system = "windows-x86_64.exe" if WINDOWS else "linux-x86_64" if LINUX else f"macos-{platform.machine()}"
     digest = hashlib.sha256(file.read_bytes()).hexdigest()
-    asset = {"name": f"nuvio-memento-{system}", "browser_download_url": address, "digest": f"sha256:{digest}"}
+    asset = {"name": f"nuvigo-{system}", "browser_download_url": address, "digest": f"sha256:{digest}"}
     return file, higher, {"tag_name": f"v{higher}", "assets": [asset]}

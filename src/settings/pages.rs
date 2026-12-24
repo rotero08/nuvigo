@@ -843,8 +843,8 @@ impl Describe<'_> {
                 "updating",
                 "New versions",
                 vec![
-                    self.choice("updates.self", "nuvio-memento", &modes),
-                    self.choice("updates.nuvio", "Nuvio", &modes).note("A new Nuvio is used from the next start, once nuvio-memento works with it."),
+                    self.choice("updates.self", "Nuvigo", &modes),
+                    self.choice("updates.nuvio", "Nuvio", &modes).note("A new Nuvio is used from the next start, once Nuvigo works with it."),
                     self.number("updates.check-every-hours", "Look every", 1.0, 168.0, 1.0)
                         .unit("hours")
                         .only_if(c.app != UpdateMode::Off || c.nuvio != UpdateMode::Off),
@@ -896,8 +896,7 @@ impl Describe<'_> {
             let (note, state) = news.clone().unwrap_or_default();
             Item::info(id, title, version, state).note(note)
         };
-        let mut items =
-            vec![row("updates.version.self", "nuvio-memento", env!("CARGO_PKG_VERSION"), own), row("updates.version.nuvio", "Nuvio", &v.nuvio, nuvio)];
+        let mut items = vec![row("updates.version.self", "Nuvigo", env!("CARGO_PKG_VERSION"), own), row("updates.version.nuvio", "Nuvio", &v.nuvio, nuvio)];
         if let Some((version, text)) = &v.broken {
             items.push(Item::info("updates.broken", &format!("Nuvio {version}"), "Not supported yet", Some(State::Warning)).note(super::sentence(text)));
         }

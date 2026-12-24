@@ -98,8 +98,8 @@ class Real:
         self.x11.XSync(self.display, 0)
         time.sleep(wait)
 
-    def fill(self):
-        """Makes the biggest window fill the display. There is no window manager that would."""
+    def window(self):
+        """The biggest one."""
         root, parent, count = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_uint()
         children = ctypes.POINTER(ctypes.c_ulong)()
         self.x11.XQueryTree(self.display, self.root, ctypes.byref(root), ctypes.byref(parent), ctypes.byref(children), ctypes.byref(count))
@@ -109,7 +109,17 @@ class Real:
             self.x11.XGetGeometry(self.display, ctypes.c_ulong(window), ctypes.byref(root), *map(ctypes.byref, numbers))
             return numbers[2].value * numbers[3].value
 
-        window = ctypes.c_ulong(max((children[i] for i in range(count.value)), key=area))
+        return ctypes.c_ulong(max((children[i] for i in range(count.value)), key=area))
+
+    def class_of_window(self):
+        """What a task bar knows the program by."""
+        names = (ctypes.c_char_p * 2)()
+        self.x11.XGetClassHint(self.display, self.window(), names)
+        return (names[1] or b"").decode()
+
+    def fill(self):
+        """Makes the window fill the display. There is no window manager that would."""
+        window = self.window()
         self.x11.XMoveResizeWindow(self.display, window, 0, 0, *SIZE)
         self.x11.XRaiseWindow(self.display, window)
         self.x11.XSetInputFocus(self.display, window, 1, 0)

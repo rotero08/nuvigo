@@ -1,9 +1,9 @@
-# nuvio-memento settings
+# Nuvigo settings
 #
 # Save this file and the change applies at once, also while a video is playing.
 # Every setting is here with its default. Delete a line to go back to the default.
 # They are also in Nuvio, in its settings under "Study tools" and in the player with Ctrl+Comma.
-# `nuvio-memento config check` explains mistakes.
+# `nuvigo config check` explains mistakes.
 #
 # Colors are "#RRGGBB" or "#RRGGBBAA". Sizes "of the window height" are fractions: 0.05 is 5 %.
 
@@ -194,7 +194,7 @@ video-height = 480          # height of {video} clips
 encoder = "auto"            # "auto", "mpv" or "ffmpeg"
 
 # Dictionaries: put Yomitan .zip files in the "dictionaries" folder next to this file,
-# or run `nuvio-memento dict add FILE`. `nuvio-memento dict list` prints the names used here.
+# or run `nuvigo dict add FILE`. `nuvigo dict list` prints the names used here.
 [dictionaries]
 order = []                  # names, best first. The rest follow in the order they were added.
 disabled = []
@@ -217,8 +217,8 @@ scripts = []                # paths of mpv scripts to load
 path = ""
 
 [updates]
-nuvio = "auto"              # "auto": download new versions that nuvio-memento works with, and use them from the next start. "notify" or "off".
-self = "auto"               # the same for nuvio-memento
+nuvio = "auto"              # "auto": download new versions that Nuvigo works with, and use them from the next start. "notify" or "off".
+self = "auto"               # the same for Nuvigo
 check-every-hours = 6
 
 # Read text from the picture. The command gets the path of an image as its last argument

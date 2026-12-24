@@ -15,7 +15,7 @@ pub fn keep(file: &Path) {
     let _ = std::fs::rename(file, file.with_extension("old.txt"));
     if let Ok(new) = File::create(file) {
         let _ = KEPT.set((Mutex::new(new), Instant::now()));
-        crate::log!("nuvio-memento {} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+        crate::log!("Nuvigo {} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
     }
 }
 
