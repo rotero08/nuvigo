@@ -130,6 +130,12 @@ def last():
     since = episode(2)
     plays("a video that was open plays again", since, "Alpha/ck1:1:2/720p")
     check("without asking the addons", not asked(since, video="ck1:1:2"), lambda: asked(since))
+    leave()
+    time.sleep(0.5)
+    left, top, right, bottom = next(n["box"] for n in nuvio.screen() if n["text"].startswith(("Play S1", "Resume S1")))
+    nuvio.hands.move(int(left + right) // 2, int(top + bottom) // 2)
+    nuvio.hands.click(3)
+    check("a right click on the play button shows the list", until(listed, 6), seen)
 
 
 def groups():

@@ -59,8 +59,10 @@ pub fn refresh(paths: &Paths) {
 /// Settings and dictionaries stay, unless `everything` is asked for.
 pub fn uninstall(paths: &Paths, everything: bool) -> Result<()> {
     remove_menu()?;
-    // One that is open keeps its files on Windows.
-    let _ = std::fs::remove_dir_all(nuvio::managed_folder(paths));
+    // What can be downloaded or made again. One that is open keeps its files on Windows.
+    for folder in [&nuvio::managed_folder(paths), &paths.cache] {
+        let _ = std::fs::remove_dir_all(folder);
+    }
     if everything {
         for folder in [&paths.config, &paths.cache, &paths.data, &paths.run] {
             if folder.exists() {
