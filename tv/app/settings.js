@@ -17,11 +17,16 @@
     { key: "again", title: "Play the line again", about: "After looking up a word, the video goes back to the start of the line", values: yes, when: () => study.settings.pause },
     { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]] },
     { action: "phone", title: "Connect a phone", about: "Shows a code to scan", when: () => study.settings.pointer === "phone" },
+    { group: "Two subtitles" },
+    { key: "second", title: "Second subtitle", about: "The same line in another language, at the other end of the picture", values: yes },
+    { key: "secondLanguage", title: "Its language", values: [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]], when: () => study.settings.second },
+    { key: "original", title: "Original subtitle", about: "The second one takes the other place", values: [["bottom", "At the bottom"], ["top", "At the top"]], when: () => study.settings.second },
+    { id: "track", title: "Another version", about: () => study.second.title || "There is none in this language for this video", act: () => study.nextSecond(), when: () => study.settings.second && study.inPlayer() },
     { group: "Popup" },
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3 };
+  const DEFAULTS = { button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom" };
 
   let saved = {};
   try {
@@ -35,6 +40,7 @@
     // What the popup shows is kept with each word.
     for (const line of study.lines ?? []) for (const token of line.tokens ?? []) token.html = undefined;
     if (key === "pointer") study.pointerChanged?.();
+    if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.();
   };
 
   // ---- The pages ----
@@ -53,7 +59,7 @@
     main() {
       const on = list().filter((d) => d.on).length;
       const about = list().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
-      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.filter((o) => !o.when || o.when())];
+      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.filter((o) => !o.when || o.when()).map((o) => (typeof o.about === "function" ? { ...o, about: o.about() } : o))];
     },
 
     dictionaries() {

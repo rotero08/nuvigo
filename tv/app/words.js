@@ -128,7 +128,15 @@
           waiting = false;
           const last = lines[lines.length - 1];
           if (last?.box === box && !shown(box)) last.gone ??= seconds();
+          const moved = study.beforeRead?.(box);
           remember(box);
+          // The place of a styled text is only final when it is drawn.
+          if (moved)
+            requestAnimationFrame(() => {
+              study.beforeRead(box);
+              const line = lines[lines.length - 1];
+              if (line?.box === box && line.gone === undefined && shown(box) && read(box).text === line.text) line.copy = copyOf(box);
+            });
           arrange();
         });
       });
@@ -518,7 +526,8 @@
 
   /**
    * While the video goes on, the next line comes. It is drawn where it always is, and the line with the marked
-   * word moves up to make room. It stays up there, so that nothing jumps while somebody reads.
+   * word makes room: up from the bottom, or down when subtitles are at the top. It stays there, so that nothing
+   * jumps while somebody reads. `lift` is how far up it is, and negative when it is down.
    */
   function arrange() {
     const { line, copy } = state;
@@ -533,9 +542,12 @@
     document.documentElement.classList.toggle("nuvigo-live", next.length > 0);
     const middle = innerHeight / 2;
     const held = around(state.words[state.at]?.[0] ?? state.words[0][0]);
-    const tops = next.flatMap((box) => [...box.querySelectorAll(GROUPS)].filter((g) => g.textContent.trim()).map(textOf)).filter((r) => (r.top + r.bottom) / 2 > middle);
-    const need = tops.length && (held.top + held.bottom) / 2 + state.lift > middle ? held.bottom + state.lift - Math.min(...tops.map((r) => r.top)) + held.size * 0.4 : 0;
-    if (need <= state.lift) return;
+    const low = (held.top + held.bottom) / 2 + state.lift > middle;
+    const there = next.flatMap((box) => [...box.querySelectorAll(GROUPS)].filter((g) => g.textContent.trim()).map(textOf)).filter((r) => (r.top + r.bottom) / 2 > middle === low);
+    if (!there.length) return;
+    const gap = held.size * 0.4;
+    const need = low ? held.bottom + state.lift - Math.min(...there.map((r) => r.top)) + gap : held.top + state.lift - Math.max(...there.map((r) => r.bottom)) - gap;
+    if (low ? need <= state.lift : need >= state.lift) return;
     state.lift = need;
     copy.style.translate = `0 ${-need}px`;
     if (!state.popup.classList.contains("empty")) place();

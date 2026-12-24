@@ -24,7 +24,9 @@ const EACH = 4; // seconds from one to the next
 const SHOWN = 3;
 export const at = (i) => FIRST + i * EACH;
 const clock = (seconds, dot) => `0${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}${dot}`;
-const srt = LINES.map((line, i) => `${i + 1}\n${clock(at(i), ",000")} --> ${clock(at(i) + SHOWN, ",000")}\n${line}\n`).join("\n");
+const asSrt = (lines) => lines.map((line, i) => `${i + 1}\n${clock(at(i), ",000")} --> ${clock(at(i) + SHOWN, ",000")}\n${line}\n`).join("\n");
+const srt = asSrt(LINES);
+export const ENGLISH = LINES.map((_, i) => `This is line ${i + 1}.`);
 const ass = `[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
@@ -43,7 +45,7 @@ Dialogue: 0,0:00:09.00,0:00:12.00,Top,,0,0,0,,学校の前
   // Some files have the two lines of a subtitle as two, and the lower one can come first.
   .replace(/^(.*)魔王を倒すまでは、国に帰れない$/m, "$1国に帰れない\n$1魔王を倒すまでは、");
 const scene = path.join(PICTURES, "scene.jpg"); // any picture, to judge how readable things are over it
-export const files = { "/video.mkv": "", "/lines.srt": srt, "/lines.ass": ass, "/scene.jpg": existsSync(scene) ? readFileSync(scene) : "" };
+export const files = { "/video.mkv": "", "/lines.srt": srt, "/lines.ass": ass, "/english.srt": asSrt(ENGLISH), "/other.srt": asSrt(ENGLISH.map((line) => `Again: ${line}`)), "/empty.srt": "", "/scene.jpg": existsSync(scene) ? readFileSync(scene) : "" };
 
 const newest = () => {
   const out = path.join(WORK, "out");
@@ -69,11 +71,11 @@ export const INSIDE = `__tv.tracks = [{ index: 0, type: "VIDEO", extra_info: '{"
 __tv.texts = ${JSON.stringify(LINES.map((line, i) => [at(i), at(i) + SHOWN, line]))};`;
 
 /** Opens the player with the video, and waits until it plays. `subtitles` is null for those inside of the file. */
-export async function play(tv, { subtitles, language = "jpn" } = {}) {
+export async function play(tv, { subtitles, language = "jpn", more = [] } = {}) {
   await tv.until(`Boolean(globalThis.__NUVIO_SHARED_MODULES__?.["js/ui/navigation/routerState.js"] && document.querySelector("#app, .screen, body > div"))`, 20, "Nuvio to start");
   await tv.until(`!document.getElementById("nuvio-startup-splash")`, 20, "the first screen");
   const url = `${tv.address}/video.mkv`;
-  const candidate = { id: "one", url, title: "Test", name: "Test", addonName: "Test", subtitles: subtitles === null ? [] : [{ id: "ja", url: `${tv.address}/${subtitles ?? "lines.srt"}`, lang: language }] };
+  const candidate = { id: "one", url, title: "Test", name: "Test", addonName: "Test", subtitles: subtitles === null ? [] : [{ id: "ja", url: `${tv.address}/${subtitles ?? "lines.srt"}`, lang: language }, ...more.map(([file, lang], i) => ({ id: `more-${i}`, url: `${tv.address}/${file}`, lang }))] };
   await tv.js(`globalThis.__NUVIO_SHARED_MODULES__["js/ui/navigation/routerState.js"].Router.navigate("player", ${JSON.stringify({ streamUrl: url, itemId: "tt0000001", videoId: "tt0000001", itemType: "movie", itemTitle: "Test", playerTitle: "Test", streamCandidates: [candidate] })}); 0`);
   await tv.until(`__tv.state === "PLAYING"`, 15, "the video to play");
   await tv.js(`document.head.insertAdjacentHTML("beforeend", "<style>#player{background:#000 url(/scene.jpg) center/cover!important}#avPlayerObject{display:none!important}</style>"); 0`);
