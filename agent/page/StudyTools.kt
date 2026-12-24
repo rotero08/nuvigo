@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -62,9 +63,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,6 +87,7 @@ import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioContentEntry
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
+import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.settings.SettingsGroup
 import com.nuvio.app.features.settings.SettingsGroupDivider
 import com.nuvio.app.features.settings.SettingsNavigationRow
@@ -194,7 +199,7 @@ private fun LevelList(
             val title = level?.title ?: StudyTools.title
             if (wide) item("title") { Box(Modifier.focusRequester(header)) { TabletPageHeader(title = title, showBack = back != null, onBack = { back?.invoke() }) } }
             else stickyHeader("title") { Box(Modifier.focusRequester(header)) { NuvioScreenHeader(title = title, topPadding = top, onBack = back) } }
-            news(described, wide)
+            news(described, wide, passed = opened)
             when {
                 described == null -> Unit
                 level != null -> {
@@ -218,9 +223,11 @@ private fun LevelList(
 }
 
 /** What concerns everything: the program is gone, something is wrong in the file, something is being done. */
-private fun LazyListScope.news(described: Described?, wide: Boolean) {
+private fun LazyListScope.news(described: Described?, wide: Boolean, passed: Boolean) {
+    // While a page opens, the focus goes past this to the page's first row.
+    val reachable = Modifier.focusProperties { canFocus = !passed }
     if (Settings.silent) item("silent") {
-        SettingsGroup(isTablet = wide) {
+        SettingsGroup(isTablet = wide, modifier = reachable) {
             SettingsNavigationRow(
                 title = "The study tools do not answer",
                 description = "These settings come from nuvio-memento, the program that starts Nuvio. If this stays, close Nuvio and open it again.",
@@ -238,7 +245,7 @@ private fun LazyListScope.news(described: Described?, wide: Boolean) {
     }
     val tidings = Settings.notices
     if (tidings.isNotEmpty()) item("notices") {
-        SettingsGroup(isTablet = wide) {
+        SettingsGroup(isTablet = wide, modifier = reachable) {
             for ((index, notice) in tidings.withIndex()) {
                 if (index > 0) SettingsGroupDivider(isTablet = wide)
                 Row(Modifier.fillMaxWidth().padding(start = edge(wide), end = if (notice.level == null) 8.dp else edge(wide)), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -389,9 +396,11 @@ private class Cards(
         SettingsNavigationRow(
             title = record.title.ifEmpty { "Without a name" }, description = record.note, enabled = list.enabled, isTablet = wide,
             trailingContent = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     record.main?.let { main ->
                         Switch(
+                            // The row opens the record, so the switch is a stop of its own and shows the focus around itself.
+                            modifier = Modifier.padding(vertical = 4.dp).nuvioFocusBorder(CircleShape).size(60.dp, 40.dp).semantics { contentDescription = record.title },
                             checked = Settings.value(main).flag == true,
                             onCheckedChange = { Settings.set(main, JsonPrimitive(it)) },
                             enabled = list.enabled && main.enabled,
@@ -401,7 +410,8 @@ private class Cards(
                             ),
                         )
                     }
-                    if (handle != null) with(handle) { NuvioDragHandle(contentDescription = "Move ${record.title}", tint = colors.textMuted) }
+                    // Only the mouse can pull it. The keyboard moves a record on the record's own page.
+                    if (handle != null) with(handle) { NuvioDragHandle("Move ${record.title}", colors.textMuted, Modifier.focusProperties { canFocus = false }) }
                 }
             },
             onClick = { open(level?.path.orEmpty() + list.id + record.id) },

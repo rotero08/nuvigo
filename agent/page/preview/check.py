@@ -101,6 +101,7 @@ class Page(Preview):
         time.sleep(0.4)
 
     def clear(self):
+        self.ready()
         self.hands.key("Ctrl+a")
         self.hands.key("BackSpace")
 
@@ -420,7 +421,20 @@ def keyboard(page):
     page.hands.key("Return")
     report("an arrow and Enter choose", until(lambda: page.program.saved("popup", "theme") != before), before)
     report("the row has the focus again", until(lambda: page.focus.startswith("Theme")), page.focus)
-
+    first, second = (page.program.saved("dictionaries", "order") or ["Made-up names", "Made-up verbs"])[:2]
+    off = lambda: first in (page.program.saved("dictionaries", "disabled") or [])
+    before = off()
+    page.start("Dictionaries")
+    report("an opened page has the focus on its first row", until(lambda: page.focus.startswith(first + "\n")), page.focus)
+    page.hands.key("Tab")
+    report("Tab goes to the switch in it", until(lambda: page.focus == first), page.focus)
+    page.picture("switch")
+    page.hands.key("space")
+    report("Space presses it", until(lambda: off() != before))
+    page.hands.key("space")
+    report("and presses it again", until(lambda: off() == before))
+    page.hands.key("Tab")
+    report("the next stop is the next row", until(lambda: page.focus.startswith(second + "\n")), page.focus)
 
 @check
 def searching(page):
@@ -457,6 +471,29 @@ def mistakes(page):
     page.hands.key("Return")
     page.shows("and closes when it works", "Cancel", gone=True)
     page.shows("the new number is there", "900 px")
+
+
+@check_standin
+def single(page):
+    """A setting that takes only one combination."""
+    value = lambda: page.program.find("keys.command")["value"]
+    page.start("Keys")
+    page.click("Make a screenshot")
+    page.click("F8", last=True)
+    page.hands.key("Ctrl+j")
+    page.shows("one combination takes the place of the other", "Ctrl + J")
+    page.shows("another one is not offered", "Add keys", gone=True)
+    page.click("Save")
+    report("only the new one is saved", until(lambda: value() == ["Ctrl+J"]), value())
+    page.click("Make a screenshot")
+    page.click("Remove")
+    page.shows("it can be without any", "Off. Choose this to set keys")
+    page.click("Off. Choose this to set keys")
+    page.hands.key("F9")
+    page.shows("and get one again", "Choose it to press other keys")
+    page.shows("still only one", "Add keys", gone=True)
+    page.click("Save")
+    report("which is saved", until(lambda: value() == ["F9"]), value())
 
 
 @check_standin

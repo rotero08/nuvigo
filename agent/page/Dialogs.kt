@@ -352,11 +352,12 @@ private fun FontSample(name: String) {
     Text("永あA", Modifier.widthIn(min = 56.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.nuvio.colors.textPrimary, fontFamily = family)
 }
 
-/** Keys are recorded by pressing them. There can be several for one thing, or none. */
+/** Keys are recorded by pressing them. There can be several for one thing, or none, and some things take only one. */
 @Composable
 internal fun KeyDialog(item: Item, close: () -> Unit) = Dialog(item.title, item.note, close) {
     val tokens = MaterialTheme.nuvio
     val saving = remember { Saving(close) }
+    val single = item.json["single"].flag == true
     var keys by remember { mutableStateOf(Settings.value(item).keys) }
     // Which one is being recorded: the place in the list, or null.
     var place by remember { mutableStateOf(0.takeIf { keys.isEmpty() }) }
@@ -373,22 +374,21 @@ internal fun KeyDialog(item: Item, close: () -> Unit) = Dialog(item.title, item.
         }
     }
     Column(Modifier.focusRequester(rememberFirst()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (index in 0..keys.size) {
-            if (index == place) {
+        for (index in 0..keys.size) when {
+            index == place ->
                 Option(text = (held + "…").joinToString(" + ").takeIf { held.isNotEmpty() } ?: "Press the keys", description = "Escape cancels", selected = true, onClick = { place = null })
-            } else if (index < keys.size) {
+            index < keys.size ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Option(text = keyText(keys[index]), description = "Choose it to press other keys", selected = false, onClick = { place = index }, modifier = Modifier.weight(1f))
                     Round({ place = null; keys = keys - keys[index] }, Icons.Rounded.Close, "Remove")
                 }
-            } else {
+            !single || keys.isEmpty() ->
                 Option(
                     text = if (keys.isEmpty()) "Off. Choose this to set keys" else "Add keys",
                     selected = false,
                     onClick = { place = index },
                     leading = { Icon(Icons.Rounded.Add, null, Modifier.size(tokens.icons.md), tint = tokens.colors.accent) },
                 )
-            }
         }
     }
     SaveButtons(saving, close, item) { place = null; saving.start { Settings.set(item, JsonArray(keys.map(::JsonPrimitive)), it) } }
