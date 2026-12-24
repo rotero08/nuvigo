@@ -387,6 +387,7 @@ def files(page):
         page.hands.key("Return")
         gone = until(lambda: not page.hands.front(wait=0))
         page.hands.fill()
+        page.click("Scripts", last=True)  # a window manager would make the page active again
         report("a chosen file is in the field, as one more line", gone and until(lambda: page.focus == now), page.focus)
         page.write("x")
         report("which has the keyboard again", until(lambda: page.focus == now + "x"), page.focus)
