@@ -189,8 +189,8 @@ impl Describe<'_> {
     }
 
     /// The path of a file. A wrong one is kept, because the file may come later.
-    fn file(&self, id: &str, title: &str) -> Item {
-        let item = self.text(id, title).code();
+    fn file(&self, id: &str, title: &str, ending: &'static str) -> Item {
+        let item = self.text(id, title).code().files(&[ending]);
         let path = item.value.as_ref().and_then(Value::as_str).unwrap_or_default().trim().to_string();
         let missing = !path.is_empty() && !crate::app::expand(&path).is_file();
         item.warn(missing.then_some("There is no file with this path."))
@@ -337,7 +337,7 @@ impl Describe<'_> {
                 "style",
                 "Your own style",
                 vec![
-                    self.file("popup.custom-css", "CSS file")
+                    self.file("popup.custom-css", "CSS file", "css")
                         .placeholder(example_path("popup.css"))
                         .note("Added after everything else, so it can change every detail of the popup."),
                 ],
@@ -486,11 +486,11 @@ impl Describe<'_> {
         let list = Item {
             records: Some(records.collect()),
             movable: true,
-            add: Some(Box::new(Item::action("dictionaries.add", "Add a dictionary", "Add", json!({"do": "add", "id": "dictionaries.order"})).ask(
-                "Path of a Yomitan dictionary, a .zip file",
-                "",
-                &example_path("JMdict_english.zip"),
-            ))),
+            add: Some(Box::new(
+                Item::action("dictionaries.add", "Add a dictionary", "Add", json!({"do": "add", "id": "dictionaries.order"}))
+                    .ask("Path of a Yomitan dictionary, a .zip file", "", &example_path("JMdict_english.zip"))
+                    .files(&["zip"]),
+            )),
             ..Item::new(Kind::Records, "dictionaries.order", "Installed dictionaries")
         };
         let mut sorting = vec![("auto", "Automatic"), ("", "Off")];
@@ -806,11 +806,12 @@ impl Describe<'_> {
                 "mpv",
                 "mpv",
                 vec![
-                    self.file("mpv.config-file", "Settings file")
+                    self.file("mpv.config-file", "Settings file", "conf")
                         .placeholder(example_path("mpv.conf"))
                         .note("An mpv.conf to load. It applies to the next video."),
                     self.lines("mpv.scripts", "Scripts")
                         .code()
+                        .files(&["lua", "js"])
                         .placeholder(example_path("script.lua"))
                         .note("Paths of mpv scripts, one per line. They are loaded with the next video."),
                     self.formed(Kind::Lines, Form::Options, "mpv.options", "mpv.options", "Options")
@@ -849,6 +850,7 @@ impl Describe<'_> {
                         .only_if(c.app != UpdateMode::Off || c.nuvio != UpdateMode::Off),
                     self.text("nuvio.path", "Which Nuvio to start")
                         .code()
+                        .files(&[])
                         .placeholder("The newest one")
                         .checked(nuvio_path)
                         .note(format!("The path of its program, or “flatpak”. Empty: the newest one on this computer. In use now: {}.", versions.place)),
