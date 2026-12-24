@@ -5,6 +5,7 @@ import queue
 import re
 import socketserver
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -121,8 +122,11 @@ class Site:
                 path = urlparse(self.path).path
                 if path == "/list":
                     names = {"Voice A": "a.mp3", "Voice B": "b.mp3"}
-                    sources = [{"name": name, "url": f"http://127.0.0.1:{outer.port}/{file}"} for name, file in names.items()]
+                    # Every word has its own address, because a recording is only loaded once.
+                    sources = [{"name": name, "url": f"http://127.0.0.1:{outer.port}/{file}?{urlparse(self.path).query}"} for name, file in names.items()]
                     self.answer({"type": "audioSourceList", "audioSources": sources})
+                elif path == "/silent":
+                    time.sleep(10)
                 elif path == "/test.mkv":
                     self.answer(files.VIDEO.read_bytes(), "video/x-matroska")
                 elif path == "/newer":

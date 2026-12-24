@@ -4,7 +4,7 @@
 use super::anki::{Contact, guesses, strangers};
 use super::item::{Choice, Form, Item, Kind, Record, State, number, same};
 use super::{Facts, keys};
-use crate::config::{AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, UpdateMode};
+use crate::config::{AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, SourceType, UpdateMode};
 use crate::dict::store::matches;
 use crate::edit::{name, parts};
 use anyhow::{Result, bail};
@@ -697,17 +697,26 @@ impl Describe<'_> {
                 item.changed = item.value.as_ref().zip(item.default.as_ref()).is_some_and(|(v, d)| !same(v, d));
                 item
             };
-            Record {
-                id: i.to_string(),
-                title: source.name.clone(),
-                note: reqwest::Url::parse(&source.url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(),
-                items: vec![
-                    own(self.text(&id("name"), "Name")).checked(something),
+            let mut parts = vec![own(self.text(&id("name"), "Name")).checked(something)];
+            // It is searched in its own way, so there is nothing to choose.
+            if source.kind == SourceType::Commons {
+                parts.extend([
+                    own(self.text(&id("url"), "Address")).code().only_if(false),
+                    own(self.choice(&id("type"), "The address gives", &[("commons", "Words read by volunteers")])).only_if(false),
+                ]);
+            } else {
+                parts.extend([
                     own(self.text(&id("url"), "Address")).code().note("{term} and {reading} are filled in.").checked(source_address),
                     own(self.choice(&id("type"), "The address gives", &[("file", "The recording"), ("json", "A list of recordings, as for Yomitan")])),
                     own(self.text(&id("skip-md5"), "Not a recording").code().note("The MD5 of the file that some sites send when they do not have the word."))
                         .checked(md5),
-                ],
+                ]);
+            }
+            Record {
+                id: i.to_string(),
+                title: source.name.clone(),
+                note: reqwest::Url::parse(&source.url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(),
+                items: parts,
                 removable: true,
                 confirm: format!("Remove {}?", source.name),
                 ..Record::default()
@@ -725,10 +734,15 @@ impl Describe<'_> {
         };
         let mut items = vec![list];
         // Whoever removed the source from the start would not find its address again.
-        for source in Config::default().audio.sources.iter().filter(|d| !sources.iter().any(|s| s.url == d.url)) {
+        for (i, source) in Config::default().audio.sources.iter().enumerate().filter(|(_, d)| !sources.iter().any(|s| s.url == d.url)) {
             items.push(
-                Item::action("audio.back", &source.name, "Add back", json!({"do": "add", "id": "audio.sources", "value": source.url}))
-                    .note("The source that was here at the start."),
+                Item::action(&format!("audio.known.{i}"), &source.name, "Add", json!({"do": "add", "id": "audio.sources", "value": source.url}))
+                    .note("A free source that comes with Nuvigo."),
+            );
+        }
+        if !sources.is_empty() {
+            items.push(
+                Item::action("audio.try", "Try the sources", "Try", json!({"do": "try-audio"})).note("Asks each of them for 食べる, and tells what it gives."),
             );
         }
         Page::new("audio", "Word audio", "Recordings of single words", "speaker")
@@ -738,6 +752,11 @@ impl Describe<'_> {
                 vec![
                     self.number("audio.volume", "Volume", 0.0, 200.0, 5.0).unit("%").slider(),
                     self.switch("popup.auto-play-audio", "Play the word by itself").note("As soon as the popup opens."),
+                    self.text("audio.website", "Page to look on")
+                        .code()
+                        .placeholder("None")
+                        .note("The menu of the speaker button opens it in the browser. {term} and {reading} are filled in.")
+                        .checked(|text| if text.is_empty() { Ok(()) } else { source_address(text) }),
                 ],
             )
             .group("sources", "Sources", items)
@@ -799,7 +818,8 @@ impl Describe<'_> {
                 vec![
                     self.switch("player.hide-pause-screen", "Hide the pause screen")
                         .note("Keeps Nuvio's title screen from covering the subtitles while the video is paused."),
-                    self.switch("player.button", "Button in the control bar").note("For the second subtitle, the line list and these settings."),
+                    self.switch("player.button", "Button for words").note("In Nuvio's control bar, with the second subtitle and the line list."),
+                    self.switch("player.settings-button", "Button for these settings").note("Next to it."),
                 ],
             )
             .group(

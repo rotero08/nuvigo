@@ -535,18 +535,8 @@ fn doctor(paths: &Paths) -> Result<()> {
             row("Anki", "off. Set enabled = true under [anki]".into());
         }
         let audio = crate::audio::Audio::new(http, &paths.cache);
-        for (i, source) in settings.audio.sources.iter().enumerate() {
-            let found = audio.list(std::slice::from_ref(source), "食べる", "たべる").await;
-            let works = match found.first() {
-                Some(recording) => audio.fetch(recording).await.map(|_| "works".to_string()).unwrap_or_else(|e| format!("{e:#}")),
-                None if audio.kind(&source.url).await == config::SourceType::Json => "answers, but has no recording of 食べる".into(),
-                None => "no answer".into(),
-            };
-            if i == 0 {
-                row("Word audio", format!("{}: {works}", source.name))
-            } else {
-                more(format!("{}: {works}", source.name))
-            }
+        for (i, (name, state)) in audio.check(&settings.audio.sources).await.into_iter().enumerate() {
+            if i == 0 { row("Word audio", format!("{name}: {state}")) } else { more(format!("{name}: {state}")) }
         }
     });
     Ok(())

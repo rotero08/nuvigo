@@ -24,8 +24,9 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
         "add" => return add(app, r).await,
         "browse" => return browse(app, r).await,
         "recordings" => {
-            let list = app.audio.list(&app.config().audio.sources, text("term"), text("reading")).await;
-            return Ok(serde_json::to_value(list)?);
+            let (audio, term, reading) = (app.config().audio.clone(), text("term"), text("reading"));
+            let page = (!audio.website.is_empty()).then(|| crate::audio::fill(&audio.website, term, reading));
+            return Ok(json!({"recordings": app.audio.list(&audio.sources, term, reading).await, "website": page}));
         }
         "play" => return play(app, r).await,
         "pause" => player()?.mpv.set("pause", r["value"].as_bool().unwrap_or(true)).await?,
@@ -368,14 +369,7 @@ async fn capture(app: &App, player: Option<&Arc<Player>>, what: &Capture, word: 
         if let Some(chosen) = chosen {
             return Ok(File::Kept(app.audio.fetch(chosen).await?));
         }
-        let mut last = anyhow::anyhow!("no source has it");
-        for recording in app.audio.list(&config.audio.sources, term, reading).await {
-            match app.audio.fetch(&recording).await {
-                Ok(file) => return Ok(File::Kept(file)),
-                Err(e) => last = e,
-            }
-        }
-        return Err(last);
+        return Ok(File::Kept(app.audio.first(&config.audio.sources, term, reading).await?.1));
     }
     let player = player.context("nothing is playing")?;
     let clip = Clip { mpv: &player.mpv, libmpv: &player.libmpv, nuvio: &app.nuvio, paths: &app.paths, settings: &config.media };
@@ -432,14 +426,9 @@ async fn play(app: &Arc<App>, r: &Value) -> Result<Value> {
         return Ok(json!(recording.name));
     }
     let (term, reading) = (r["term"].as_str().unwrap_or_default(), r["reading"].as_str().unwrap_or_default());
-    let mut problem = anyhow::anyhow!("no recording of this word");
-    for recording in app.audio.list(&config.audio.sources, term, reading).await {
-        match app.audio.play(&recording, config.audio.volume, &libmpv, app).await {
-            Ok(()) => return Ok(json!(recording.name)),
-            Err(e) => problem = e,
-        }
-    }
-    Err(problem)
+    let (recording, _) = app.audio.first(&config.audio.sources, term, reading).await?;
+    app.audio.play(&recording, config.audio.volume, &libmpv, app).await?;
+    Ok(json!(recording.name))
 }
 
 /// Only settings that have a key or a button in the player.

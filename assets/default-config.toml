@@ -96,7 +96,8 @@ search-seeks = false        # jump the video to each match
 
 [player]
 hide-pause-screen = true    # keep Nuvio's title screen from covering the subtitles while paused
-button = true               # a small button in Nuvio's control bar for the second subtitle, the list and these settings
+button = true               # a small button in Nuvio's control bar for the second subtitle and the list
+settings-button = true      # and one for the settings
 
 # Keys: "Ctrl+D", "Shift+F3", "Delete"... Several: ["Ctrl+D", "F8"]. "" turns one off.
 [keys]
@@ -138,12 +139,23 @@ open-config = "Ctrl+Comma"  # these settings, next to the video
 # the others are in the right-click menu of the speaker button.
 [audio]
 volume = 100
+website = "https://forvo.com/word/{term}/#ja"   # a page about the word, in the same menu. It opens in the browser. "" for none
 
 [[audio.sources]]
 name = "JapanesePod101"
 url = "https://assets.languagepod101.com/dictionary/japanese/audiomp3.php?kanji={term}&kana={reading}"
-type = "file"               # "file": the address is the audio. "json": a Yomitan custom audio list.
+type = "file"               # "file": the address is the audio. "json": a Yomitan custom audio list
 skip-md5 = "7e2c2f954ef6051373ba916f000168dc"   # their "not available" message
+
+[[audio.sources]]
+name = "WaniKani"           # 6,000 words by voice actors, shared by Tofugu (CC BY-SA 4.0)
+url = "https://raw.githubusercontent.com/tofugu/japanese-vocabulary-pronunciation-audio/master/lib/mp3/{term}【{reading}】.mp3"
+type = "file"
+
+[[audio.sources]]
+name = "Wikimedia Commons"  # words read by volunteers
+url = "https://commons.wikimedia.org"
+type = "commons"            # its own kind of search
 
 # Cards through AnkiConnect (Anki add-on 2055492159). Anki has to be open.
 [anki]

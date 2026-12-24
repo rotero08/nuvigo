@@ -63,7 +63,9 @@ pub fn known_source(url: &str) -> Option<AudioSource> {
 
 /// A new one, called after its site if it has no name.
 pub fn add_source(config: &Config, text: &str, source: AudioSource) -> Result<String> {
-    pages::source_address(&source.url)?;
+    if source.kind != SourceType::Commons {
+        pages::source_address(&source.url)?;
+    }
     let site = || {
         let address = reqwest::Url::parse(&source.url).ok()?;
         let host = address.host_str()?.to_string();
@@ -73,7 +75,11 @@ pub fn add_source(config: &Config, text: &str, source: AudioSource) -> Result<St
     let mut new = Table::new();
     new["name"] = toml_edit::value(another_name(&name, |n| config.audio.sources.iter().any(|s| s.name == n)));
     new["url"] = toml_edit::value(&source.url);
-    new["type"] = toml_edit::value(if source.kind == SourceType::Json { "json" } else { "file" });
+    new["type"] = toml_edit::value(match source.kind {
+        SourceType::File => "file",
+        SourceType::Json => "json",
+        SourceType::Commons => "commons",
+    });
     if !source.skip_md5.is_empty() {
         new["skip-md5"] = toml_edit::value(&source.skip_md5);
     }
@@ -258,27 +264,29 @@ mod tests {
             |text: &str, url: &str, kind| add_source(&config(text), text, AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() });
         let one = add(DEFAULT, url, SourceType::Json).unwrap();
         let two = add(&one, url, SourceType::File).unwrap();
-        assert_eq!(names(&two), ["JapanesePod101", "localhost:5050", "localhost:5050 2"]);
-        let new = &config(&two).audio.sources[1];
+        let known = ["JapanesePod101", "WaniKani", "Wikimedia Commons"];
+        let with = |new: &[&'static str]| [&known[..], new].concat();
+        assert_eq!(names(&two), with(&["localhost:5050", "localhost:5050 2"]));
+        let new = &config(&two).audio.sources[3];
         assert_eq!((new.url.as_str(), new.kind, new.skip_md5.as_str()), (url, SourceType::Json, ""));
 
-        let moved = move_source(&two, "2", 0).unwrap();
-        assert_eq!(names(&moved), ["localhost:5050 2", "JapanesePod101", "localhost:5050"]);
-        assert_eq!(names(&move_source(&moved, "0", 9).unwrap()), ["JapanesePod101", "localhost:5050", "localhost:5050 2"]);
+        let moved = move_source(&two, "4", 0).unwrap();
+        assert_eq!(names(&moved), [&["localhost:5050 2"][..], &with(&["localhost:5050"])].concat());
+        assert_eq!(names(&move_source(&moved, "0", 9).unwrap()), with(&["localhost:5050", "localhost:5050 2"]));
         // What explains the others stays, and so does everything after them.
         for text in [&one, &two, &moved] {
             assert!(text.starts_with(&DEFAULT[..DEFAULT.find("[[audio.sources]]").unwrap()]), "{text}");
             assert!(text.ends_with(&DEFAULT[DEFAULT.find("\n# Cards through").unwrap()..]), "{text}");
         }
-        let none = ["0", "0", "0"].iter().fold(two, |text, number| remove_source(&text, number).unwrap());
+        let none = ["0"; 5].iter().fold(two, |text, number| remove_source(&text, number).unwrap());
         assert!(names(&none).is_empty());
         assert!(remove_source(&none, "0").is_err() && move_source(&none, "0", 0).is_err());
         assert_eq!(names(&add(&none, url, SourceType::File).unwrap()), ["localhost:5050"]);
         assert!(add(DEFAULT, "http://localhost/", SourceType::File).unwrap_err().to_string().contains("{term}"));
-        // The one from the start comes back with all it had.
-        let first = &config(DEFAULT).audio.sources[0];
-        let back = add_source(&config(&none), &none, known_source(&first.url).unwrap()).unwrap();
-        assert_eq!(format!("{:?}", config(&back).audio.sources), format!("{:?}", config(DEFAULT).audio.sources));
+        // Those from the start come back with all they had.
+        let all = config(DEFAULT).audio.sources;
+        let back = all.iter().fold(none, |text, s| add_source(&config(&text), &text, known_source(&s.url).unwrap()).unwrap());
+        assert_eq!(format!("{:?}", config(&back).audio.sources), format!("{all:?}"));
         assert!(known_source(url).is_none());
     }
 

@@ -235,8 +235,10 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
             "dictionaries.order" => jobs::add_dictionary(app, text("value"))?,
             "audio.sources" => {
                 let url = text("value");
-                pages::source_address(url)?;
                 let known = records::known_source(url);
+                if known.is_none() {
+                    pages::source_address(url)?;
+                }
                 let source = known.unwrap_or_else(|| {
                     let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url));
                     AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() }
@@ -269,6 +271,11 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
         }
         "free-dictionaries" => jobs::free_dictionaries(app)?,
         "ask-anki" => app.ask_anki_again(),
+        "try-audio" => {
+            let states = tokio::runtime::Handle::current().block_on(app.audio.check(&app.config().audio.sources));
+            let all = states.into_iter().map(|(name, state)| format!("{name}: {state}")).collect::<Vec<_>>().join(". ");
+            return Ok(Some(if all.is_empty() { "There are no sources".into() } else { all }));
+        }
         "add-profile" => {
             app.change_config(false, |facts, file| records::add_profile(&facts.config, file, text("value")))?;
             return Ok(Some(format!("“{}” is in use now", text("value"))));
@@ -490,7 +497,7 @@ mod tests {
             Kind::Color => json!("#123456"),
             Kind::Key => json!(["Ctrl+F9", "Shift+F9"]),
             Kind::Lines => json!([if item.id == "mpv.options" { "a=b" } else { "new" }]),
-            Kind::Text if item.id.ends_with("url") => json!("http://localhost/{term}"),
+            Kind::Text if item.id.ends_with("url") || item.id == "audio.website" => json!("http://localhost/{term}"),
             Kind::Text if item.id.ends_with("md5") => json!("0123456789abcdef0123456789abcdef"),
             Kind::Text if item.id == "nuvio.path" => json!("flatpak"),
             Kind::Text if item.id == "ocr.command" => json!("ocr --language \"ja jp\""),
@@ -518,7 +525,7 @@ mod tests {
         for id in &ids {
             assert_eq!(ids.iter().filter(|i| *i == id).count(), 1, "{id} is there twice");
             let inside = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}."));
-            assert!(settings.iter().any(|s| inside(id, s) || inside(s, id)), "{id} is not in the default file");
+            assert!(id.ends_with(".skip-md5") || settings.iter().any(|s| inside(id, s) || inside(s, id)), "{id} is not in the default file");
         }
     }
 
@@ -581,10 +588,13 @@ disabled = ["JMdict"]
             assert_ne!(pages::tree(&now.config), pages::tree(&before.config), "{} changed nothing", item.id);
             let more = changed.lines().count() - DEFAULT.lines().count();
             let other = changed.lines().zip(DEFAULT.lines()).filter(|(a, b)| a != b).count();
-            assert_eq!((more, other), if item.id == "mpv.options" { (1, other) } else { (0, 1) }, "{}", item.id);
+            let new_line = ["mpv.options", "audio.sources.1.skip-md5"].contains(&item.id.as_str());
+            assert_eq!((more, other), if new_line { (1, other) } else { (0, 1) }, "{}", item.id);
             let shown = items(&now).into_iter().find(|i| i.id == item.id).unwrap_or_else(|| panic!("{} is gone", item.id));
             assert!(shown.changed && same(shown.value.as_ref().unwrap(), &new), "{shown:?}");
-            assert_eq!(reset(&now, &changed, &item.id).unwrap(), DEFAULT, "{}", item.id);
+            let back = reset(&now, &changed, &item.id).unwrap();
+            // A line that was not there before stays, without a value.
+            assert_eq!(back.replace("skip-md5 = \"\"\n", ""), DEFAULT, "{}", item.id);
         }
     }
 
@@ -643,10 +653,14 @@ disabled = ["JMdict"]
     }
 
     #[test]
-    fn the_source_from_the_start_can_come_back() {
-        let back = |text: &str| items(&facts(text)).into_iter().find(|i| i.id == "audio.back").map(|i| i.request["value"].clone());
-        assert_eq!(back(DEFAULT), None);
-        assert_eq!(back("[audio]\nsources = []"), Some(json!(Config::default().audio.sources[0].url)));
+    fn the_sources_from_the_start_can_come_back() {
+        let back = |text: &str| {
+            let all = items(&facts(text));
+            all.iter().filter(|i| i.id.starts_with("audio.known.")).map(|i| i.request["value"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert!(back(DEFAULT).is_empty());
+        let known: Vec<String> = Config::default().audio.sources.into_iter().map(|s| s.url).collect();
+        assert_eq!(back("[audio]\nsources = []"), known);
     }
 
     #[test]
