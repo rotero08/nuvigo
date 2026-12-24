@@ -3,16 +3,21 @@ package study.agent;
 import java.awt.Taskbar;
 import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.instrument.Instrumentation;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -40,9 +45,8 @@ public final class Brand {
                 System.setProperty("apple.awt.application.name", NAME);
             } else if (WINDOWS) {
                 try (Arena arena = Arena.ofConfined()) {
-                    var set = SymbolLookup.libraryLookup("shell32.dll", arena).findOrThrow("SetCurrentProcessExplicitAppUserModelID");
-                    Linker.nativeLinker().downcallHandle(set, FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS))
-                        .invokeWithArguments(arena.allocateFrom(WINDOWS_ID, StandardCharsets.UTF_16LE));
+                    SymbolLookup shell = SymbolLookup.libraryLookup("shell32.dll", arena);
+                    call(shell, "SetCurrentProcessExplicitAppUserModelID", arena.allocateFrom(WINDOWS_ID, StandardCharsets.UTF_16LE));
                 }
             } else {
                 Module desktop = ModuleLayer.boot().findModule("java.desktop").orElseThrow();
@@ -58,6 +62,12 @@ public final class Brand {
         try {
             if (MAC) {
                 if (Taskbar.isTaskbarSupported()) Taskbar.getTaskbar().setIconImage(ImageIO.read(ours("icon.png")));
+                window.addWindowListener(new WindowAdapter() {
+                    @Override
+                    public void windowOpened(WindowEvent event) {
+                        nameOnMac();
+                    }
+                });
             } else if (!WINDOWS) {
                 // The name of the program's class goes to the window otherwise, the same one as in Nuvio.
                 Class<?> toolkit = Class.forName("sun.awt.X11.XToolkit");
@@ -69,6 +79,30 @@ public final class Brand {
         } catch (Throwable t) {
             Log.warn("brand", t);
         }
+    }
+
+    /**
+     * The menu bar and the Dock show the name that macOS keeps of each open app, at first the one of Nuvio's bundle.
+     * Set before the window is open, the app would stay behind the others.
+     */
+    private static void nameOnMac() {
+        try (Arena arena = Arena.ofConfined()) {
+            SymbolLookup core = SymbolLookup.libraryLookup("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", arena);
+            SymbolLookup apps = SymbolLookup.libraryLookup("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/LaunchServices", arena);
+            int utf8 = 0x08000100, session = -2;
+            MemorySegment name = (MemorySegment) call(core, "CFStringCreateWithCString", MemorySegment.NULL, arena.allocateFrom(NAME), utf8);
+            MemorySegment key = apps.findOrThrow("_kLSDisplayNameKey").reinterpret(ValueLayout.ADDRESS.byteSize()).get(ValueLayout.ADDRESS, 0);
+            MemorySegment us = (MemorySegment) call(apps, "_LSGetCurrentApplicationASN");
+            if (us.address() != 0) call(apps, "_LSSetApplicationInformationItem", session, us, key, name, MemorySegment.NULL);
+        } catch (Throwable t) {
+            Log.warn("brand", t);
+        }
+    }
+
+    /** A function of the system. All of these give a pointer, or a number that nobody looks at. */
+    private static Object call(SymbolLookup library, String function, Object... values) throws Throwable {
+        MemoryLayout[] types = Arrays.stream(values).map(v -> v instanceof MemorySegment ? ValueLayout.ADDRESS : ValueLayout.JAVA_INT).toArray(MemoryLayout[]::new);
+        return Linker.nativeLinker().downcallHandle(library.findOrThrow(function), FunctionDescriptor.of(ValueLayout.ADDRESS, types)).invokeWithArguments(values);
     }
 
     public static InputStream open(ClassLoader loader, String path) {
