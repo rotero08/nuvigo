@@ -22,6 +22,7 @@ mod mpv;
 mod nuvio;
 mod paths;
 mod player;
+mod quick;
 mod requests;
 mod settings;
 mod subtitles;
@@ -38,6 +39,7 @@ fn main() -> std::process::ExitCode {
             ("play", [library]) => worker::play(library),
             ("copy", [file]) => desktop::hold(file),
             ("offer", [version]) => desktop::ask_and_copy(version),
+            ("classes", [app, list, archive]) => quick::prepare(app, list, archive),
             _ => Err(anyhow::anyhow!("unknown worker")),
         };
         return match result {

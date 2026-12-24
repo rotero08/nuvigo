@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Builds agent.jar: the agent in Java, and our pages in Nuvio's settings in Kotlin.
+"""Builds agent.jar: the agent in Java, and in Kotlin our pages in Nuvio's settings and the search for streams.
 
     agent/build.sh                          with a JDK 24 or newer: JAVA_HOME, one unpacked in .toolchain/jdk, or the one on the path
     agent/build.sh --version 0.1.46-beta    the pages are compiled against another Nuvio than NUVIO below, for a repair
     agent/build.sh --nuvio PATH             or against an unpacked one
 
 The Kotlin compiler and that Nuvio are downloaded into .toolchain when they are not there, about 300 MB. The jar has
-nothing of them in it. The pages use what the Nuvio brings that is running, and needs.txt in the jar says what that is.
+nothing of them in it. Our Kotlin uses what the Nuvio brings that is running, and needs*.txt in the jar say what that is.
 """
 import argparse
 import hashlib
@@ -142,7 +142,7 @@ def main():
         # What Nuvio keeps internal is open to its friends.
         f"-Xfriend-paths={own}",
         f"-Xplugin={compiler / 'lib/compose-compiler-plugin.jar'}", "-P", f"{plugin}:sourceInformation=false", "-P", f"{plugin}:traceMarkersEnabled=false",
-        *sorted(HERE.glob("door/*.kt")), *sorted(HERE.glob("page/*.kt")),
+        *(file for part in ("door", "page", "streams") for file in sorted(HERE.glob(f"{part}/*.kt"))),
     )
     brand = CLASSES / "study" / "brand"
     brand.mkdir()

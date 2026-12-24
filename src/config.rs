@@ -48,6 +48,7 @@ section!(Config {
     subtitle: Subtitle,
     subtitle_list: SubtitleList,
     player: Player,
+    streams: Streams,
     keys: BTreeMap<String, KeyValue>,
     audio: Audio,
     anki: Anki,
@@ -141,6 +142,7 @@ pub struct SecondarySubtitle {
 section!(SubtitleList { side: Side, width: f64, text_size: f64, timestamps: bool, ignore_whitespace: bool, search_seeks: bool });
 
 section!(Player { hide_pause_screen: bool, button: bool, settings_button: bool });
+section!(Streams { search_ahead: bool });
 
 /// One key, several keys, or the table of keys that run mpv commands, in the order of the file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -230,7 +232,7 @@ section!(Dictionaries {
 
 section!(Mpv { config_file: String, scripts: Vec<String>, options: IndexMap<String, toml::Value> });
 
-section!(Nuvio { path: String });
+section!(Nuvio { path: String, quick_start: bool });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

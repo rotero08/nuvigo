@@ -14,6 +14,7 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
+import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
@@ -79,6 +80,20 @@ public final class Probe {
                     // What is inside of the window, in the pixels that the boxes are in.
                     Rect inside = compose.getSemanticsOwners().iterator().next().getRootSemanticsNode().getBoundsInWindow();
                     return "[" + inside.getRight() + "," + inside.getBottom() + "]";
+                };
+                case "hang" -> () -> {
+                    Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                        try {
+                            Thread.sleep(600_000);
+                        } catch (InterruptedException e) {
+                            // Then it ends.
+                        }
+                    }));
+                    return "";
+                };
+                case "quit" -> () -> {
+                    window.getToolkit().getSystemEventQueue().postEvent(new WindowEvent(window, WindowEvent.WINDOW_CLOSING));
+                    return "";
                 };
                 case "brand" -> () -> "[" + quote(window instanceof Frame frame ? frame.getTitle() : "") + "," + ourIcon(window) + "]";
                 default -> () -> {

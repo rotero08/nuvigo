@@ -823,6 +823,18 @@ impl Describe<'_> {
                 ],
             )
             .group(
+                "streams",
+                "Streams",
+                vec![
+                    self.switch("streams.search-ahead", "Search ahead")
+                        .note("Looks for streams as soon as a film or series is on the screen, so that they are there when you press play."),
+                ],
+            )
+            .note(
+                "A video opens with the stream you chose last, and the next episode with one of the same kind. \
+                 Reuse Last Link and Reuse Binge Group in Nuvio's playback settings turn that off.",
+            )
+            .group(
                 "mpv",
                 "mpv",
                 vec![
@@ -874,6 +886,8 @@ impl Describe<'_> {
                         .placeholder("The newest one")
                         .checked(nuvio_path)
                         .note(format!("The path of its program, or “flatpak”. Empty: the newest one on this computer. In use now: {}.", versions.place)),
+                    self.switch("nuvio.quick-start", "Quick start")
+                        .note("Keeps about 120 MB of Nuvio prepared, so that it opens faster. They are made once, after a video was open."),
                 ],
             )
             .group(

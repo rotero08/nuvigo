@@ -26,8 +26,8 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
- * A step of the build, with the Nuvio that the pages were compiled against on its class path. Writes everything that
- * the pages use from outside into needs.txt, and then tries what the agent does with it at the start of Nuvio.
+ * A step of the build, with the Nuvio that our Kotlin was compiled against on its class path. Writes everything that
+ * it uses from outside into the files of Needs.java, and then tries what the agent does with them in Nuvio.
  */
 public final class Collect {
     private final Needs needs = new Needs(SettingsTransformer::read);
@@ -36,8 +36,16 @@ public final class Collect {
     /** The argument is the folder with our classes. */
     public static void main(String[] arguments) throws IOException {
         Path classes = Path.of(arguments[0]);
+        write(classes, Needs.PAGES, "door", "page");
+        write(classes, Needs.STREAMS, "streams");
+        SettingsTransformer.change(SettingsTransformer.read(SettingsTransformer.SCREEN));
+        BrandTransformer.check();
+        StreamsTransformer.check();
+    }
+
+    private static void write(Path classes, String list, String... parts) throws IOException {
         Collect collect = new Collect();
-        for (String part : List.of("door", "page")) {
+        for (String part : parts) {
             try (Stream<Path> files = Files.walk(classes.resolve("study").resolve(part))) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".class")).toList()) collect.read(ClassFile.of().parse(file));
             }
@@ -47,11 +55,9 @@ public final class Collect {
             text.append(name).append('\n');
             lines.forEach(line -> text.append(' ').append(line).append('\n'));
         });
-        Files.writeString(classes.resolve(Needs.FILE), text);
-        List<String> missing = new Needs(SettingsTransformer::read).missing();
-        if (!missing.isEmpty()) throw new IllegalStateException("what the pages use is not where they were compiled: " + missing);
-        SettingsTransformer.change(SettingsTransformer.read(SettingsTransformer.SCREEN));
-        BrandTransformer.check();
+        Files.writeString(classes.resolve(list), text);
+        List<String> missing = new Needs(SettingsTransformer::read).missing(list);
+        if (!missing.isEmpty()) throw new IllegalStateException("what our code uses is not where it was compiled: " + missing);
     }
 
     private void read(ClassModel ours) {

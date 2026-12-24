@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::nuvio::{Nuvio, State};
 use crate::paths::Paths;
+use crate::quick::Quick;
 use crate::{config, update, web};
 use anyhow::{Context, Result};
 use std::io::Write;
@@ -49,8 +50,18 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
 
     let ipc = ipc_prefix(paths);
     let mut command = nuvio.command(&[&agent(paths)?, &paths.run, &paths.cache]);
+    let quick = if !app.config().nuvio.quick_start {
+        Quick::forget(paths);
+        None
+    } else if tools {
+        Quick::of(paths, nuvio)
+    } else {
+        None
+    };
+    let quickly = quick.as_ref().is_some_and(Quick::ready);
     if tools {
-        let options = [std::env::var("JAVA_TOOL_OPTIONS").unwrap_or_default(), format!("-javaagent:{}", java_quote(&agent(paths)?))];
+        let mut options = vec![std::env::var("JAVA_TOOL_OPTIONS").unwrap_or_default(), java_option("-javaagent:", &agent(paths)?)];
+        options.extend(quick.as_ref().and_then(Quick::option).map(|(name, file)| java_option(name, &file)));
         nuvio.set(&mut command, "JAVA_TOOL_OPTIONS", options.join(" ").trim());
         nuvio.set(&mut command, "STUDY_TOOLS_URL", &base);
         nuvio.set(&mut command, "STUDY_TOOLS_IPC", &ipc);
@@ -85,7 +96,15 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     if let Some(output) = child.stderr.take() {
         heard.spawn(overhear(output, reason.clone()));
     }
-    let status = child.wait().await?;
+    let success = tokio::select! {
+        status = child.wait() => status?.success(),
+        // Its window is closed and everything is kept, but the process can stay behind without an end.
+        () = async { app.closing.notified().await; tokio::time::sleep(Duration::from_secs(15)).await } => {
+            crate::log!("Nuvio was closed but did not end, so Nuvigo ended it");
+            child.kill().await?;
+            true
+        }
+    };
     let lasted = started.elapsed();
     // Something that Nuvio started may live on and keep its output open.
     let _ = tokio::time::timeout(Duration::from_secs(1), async { while heard.join_next().await.is_some() {} }).await;
@@ -94,7 +113,12 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     // A download that is under way is finished first.
     let _ = tokio::time::timeout(Duration::from_secs(900), app.busy.lock()).await;
     updates.abort();
-    Ok(Ended { success: status.success(), worked: app.worked(), lasted, reason })
+    if let Some(quick) = quick {
+        // Builds for tests can do without a video.
+        let enough = app.worked() || cfg!(debug_assertions) && std::env::var_os("STUDY_TOOLS_QUICK").is_some();
+        quick.finish(nuvio, success && enough).await;
+    }
+    Ok(Ended { success, worked: app.worked(), lasted, quickly, reason })
 }
 
 pub struct Ended {
@@ -102,6 +126,8 @@ pub struct Ended {
     /// A video was opened and everything connected.
     pub worked: bool,
     pub lasted: Duration,
+    /// It started with its prepared classes.
+    pub quickly: bool,
     /// What Nuvio said about its end, if anything was heard.
     pub reason: Option<String>,
 }
@@ -130,9 +156,9 @@ fn agent(paths: &Paths) -> Result<PathBuf> {
 }
 
 /// JAVA_TOOL_OPTIONS is split at spaces, except inside quotes.
-fn java_quote(path: &std::path::Path) -> String {
+fn java_option(name: &str, path: &std::path::Path) -> String {
     let text = path.to_string_lossy();
-    if text.contains([' ', '\t', '\'']) { format!("\"{text}\"") } else { text.into_owned() }
+    if text.contains([' ', '\t', '\'']) { format!("{name}\"{text}\"") } else { format!("{name}{text}") }
 }
 
 fn ipc_prefix(paths: &Paths) -> String {
@@ -158,11 +184,13 @@ fn clean(paths: &Paths) {
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|age| age > Duration::from_secs(days * 86_400))
     };
-    for (folder, days) in [(&paths.cache, 2), (&paths.run, 2), (&paths.cache.join("audio"), 60)] {
+    for (folder, days) in [(&paths.cache, 2), (&paths.run, 2), (&paths.cache.join("quick"), 2), (&paths.cache.join("audio"), 60)] {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name == "audio" || !old(&path, days) {
+            // Two folders with times of their own, and what the quick start lives on.
+            let stays = ["audio", "quick"].contains(&name.as_str()) || name.ends_with(".jsa") || name.ends_with(".refused");
+            if stays || !old(&path, days) {
                 continue;
             }
             let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };

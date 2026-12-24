@@ -4,7 +4,7 @@ use crate::flags::{self, Flag};
 use crate::nuvio::{self, State, Version};
 use crate::paths::Paths;
 use crate::update::{self, Outcome};
-use crate::{anki, app, before, config, desktop, dict, install, launch, log, memento, requests};
+use crate::{anki, app, before, config, desktop, dict, install, launch, log, memento, quick, requests};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use std::io::Write;
@@ -233,6 +233,9 @@ fn run(paths: &Paths, arguments: &[String]) -> Result<()> {
         let ended = runtime.block_on(launch::run(paths, nuvio, arguments, tools, crashed.as_ref() == Some(&version)))?;
         if ended.worked {
             update::tidy(paths, &version);
+        } else if !ended.success && ended.quickly && ended.lasted < Duration::from_secs(10) {
+            quick::Quick::of(paths, nuvio).inspect(quick::Quick::refuse);
+            continue;
         } else if !ended.success && !proven && tools && ended.lasted < Duration::from_secs(10) {
             // Once can have many reasons. Twice is a flag, and then another copy or Nuvio on its own is started.
             let again = crashed.replace(version.clone()) == Some(version.clone());
@@ -536,7 +539,11 @@ fn doctor(paths: &Paths) -> Result<()> {
         }
         let audio = crate::audio::Audio::new(http, &paths.cache);
         for (i, (name, state)) in audio.check(&settings.audio.sources).await.into_iter().enumerate() {
-            if i == 0 { row("Word audio", format!("{name}: {state}")) } else { more(format!("{name}: {state}")) }
+            if i == 0 {
+                row("Word audio", format!("{name}: {state}"))
+            } else {
+                more(format!("{name}: {state}"))
+            }
         }
     });
     Ok(())
