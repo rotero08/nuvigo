@@ -37,13 +37,15 @@ internal object Net {
     private var quiet = 0
     private var lettingGo = false
 
-    /** Has to be remembered before anything of the page is composed. */
+    /**
+     * Has to be remembered before anything of the page is composed. When that fails the first time, Compose abandons
+     * this before it deals with the exception, so the net is only folded at its next look.
+     */
     class Page(val close: () -> Unit) : RememberObserver {
-        init { if (pages.isEmpty()) spread(); pages += this }
+        init { if (!timer.isRunning) spread(); pages += this }
         override fun onRemembered() = Unit
-        override fun onForgotten() = gone()
-        override fun onAbandoned() = gone()
-        private fun gone() { if (pages.remove(this) && pages.isEmpty() && held == null) fold() }
+        override fun onForgotten() { pages -= this }
+        override fun onAbandoned() { pages -= this }
     }
 
     private fun spread() {
@@ -74,7 +76,10 @@ internal object Net {
     private fun look() {
         val error = errors().firstOrNull()
         if (error == null) {
-            if (held == null) return
+            if (held == null) {
+                if (pages.isEmpty()) fold()
+                return
+            }
             // It goes well without our pages. Compose has put aside what it was drawing, and has to begin it again.
             if (quiet++ == 0) live("invalidateGroupsWithKey", 0) else if (quiet > 3) fold()
             return
