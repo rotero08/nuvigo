@@ -186,7 +186,8 @@
 .settings[data-side=left] { left: 0; border-radius: 0 16px 16px 0; transform: translateX(-100%); }
 .settings { right: 0; border-radius: 16px 0 0 16px; transform: translateX(100%); }
 .settings[data-side=left] { right: auto; }
-.settings.open { visibility: visible; transform: none; transition-delay: 0s; }
+/* It has to be visible at once to take the keyboard, also where motion is reduced. */
+.settings.open { visibility: visible; transform: none; transition: transform var(--slow); }
 .settings [hidden] { display: none !important; }
 .settings :is(h2, h3, p) { margin: 0; font: inherit; }
 .settings :is(button, input, textarea) { appearance: none; -webkit-appearance: none; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; outline: none; }

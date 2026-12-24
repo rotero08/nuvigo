@@ -2769,10 +2769,22 @@ const modifier = event => {
   }
 };
 
+/** Keys that did something here. Nuvio does not hear of their release either. */
+const taken = new Set();
+/** Nuvio puts the keyboard on its player after its own keys. When it was in the panel, it comes back. */
+const stayInPanel = event => {
+  if (!panel.open || !inPanel(event)) return;
+  const held = above.root.activeElement;
+  window.setTimeout(() => {
+    if (panel.open && document.activeElement === nuvio && held?.isConnected) held.focus({ preventScroll: true });
+  });
+};
+
 window.addEventListener("keydown", event => {
   if (!config) return;
   byKeys = true;
-  const done = () => { event.preventDefault(); event.stopImmediatePropagation(); };
+  taken.delete(event.code);
+  const done = () => { taken.add(event.code); event.preventDefault(); event.stopImmediatePropagation(); };
   if (panel.recording) {
     done();
     return hear(event);
@@ -2802,14 +2814,16 @@ window.addEventListener("keydown", event => {
       event.preventDefault();
       if (event.composedPath()[0] === list.input) findNext(event.shiftKey ? -1 : 1);
     }
+    return;
   }
+  stayInPanel(event);
 }, true);
 window.addEventListener("keyup", event => {
   if (!config) return;
   modifier(event);
   if (panel.recording) hear(event);
-  // A key that was for the panel is not one for Nuvio when it is released.
-  if (typing(event) || (panel.open && inPanel(event))) event.stopImmediatePropagation();
+  if (taken.delete(event.code) || typing(event)) event.stopImmediatePropagation();
+  else stayInPanel(event);
 }, true);
 window.addEventListener("blur", () => Object.assign(pointer, { shift: false, ctrl: false, alt: false, super: false }));
 

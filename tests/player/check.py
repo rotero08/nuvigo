@@ -910,10 +910,19 @@ def panel_follows():
 
 def panel_by_keyboard():
     held = lambda: js("above.root.activeElement?.textContent || above.root.activeElement?.ariaLabel || ''")
+    # As on a system with less motion, where they are shown a little later if the styles do not see to it.
+    js("above.root.append(Object.assign(document.createElement('style'), { textContent: '.settings { transition-duration: 1ms !important; }' })), 0")
     key("Ctrl+comma")
     until(lambda: js("panel.open && Boolean(panel.about)"))
+    key("space")
+    plays = until(lambda: nuvio.get("pause") is False)
+    # Nuvio plays faster while the space bar is held.
+    time.sleep(0.5)
+    check("Nuvio's space bar still plays the video, at its speed", plays and nuvio.get("speed") == 1, lambda: (nuvio.get("pause"), nuvio.get("speed")))
+    key("space")
+    until(lambda: nuvio.get("pause") is True)
     key("Tab")
-    until(lambda: held() == "Close")
+    check("and the keyboard stays with the settings", until(lambda: held() == "Close"), held)
     key("Down")
     nuvio.hands.type("bold")
     check("a setting can be searched", until(lambda: js("panel.pages.children.length") == 2), lambda: js("panel.pages.textContent"))
