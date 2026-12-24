@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -80,6 +82,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.settings.ThemeColorPicker
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -253,13 +256,14 @@ internal fun TextDialog(
     code: Boolean = false,
     secret: Boolean = false,
     markers: List<Choice> = emptyList(),
+    file: Wanted? = null,
     save: (String, (String?) -> Unit) -> Unit,
 ) = Dialog(title, note, close) {
     val saving = remember { Saving(close) }
     var text by remember { mutableStateOf(TextFieldValue(start, if (long) TextRange(start.length) else TextRange(0, start.length))) }
     val field = remember { FocusRequester() }
     var choosing by remember { mutableStateOf(false) }
-    // The field has the focus at first, and again when the list of markers is gone.
+    // The field has the focus at first, and again when the list of markers or the dialog of the system is gone.
     LaunchedEffect(choosing) {
         if (choosing) return@LaunchedEffect
         repeat(2) { withFrameNanos { } }
@@ -280,6 +284,27 @@ internal fun TextDialog(
             val (from, to) = text.selection.min to text.selection.max
             text = TextFieldValue(text.text.replaceRange(from, to, marker), TextRange(from + marker.length))
         }
+    }
+    if (file != null) {
+        val scope = rememberCoroutineScope()
+        Option(
+            text = "Browse", selected = false,
+            onClick = {
+                if (!choosing) scope.launch {
+                    choosing = true
+                    val lines = text.text.lines().filter { it.isNotBlank() }
+                    runCatching { file.choose(near = lines.lastOrNull().orEmpty()) }
+                        .onSuccess { path ->
+                            // Where every line is a path, it is one more.
+                            if (path != null) text = (if (long) (lines + path).joinToString("\n") else path).let { TextFieldValue(it, TextRange(it.length)) }
+                            saving.problem = null
+                        }
+                        .onFailure { saving.problem = "No dialog for files could be opened. Write the path into the field." }
+                    choosing = false
+                }
+            },
+            leading = { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(MaterialTheme.nuvio.icons.md), tint = MaterialTheme.nuvio.colors.accent) },
+        )
     }
     SaveButtons(saving, close, item, button, finish)
 }

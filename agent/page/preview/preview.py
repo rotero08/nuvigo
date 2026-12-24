@@ -73,6 +73,28 @@ class Hands(driver.Real):
             self.hold(held, False)
 
 
+    def front(self, wait=5.0):
+        """Gives the keyboard to a window that opened over the page, like the system's dialog for files. `fill` gives it back."""
+        end = time.monotonic() + wait
+        while True:
+            root, parent, count, children = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_uint(), ctypes.POINTER(ctypes.c_ulong)()
+            self.x11.XQueryTree(self.display, self.root, ctypes.byref(root), ctypes.byref(parent), ctypes.byref(children), ctypes.byref(count))
+            large = []
+            for window in children[:count.value]:
+                numbers = [ctypes.c_uint() for _ in range(6)]
+                self.x11.XGetGeometry(self.display, ctypes.c_ulong(window), ctypes.byref(root), *map(ctypes.byref, numbers))
+                if numbers[2].value > 200 and numbers[3].value > 200:
+                    large.append(window)
+            # They come from the lowest to the highest, and the page is the lowest.
+            if len(large) > 1:
+                self.x11.XSetInputFocus(self.display, ctypes.c_ulong(large[-1]), 1, 0)
+                self.flush(0.5)
+                return True
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.1)
+
+
 class Preview:
     """The window, and hands to use it with."""
 
@@ -185,6 +207,8 @@ class Preview:
             self.write(more)
         elif what == "scroll":
             self.hands.click(5 if int(more) > 0 else 4, abs(int(more)))
+        elif what == "front":
+            self.hands.front() if more != "page" else self.hands.fill()
         elif what == "wait":
             time.sleep(float(more))
         elif what == "picture":

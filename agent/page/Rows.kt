@@ -190,6 +190,7 @@ private fun TextItemDialog(item: Item, markers: Map<String, List<Choice>>, close
         code = item.kind == "template" || item.json["code"].flag == true,
         secret = item.json["secret"].flag == true,
         markers = markers[item.json["markers"].text].orEmpty(),
+        file = item.wanted,
     ) { text, done ->
         Settings.set(item, if (lines) JsonArray(text.lines().map { it.trim() }.filter { it.isNotEmpty() }.map(::JsonPrimitive)) else JsonPrimitive(text), done)
     }
@@ -226,7 +227,7 @@ internal fun ActionRow(item: Item, wide: Boolean, icon: ImageVector? = null, don
     }
     if (step == "confirm") ConfirmDialog(item.title, question, button, destructive = false, close = { step = "" }, act = act)
     if (step == "ask" && ask != null) TextDialog(
-        ask["title"].text.ifEmpty { item.title }, null, start = ask["value"].text, close = { step = "" }, button = button, placeholder = ask["placeholder"].text,
+        ask["title"].text.ifEmpty { item.title }, null, start = ask["value"].text, close = { step = "" }, button = button, placeholder = ask["placeholder"].text, file = item.wanted,
     ) { text, answered -> Settings.act(item, text) { if (it == null) done?.invoke(); answered(it) } }
 }
 
