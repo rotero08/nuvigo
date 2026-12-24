@@ -37,8 +37,8 @@ WINDOWS, LINUX = os.name == "nt", sys.platform.startswith("linux")
 PROGRAM = ROOT / "target" / "debug" / ("nuvio-memento.exe" if WINDOWS else "nuvio-memento")
 PROBE = ROOT / "agent" / "build" / "probe.jar"
 OURS, WIDE, NARROW = "Study tools", (1280, 720), (900, 720)
-# A page of ours, and a switch on it.
-PAGE, SWITCH = "Popup", "popup.show-conjugation"
+# A page of ours, a row that is only there, and a switch.
+PAGE, ON_PAGE, SWITCH = "Popup", "Width", "popup.show-conjugation"
 CATEGORIES = ["You", "Look", "Media", "Services", "System"]
 
 SOMEBODY = "11111111-2222-3333-4444-555555555555"
@@ -97,7 +97,9 @@ class Nuvio:
             line.bind(("127.0.0.1", 0))
             self.port = line.getsockname()[1]
         (OUT / "port").write_text(str(self.port))
-        self.log = open(self.out / "nuvio.txt", "wb")
+        # A log for each start.
+        self.said_in = self.out / f"nuvio-{len(list(self.out.glob('nuvio-*.txt'))) + 1}.txt"
+        self.log = open(self.said_in, "wb")
         left_out = ("WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_BIN_HOME", "XDG_CURRENT_DESKTOP") if LINUX else ()
         environment = {name: value for name, value in os.environ.items() if name not in left_out} | {
             "HOME": str(home),
@@ -116,6 +118,7 @@ class Nuvio:
             if shutil.which("dbus-run-session"):
                 command = ["dbus-run-session", "--"]
         self.process = subprocess.Popen([*command, PROGRAM, "run"], env=environment, stdout=self.log, stderr=self.log, start_new_session=True, cwd=self.out)
+        self.wide = True
         self.hands = driver.Real(self.display.name) if LINUX else Played(self.ask)
         if LINUX and simulated:
             self.hands, real = Played(self.ask), self.hands
@@ -167,21 +170,64 @@ class Nuvio:
         assert node, f"{text!r} is not on the screen, only {[n['text'] or n['label'] for n in self.screen()]}"
         self.press(*node["box"])
 
-    def scroll(self, text, times=30):
+    def wheel(self):
+        width, height = self.size()
+        self.hands.move(int(width * 0.6), int(height * 0.55))
+        self.hands.click(5, 3) if self.hands.real else self.hands.click(5)
+        time.sleep(0.15)
+
+    def scroll(self, text):
         """Turns the wheel until something is on the screen as a whole."""
-        for _ in range(times):
-            node = self.find(text, 0.1)
-            if node and node["box"][3] < WIDE[1] - 20:
+        for _ in range(30):
+            node = self.find(text, 0.3)
+            if node and node["box"][3] < self.size()[1] - 20:
                 return
-            self.hands.move(600, 400)
-            self.hands.click(5, 3) if self.hands.real else self.hands.click(5)
-            time.sleep(0.15)
+            self.wheel()
+
+    def start(self):
+        """Leads to the start of the settings, and sees which layout there is room for."""
+        self.tab("Settings")
+        until(lambda: self.shows(CATEGORIES[-1]) or self.shows("About") or self.shows("Search settings..."))
+        self.wide = self.shows(CATEGORIES[-1])
+        if self.wide:
+            self.click("Look")
+        for _ in range(3):
+            # In the narrow layout the first click closes a page, and the next one leads to the top of the list.
+            if until(lambda: self.shows("Search settings...") and not self.shows("Back"), 0.7):
+                break
+            self.tab("Settings")
+
+    def ours(self):
+        """Opens our list, which is a category in the wide layout and a row in the narrow one."""
+        if not self.wide:
+            self.scroll(OURS)
+        self.click(OURS)
+
+    def our_page(self):
+        self.ours()
+        self.click(PAGE)
+        opened = until(lambda: self.shows(ON_PAGE))
+        # It is still coming in, and nobody is that quick.
+        time.sleep(0.4)
+        return opened
+
+    def offers_ours(self):
+        if not self.wide:
+            before = None
+            while before != (before := [n["box"] for n in self.screen()]):
+                self.wheel()
+        return self.shows(OURS)
 
     def focused(self):
         return next((n["text"] or n["label"] for n in self.screen() if n["focused"]), "")
 
+    def size(self):
+        return json.loads(self.ask("size"))
+
     def resize(self, size):
         self.ask("size {} {}".format(*size))
+        until(lambda: self.shows(CATEGORIES[-1]) == (size == WIDE), 2)
+        self.wide = self.shows(CATEGORIES[-1])
 
     def described(self):
         """What the program tells every page about SWITCH."""
@@ -191,11 +237,11 @@ class Nuvio:
 
     def flags(self):
         state = self.mod / "data" / "state.json"
-        flags = json.loads(state.read_text(encoding="utf-8"))["flags"] if state.exists() else {}
-        return [f"{flag['name']}: {flag['found']}" for raised in flags.values() for flag in raised]
+        kept = json.loads(state.read_text(encoding="utf-8"))["flags"] if state.exists() else {}
+        return [f"{flag['name']}: {flag['found']}" for flags in kept.values() for flag in flags]
 
     def said(self, text):
-        return text in (self.out / "nuvio.txt").read_text(encoding="utf-8", errors="replace")
+        return text in self.said_in.read_text(encoding="utf-8", errors="replace")
 
     def close(self):
         if WINDOWS:
@@ -210,7 +256,7 @@ class Nuvio:
 # ---- Words for the checks ----
 
 nuvio: Nuvio
-passed, failed = [], []
+passed, failed, raised = [], [], []
 
 
 def until(test, seconds=4.0):
@@ -238,8 +284,10 @@ def seen():
     return [n["text"] or n["label"] for n in nuvio.screen()]
 
 
-def works(page, part):
+def works():
     """One of Nuvio's own pages opens and closes."""
+    page, part = ("Playback", "Player") if nuvio.wide else ("About", "Privacy Policy")
+    nuvio.click("Media") if nuvio.wide else nuvio.scroll(page)
     nuvio.click(page)
     opened = until(lambda: nuvio.shows("Back", part))
     # The page is still coming in, and nobody is that quick.
@@ -252,9 +300,7 @@ def works(page, part):
 
 
 def entry():
-    nuvio.tab("Settings")
-    place = nuvio.find(OURS)
-    above = nuvio.find(CATEGORIES[-1])
+    place, above = nuvio.find(OURS), nuvio.find(CATEGORIES[-1])
     check("the study tools are the last category", place and above and above["box"][3] <= place["box"][1] < above["box"][3] + 20, seen)
     nuvio.click(OURS)
     check("they open", until(lambda: nuvio.shows("Search study tools", PAGE)), seen)
@@ -267,12 +313,12 @@ def entry():
         check("only they look selected", len(others) == 1 and colours[OURS] not in others, colours)
     nuvio.click("Media")
     check("another category takes their place", until(lambda: nuvio.shows("Playback") and not nuvio.shows(PAGE)), seen)
-    check("and its pages open", works("Playback", "Player"), seen)
+    check("and its pages open", works(), seen)
 
 
 def a_setting():
     """A switch on one of our pages, with the file behind it."""
-    before = nuvio.described()["value"]
+    before, title = nuvio.described()["value"], nuvio.described()["title"]
     row = lambda: (nuvio.switch() or {}).get("on")
 
     def saved():
@@ -281,22 +327,19 @@ def a_setting():
             value = value.get(part, {})
         return value
 
-    nuvio.click(OURS)
-    nuvio.click(PAGE)
-    check("one of our pages opens", until(lambda: nuvio.shows("Back") and nuvio.switch()), seen)
+    check("one of our pages opens", nuvio.our_page(), seen)
+    nuvio.scroll(title)
     check("a switch shows its setting", row() == before, nuvio.switch)
     nuvio.press(*nuvio.switch()["box"])
     check("a click changes the file", until(lambda: saved() == (not before)), saved)
     check("and the switch", until(lambda: row() == (not before)), nuvio.switch)
-    text = nuvio.config.read_text(encoding="utf-8")
-    nuvio.config.write_text(re.sub(rf"(?m)^{SWITCH.split('.')[1]} = .*$", f"{SWITCH.split('.')[1]} = {str(before).lower()}", text), encoding="utf-8")
+    key, text = SWITCH.split(".")[1], nuvio.config.read_text(encoding="utf-8")
+    nuvio.config.write_text(re.sub(rf"(?m)^{key} = .*$", f"{key} = {str(before).lower()}", text), encoding="utf-8")
     check("a change in the file shows up", until(lambda: row() == before), nuvio.switch)
     nuvio.hands.key("Escape")
     check("Escape goes back to the list", until(lambda: nuvio.shows("Search study tools")), seen)
     if nuvio.hands.real:
-        nuvio.click(PAGE)
-        until(lambda: nuvio.shows("Back"))
-        time.sleep(0.4)
+        nuvio.our_page()
         nuvio.hands.click(8)
         check("so does the button of the mouse", until(lambda: nuvio.shows("Search study tools")), seen)
 
@@ -313,7 +356,6 @@ def keyboard():
 
 
 def search():
-    nuvio.click("Look")
     nuvio.click("Search settings...")
     nuvio.hands.type("study")
     result = until(lambda: next((n["text"] for n in nuvio.screen() if n["text"].startswith(f"{OURS}\n")), None))
@@ -327,21 +369,19 @@ def search():
 
 
 def another_tab():
-    nuvio.click(OURS)
-    nuvio.click(PAGE)
-    until(lambda: nuvio.shows("Back"))
+    nuvio.our_page()
     nuvio.tab("Home")
-    until(lambda: not nuvio.shows(PAGE))
+    until(lambda: not nuvio.shows(ON_PAGE))
     nuvio.tab("Settings")
-    check("the page is still open after a look at another tab", until(lambda: nuvio.shows("Back", PAGE)), seen)
+    check("the page is still open after a look at another tab", until(lambda: nuvio.shows(ON_PAGE)), seen)
     nuvio.tab("Settings")
-    check("a second click on the tab leads to its start", until(lambda: nuvio.shows("Search study tools") and not nuvio.shows("Back")), seen)
+    # That is our list next to the categories, and else Nuvio's list, where it was left.
+    start = "Search study tools" if nuvio.wide else OURS
+    check("a second click on the tab closes it", until(lambda: nuvio.shows(start) and not nuvio.shows("Back")), seen)
 
 
 def narrow():
-    nuvio.click("Look")
     nuvio.resize(NARROW)
-    until(lambda: not nuvio.shows("System"))
     nuvio.scroll(OURS)
     picture("narrow-list")
     nuvio.click(OURS)
@@ -349,39 +389,48 @@ def narrow():
     picture("narrow")
     nuvio.hands.key("Escape")
     check("back leads to the place in the list", until(lambda: nuvio.shows("About", OURS) and not nuvio.shows(PAGE)), seen)
-    check("Nuvio's pages open there too", works("About", "Privacy Policy") if nuvio.find("About") else False, seen)
+    check("Nuvio's pages open there too", works(), seen)
     nuvio.resize(WIDE)
-    until(lambda: nuvio.shows("System"))
 
 
 def no_flag():
-    check("nothing is missing", not nuvio.flags(), nuvio.flags)
-    check("no exception was thrown", not nuvio.said("Exception"), lambda: str(nuvio.out / "nuvio.txt"))
+    raised.extend(f"flag {flag}" for flag in nuvio.flags())
+    check("nothing is missing", not raised, raised)
+    # Nuvio logs some of its own, for example without OpenGL. Ours have our classes in them, or nobody caught them.
+    check("no exception was thrown", not nuvio.said("at nuviomemento.") and not nuvio.said("Exception in thread"), nuvio.said_in)
 
 
 def mistakes():
     """Exceptions in our own pages. They must never close Nuvio's window."""
-    nuvio.click(OURS)
-    nuvio.click(PAGE)
-    until(lambda: nuvio.shows("Back") and nuvio.switch())
+    def theirs():
+        return not nuvio.shows("Search study tools") and not nuvio.shows("Back") and (nuvio.shows("Appearance") or nuvio.shows("About"))
+
+    size = WIDE if nuvio.wide else NARROW
+    nuvio.resize(NARROW)
+    nuvio.our_page()
+    nuvio.scroll(nuvio.described()["title"])
     assert nuvio.ask("break nuviomemento.page.Settings set") == "1", "the page has no method Settings.set any more"
-    nuvio.press(*nuvio.switch()["box"])
-    check("a mistake after a click closes the page", until(lambda: nuvio.shows("Appearance")), seen)
-    check("and it can be opened again", not nuvio.flags() and nuvio.shows(OURS), nuvio.flags)
+    nuvio.press(*(place := nuvio.switch()["box"]))
+    check("a mistake after a click closes the page", until(theirs), seen)
+    # Now one of Nuvio's rows is under the mouse. An exception could leave the button down for Compose.
+    nuvio.hands.move(int(place[0] + place[2]) // 2, int(place[1] + place[3]) // 2)
+    time.sleep(0.7)
+    check("and clicks on nothing else", theirs(), seen)
+    check("it can be opened again", nuvio.offers_ours() and not nuvio.flags(), nuvio.flags)
+    nuvio.resize(size)
     assert nuvio.ask("break nuviomemento.page.StudyToolsKt Pages") == "1", "the page has no function Pages any more"
-    nuvio.click(OURS)
+    nuvio.ours()
     check("a mistake while drawing raises the flag", until(lambda: any(f.startswith("settings: ") for f in nuvio.flags()), 8), nuvio.flags)
-    check("and leaves Nuvio's settings alone", until(lambda: nuvio.shows("Appearance") and not nuvio.shows(OURS)), seen)
-    nuvio.click("Media")
-    check("which still work", works("Playback", "Player"), seen)
+    check("and leaves Nuvio's settings alone", until(theirs) and not nuvio.offers_ours(), seen)
+    check("which still work", works(), seen)
     nuvio.tab("Home")
     check("like all of Nuvio", until(lambda: nuvio.shows("No content sources")), seen)
+    check("the log has what was thrown", nuvio.said("at nuviomemento."), nuvio.said_in)
 
 
 def the_next_start():
     check("the next start leaves the settings alone", nuvio.flags() and not nuvio.said("settings prepared"), nuvio.flags)
-    nuvio.tab("Settings")
-    check("they open without our entry", until(lambda: nuvio.shows("Appearance")) and not nuvio.shows(OURS), seen)
+    check("they open without our entry", works() and not nuvio.offers_ours(), seen)
 
 
 def renamed(path):
@@ -409,16 +458,15 @@ def link(source, target):
 
 def something_missing():
     check("a missing function raises the flag", until(lambda: nuvio.flags(), 12) and all("SettingsSidebarItem" in f for f in nuvio.flags()), nuvio.flags)
-    nuvio.tab("Settings")
-    nuvio.click("Media")
-    check("Nuvio's settings are as without us", works("Playback", "Player") and not nuvio.shows(OURS), seen)
+    check("Nuvio's settings are as without us", works() and not nuvio.offers_ours(), seen)
+    nuvio.start()
     nuvio.resize(NARROW)
-    until(lambda: not nuvio.shows("System"))
-    nuvio.scroll("About")
-    check("in a narrow window as well", nuvio.shows("About") and not nuvio.shows(OURS), seen)
+    check("in a narrow window as well", works() and not nuvio.offers_ours(), seen)
 
 
 FIRST = [entry, a_setting, keyboard, search, another_tab, narrow, no_flag, mistakes]
+# These need the layout with the categories. GitHub's smallest displays have no room for it.
+WIDE_ONLY = [entry, keyboard]
 
 
 def session(path, name, tests, chosen):
@@ -431,8 +479,15 @@ def session(path, name, tests, chosen):
             return
         nuvio.hands.fill()
         print(f"Nuvio is open after {time.time() - started:.0f} seconds ({name}), with {'real' if nuvio.hands.real else 'played'} input", flush=True)
+        nuvio.start()
+        if not nuvio.wide:
+            check("the window is too small for the categories", nuvio.size()[0] < 1100, nuvio.size)
         for test in tests:
+            if test in WIDE_ONLY and not nuvio.wide:
+                print(f"----  {test.__name__} is left out", flush=True)
+                continue
             try:
+                nuvio.start()
                 test()
             except Exception as error:
                 check(f"{test.__name__} runs to its end", False, f"{type(error).__name__}: {error}")
@@ -476,7 +531,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        (OUT / "failed.txt").write_text("\n".join([platform.platform(), *failed, ""]) if failed else "", encoding="utf-8")
+        (OUT / "failed.txt").write_text("\n".join([platform.platform(), *failed, *raised, ""]) if failed else "", encoding="utf-8")
     sys.exit(1 if failed or not passed else 0)
 
 
