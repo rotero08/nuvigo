@@ -328,6 +328,9 @@ def brand():
     check("and our icon", icon)
     if LINUX:
         check("a task bar knows it from Nuvio", nuvio.real.class_of_window() == NAME.lower(), nuvio.real.class_of_window)
+    if sys.platform == "darwin":
+        names = lambda: re.findall(r'\) "(.*?)"', subprocess.run(["lsappinfo", "list"], capture_output=True, text=True, check=False).stdout)
+        check("the menu bar and the Dock say our name", until(lambda: NAME in names()), names)
     nuvio.click("System") if nuvio.wide else nuvio.scroll("About")
     credit = until(lambda: next((n["box"] for n in nuvio.screen() if n["text"].startswith("Made with")), None))
     if nuvio.hands.real:
