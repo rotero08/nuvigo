@@ -750,7 +750,7 @@ def panel_changes():
     check("a slider shows the new size while it moves", until(lambda: height() > was + 20) and setting(size) == {}, lambda: (was, height(), setting(size)))
     picture("settings-slider")
     nuvio.hands.button(1, False)
-    check("and saves it in the end", until(lambda: setting(size) != {}) and abs(setting(size) * 720 - height()) < 1, lambda: (setting(size), height()))
+    check("and saves it in the end", until(lambda: setting(size) != {}) and abs(setting(size) * js("innerHeight") - height()) < 1, lambda: (setting(size), height()))
     press(size, ".in")
     enter("7,5\n")
     check("a number can be typed", until(lambda: setting(size) == 0.075), lambda: setting(size))
@@ -864,6 +864,8 @@ def panel_lists():
     picture("settings-moving")
     nuvio.hands.button(1, False)
     check("they can be put in another order", until(lambda: names() == setting("dictionaries.order") == ["Fourth", "First"]), lambda: (names(), setting("dictionaries")))
+    # A list takes one change after the other, and a key comes quicker here than from a person.
+    until(lambda: not js("panel.waits"))
     js(f"above.root.querySelector('{record.format(1)} .grip').focus(), 0")
     key("Down")
     held = lambda: js("above.root.activeElement?.closest('.record')?.querySelector('.name').textContent")
