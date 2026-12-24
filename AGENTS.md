@@ -56,7 +56,7 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 
 ## Publishing
 
-`.github/workflows/ci.yml` builds for Linux, Windows and macOS and runs the checks on each of them, for every push. A pushed tag `vX.Y.Z` that equals the version in `Cargo.toml` becomes a release once all of them pass, with the message of the annotated tag as its text. Installed copies update themselves from there.
+`.github/workflows/ci.yml` builds for Linux, Windows and macOS and runs the checks on each of them, for every push that changes more than the TV version or a text like this one. GitHub sends the owner an email for each run that fails, so run the checks here before a push, and try things out for Windows and macOS in one run by hand (`gh workflow run ci.yml`) instead of many pushes. A pushed tag `vX.Y.Z` that equals the version in `Cargo.toml` becomes a release once all of them pass, with the message of the annotated tag as its text. Installed copies update themselves from there.
 
 Every day it also checks the released version with the newest Nuvio, and writes the result into `works-with.json` of that release. Installed copies use a new Nuvio when it says `true`, or when there is no result three days after it came out. A failed check opens an issue and is repeated every day, until it passes or a release works with that Nuvio. GitHub pauses the daily check after 60 days without a commit. `gh workflow run ci.yml -f released=true` starts it by hand.
 
