@@ -372,6 +372,9 @@ def another_tab():
     nuvio.our_page()
     nuvio.tab("Home")
     until(lambda: not nuvio.shows(ON_PAGE))
+    # That is for the tab that is open.
+    nuvio.hands.key("Escape")
+    time.sleep(0.4)
     nuvio.tab("Settings")
     check("the page is still open after a look at another tab", until(lambda: nuvio.shows(ON_PAGE)), seen)
     nuvio.tab("Settings")
@@ -428,12 +431,21 @@ def mistakes():
     check("the log has what was thrown", nuvio.said("at nuviomemento."), nuvio.said_in)
 
 
+def end_with(method, where):
+    assert nuvio.ask(f"break nuviomemento.page.{method}") == "1", f"the page has no {method} any more"
+    nuvio.ours()
+    check(f"a mistake {where} raises the flag", until(lambda: nuvio.flags(), 8), nuvio.flags)
+    check("and Nuvio goes on without our pages", until(lambda: not nuvio.offers_ours()) and works(), seen)
+
+
 def a_mistake_at_the_start():
     """The same, but nothing of our pages has been drawn yet."""
-    assert nuvio.ask("break nuviomemento.page.StudyToolsKt StudyToolsPane") == "1", "the page has no function StudyToolsPane any more"
-    nuvio.ours()
-    check("a mistake at the first drawing raises the flag", until(lambda: nuvio.flags(), 8), nuvio.flags)
-    check("and Nuvio goes on without our pages", until(lambda: not nuvio.offers_ours()) and works(), seen)
+    end_with("StudyToolsKt StudyToolsPane", "at the first drawing")
+
+
+def a_mistake_in_the_background():
+    """The same in what keeps our pages up to date, which nobody clicked on or drew."""
+    end_with("Settings follow", "in the background")
 
 
 def the_next_start():
@@ -535,6 +547,7 @@ def main():
         if not chosen.only and not chosen.keep:
             session(path, "whole", [the_next_start], chosen)
             session(path, "start", [a_mistake_at_the_start], chosen)
+            session(path, "background", [a_mistake_in_the_background], chosen)
             session(renamed(path), "missing", [something_missing], chosen)
         print(f"\n{len(passed)} passed, {len(failed)} failed, {time.time() - started:.0f} seconds. Pictures and logs: {OUT}")
     except KeyboardInterrupt:

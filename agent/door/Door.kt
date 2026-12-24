@@ -174,7 +174,7 @@ private fun Open(door: Door, chrome: Dp?, toTop: Flow<*>?, narrow: Boolean) {
     val top = chrome ?: if (narrow) spacing.screenTop + insets + nuvioPlatformExtraTopPadding else max(insets + 24.dp, 48.dp) + 64.dp
     val bottom = if (narrow) nuvioSafeBottomPadding() else LocalNuvioBottomNavigationOverlayPadding.current
     Box(Modifier.fillMaxSize().nuvioContentEntry()) {
-        key(door.visit) { StudyToolsPane(top, bottom, narrow, leave) }
+        key(door.visit) { StudyToolsPane(top, bottom, narrow, leave, Net::guard) }
     }
 }
 
