@@ -7,7 +7,10 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # The TV version has its own workflow, tv.yml. Tags are built whatever has changed.
+    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "*.md"]
   pull_request:
+    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "*.md"]
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
