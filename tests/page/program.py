@@ -14,7 +14,7 @@ import driver
 import files
 import standins
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = ROOT / "target/debug/nuvio-memento"
 OWN = {
     "enabled = false\nurl = \"http://127.0.0.1:8765\"": "enabled = true\nurl = \"http://127.0.0.1:{anki}\"",

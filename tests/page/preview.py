@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Shows the settings page in a window on a hidden display and takes pictures of it.
 
-    python3 agent/page/preview/preview.py --nuvio DIR                          every page
-    python3 agent/page/preview/preview.py --nuvio DIR OCEAN black narrow       in one of Nuvio's themes, on black, in the narrow layout
-    python3 agent/page/preview/preview.py --nuvio DIR --real                   with this build of nuvio-memento instead of made-up settings
-    python3 agent/page/preview/preview.py --nuvio DIR --do click:Popup picture:popup key:Escape type:word at:640,300 scroll:5 wait:1
+    python3 tests/page/preview.py --nuvio DIR                          every page
+    python3 tests/page/preview.py --nuvio DIR OCEAN black narrow       in one of Nuvio's themes, on black, in the narrow layout
+    python3 tests/page/preview.py --nuvio DIR --real                   with this build of nuvio-memento instead of made-up settings
+    python3 tests/page/preview.py --nuvio DIR --do click:Popup picture:popup key:Escape type:word at:640,300 scroll:5 wait:1
                                                                                (click takes the last one with that text, first the first one)
-    python3 agent/page/preview/preview.py --nuvio DIR nuvio --do click:Layout picture:nuvio-layout         Nuvio's own settings
+    python3 tests/page/preview.py --nuvio DIR nuvio --do click:Layout picture:nuvio-layout         Nuvio's own settings
 
 DIR is an unpacked Nuvio. The page is compiled first, unless --built is there. Needs .toolchain/jdk and .toolchain/kotlinc.
 The pictures are in target/page."""
@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+ROOT = HERE.parents[1]
 OUT = ROOT / "target/page"
 sys.path[:0] = [str(ROOT / "tests/player"), str(HERE)]
 import driver  # noqa: E402
