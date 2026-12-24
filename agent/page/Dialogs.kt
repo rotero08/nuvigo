@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -22,7 +23,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -72,7 +73,7 @@ import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogOption
 import com.nuvio.app.core.ui.DialogSurface
-import com.nuvio.app.core.ui.Menu
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.Slider
 import com.nuvio.app.core.ui.nuvio
@@ -182,6 +183,7 @@ internal fun Field(
     code: Boolean = false,
     secret: Boolean = false,
     wrong: Boolean = false,
+    shape: Shape = MaterialTheme.nuvio.shapes.compactCard,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onEnter: () -> Unit = {},
@@ -201,7 +203,7 @@ internal fun Field(
         minLines = if (long) 4 else 1,
         maxLines = if (long) 10 else 1,
         isError = wrong,
-        shape = tokens.shapes.compactCard,
+        shape = shape,
         placeholder = { Text(placeholder, style = style, color = tokens.colors.textMuted) },
         suffix = if (unit.isEmpty()) null else ({ Text(unit, style = style, color = tokens.colors.textMuted) }),
         leadingIcon = leading,
@@ -226,7 +228,7 @@ internal fun Field(
 internal fun SearchField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, placeholder: String, modifier: Modifier = Modifier, onEnter: () -> Unit = {}) {
     val muted = MaterialTheme.nuvio.colors.textMuted
     Field(
-        value, onChange, modifier, placeholder,
+        value, onChange, modifier, placeholder, shape = RoundedCornerShape(NuvioTokens.Radius.xl),
         leading = { Icon(Icons.Rounded.Search, null, tint = muted) },
         trailing = if (value.text.isEmpty()) null else ({
             Round({ onChange(TextFieldValue()) }, Icons.Rounded.Close, "Clear")
@@ -255,41 +257,38 @@ internal fun TextDialog(
 ) = Dialog(title, note, close) {
     val saving = remember { Saving(close) }
     var text by remember { mutableStateOf(TextFieldValue(start, if (long) TextRange(start.length) else TextRange(0, start.length))) }
-    val field = rememberFirst()
+    val field = remember { FocusRequester() }
+    var choosing by remember { mutableStateOf(false) }
+    // The field has the focus at first, and again when the list of markers is gone.
+    LaunchedEffect(choosing) {
+        if (choosing) return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        runCatching { field.requestFocus() }
+    }
     val finish = { saving.start { done -> save(text.text, done) } }
     Field(
         text, { text = it; saving.problem = null }, Modifier.focusRequester(field), placeholder, unit, long, code, secret,
         wrong = saving.problem != null, onEnter = finish,
     )
     if (hint != null && saving.problem == null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.nuvio.colors.textMuted)
-    if (markers.isNotEmpty()) MarkerMenu(markers) { marker ->
-        val (from, to) = text.selection.min to text.selection.max
-        text = TextFieldValue(text.text.replaceRange(from, to, marker), TextRange(from + marker.length))
-        runCatching { field.requestFocus() }
+    if (markers.isNotEmpty()) {
+        Option(
+            text = "Insert a marker", selected = false, onClick = { choosing = true },
+            leading = { Icon(Icons.Rounded.Add, null, Modifier.size(MaterialTheme.nuvio.icons.md), tint = MaterialTheme.nuvio.colors.accent) },
+        )
+        if (choosing) MarkerDialog(markers, { choosing = false }) { marker ->
+            val (from, to) = text.selection.min to text.selection.max
+            text = TextFieldValue(text.text.replaceRange(from, to, marker), TextRange(from + marker.length))
+        }
     }
     SaveButtons(saving, close, item, button, finish)
 }
 
+/** Everything that can stand on a card, by what it is. */
 @Composable
-private fun MarkerMenu(markers: List<Choice>, insert: (String) -> Unit) = Box {
-    val tokens = MaterialTheme.nuvio
-    var open by remember { mutableStateOf(false) }
-    Option(
-        text = "Insert a marker",
-        description = "Markers are filled in when the card is made.",
-        selected = false,
-        onClick = { open = true },
-        leading = { Icon(Icons.Rounded.Add, null, Modifier.size(tokens.icons.md), tint = tokens.colors.accent) },
-    )
-    Menu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp).widthIn(max = 420.dp)) {
-        LeadArrows()
-        PlatformBackHandler(enabled = true) { open = false }
-        for (marker in markers) DropdownMenuItem(
-            text = { Text(marker.title, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary) },
-            trailingIcon = { Text(marker.value, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textMuted) },
-            onClick = { open = false; insert(marker.value) },
-        )
-    }
+private fun MarkerDialog(markers: List<Choice>, close: () -> Unit, insert: (String) -> Unit) = Dialog("Insert a marker", "Markers are filled in when the card is made.", close) {
+    Picker(markers, null, searchable = true, note = { it.value }) { close(); insert(it) }
+    DialogButtons { Button("Cancel", close) }
 }
 
 /** A list to pick from. A long one can be searched, and where any text is allowed, what was searched for can be used. */
@@ -297,26 +296,35 @@ private fun MarkerMenu(markers: List<Choice>, insert: (String) -> Unit) = Box {
 internal fun ChoiceDialog(item: Item, close: () -> Unit) = Dialog(item.title, item.note, close) {
     val choices = remember(item) { item.choices }
     val free = item.json["free"].flag == true
-    val fonts = item.json["fonts"].flag == true
-    val current = Settings.value(item).text
     val default = item.json["default"].text
+    Picker(
+        choices, Settings.value(item).text, searchable = free || choices.size > 10, free = free, fonts = item.json["fonts"].flag == true,
+        note = { it.note ?: "Default".takeIf { _ -> it.value == default } },
+    ) { Settings.set(item, JsonPrimitive(it)); close() }
+    DialogButtons { Button("Done", close) }
+}
+
+@Composable
+private fun ColumnScope.Picker(
+    choices: List<Choice>, current: String?, searchable: Boolean, free: Boolean = false, fonts: Boolean = false, note: (Choice) -> String?, pick: (String) -> Unit,
+) {
     var sought by remember { mutableStateOf(TextFieldValue()) }
     val typed = sought.text.trim()
-    val found = remember(choices, typed) { choices.filter { typed.isEmpty() || it.title.contains(typed, ignoreCase = true) || it.value.contains(typed, ignoreCase = true) } }
+    val found = remember(choices, typed) {
+        choices.filter { choice -> typed.isEmpty() || choice.title.contains(typed, ignoreCase = true) || choice.value.contains(typed, ignoreCase = true) }
+    }
     val own = when {
         !free -> null
         typed.isNotEmpty() -> typed.takeIf { choices.none { choice -> choice.value == it || choice.title == it } }
-        else -> current.takeIf { it.isNotEmpty() && choices.none { choice -> choice.value == it } }
+        else -> current?.takeIf { it.isNotEmpty() && choices.none { choice -> choice.value == it } }
     }
-    val pick = { value: String -> Settings.set(item, JsonPrimitive(value)); close() }
-    val searchable = free || choices.size > 10
     if (searchable) SearchField(
         sought, { sought = it }, if (free) "Search, or type something else" else "Search", Modifier.focusRequester(rememberFirst()),
-        onEnter = { (own ?: found.firstOrNull()?.value)?.let(pick) },
+        onEnter = { (own ?: found.firstOrNull()?.value?.takeIf { typed.isNotEmpty() })?.let(pick) },
     )
     LazyColumn(
         state = rememberLazyListState((choices.indexOfFirst { it.value == current } - 2).coerceAtLeast(0)),
-        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+        modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (own != null) item {
@@ -326,7 +334,7 @@ internal fun ChoiceDialog(item: Item, close: () -> Unit) = Dialog(item.title, it
             val selected = choice.value == current
             Option(
                 text = choice.title,
-                description = choice.note ?: "Default".takeIf { choice.value == default },
+                description = note(choice),
                 selected = selected,
                 onClick = { pick(choice.value) },
                 modifier = if (selected && !searchable) Modifier.focusRequester(rememberFirst()) else Modifier,
@@ -334,7 +342,7 @@ internal fun ChoiceDialog(item: Item, close: () -> Unit) = Dialog(item.title, it
             )
         }
     }
-    DialogButtons { Button(text = "Done", onClick = close) }
+    if (found.isEmpty() && own == null) Text("Nothing has this name", color = MaterialTheme.nuvio.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
 }
 
 /** Shows what kanji, kana and letters look like in a font. */
@@ -403,7 +411,8 @@ internal fun ColorDialog(item: Item, close: () -> Unit) = Dialog(item.title, ite
         else saving.start { Settings.set(item, JsonPrimitive((if (alpha) read else read.copy(alpha = 1f)).hex()), it) }
     }
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ThemeColorPicker(color = color.toArgb() and 0xffffff, colorIndex = 0) { show(Color(it or (0xff shl 24)).copy(alpha = color.alpha)) }
+        // A colour that nobody can see would look as if the picker did nothing.
+        ThemeColorPicker(color = color.toArgb() and 0xffffff, colorIndex = 0) { show(Color(it or (0xff shl 24)).copy(alpha = color.alpha.takeIf { it > 0 } ?: 1f)) }
         if (alpha) Column {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Opacity", style = MaterialTheme.typography.labelLarge, color = tokens.colors.textPrimary)

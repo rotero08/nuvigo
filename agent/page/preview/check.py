@@ -224,6 +224,14 @@ def colours(page):
     page.shows("what is not a colour is explained", "Write it like", exact=False)
     page.click("Cancel")
     page.saved("and not saved", "subtitle.primary.color", "#FFFFFF")
+    page.start("Second subtitle")
+    page.click("Background color")
+    page.drag(page.slider("Hue"), 0.5)
+    page.drag(page.slider("Saturation"), 1)
+    page.drag(page.slider("Brightness"), 1)
+    page.click("Save")
+    colour = lambda: page.program.saved("subtitle", "secondary", "background")
+    report("a colour picked for something invisible can be seen", until(lambda: colour() not in ("#00000000",) and len(colour()) == 7), colour())
 
 
 @check
@@ -259,7 +267,12 @@ def templates(page):
     page.clear()
     page.write("<b>")
     page.click("Insert a marker")
-    page.click("{expression}", last=True)
+    page.write("without furigana")
+    page.shows("markers can be searched", "Nothing has this name")
+    page.clear()
+    page.write("expression")
+    page.hands.key("Return")
+    page.shows("one is chosen", "Search", gone=True)
     page.write("</b>")
     page.shows("a marker is put where the cursor is", "<b>{expression}</b>")
     page.click("Save")
