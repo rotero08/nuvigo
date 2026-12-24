@@ -15,7 +15,7 @@ Every source file starts with what it is for.
 agent/build.sh && cargo build                   # JDK 24 or newer, or one unpacked in .toolchain/jdk
 cargo test
 python3 tests/player/check.py                   # the newest Nuvio, or --version 0.1.45-beta, or --nuvio PATH
-python3 tests/settings/check.py                 # the pages in Nuvio's own settings, with the same options
+python3 tests/settings/check.py                 # the pages in Nuvio's own settings, in a Nuvio that the player check has downloaded, or --nuvio PATH
 ```
 
 `agent/build.sh` downloads the Kotlin compiler and the Nuvio that the settings pages are compiled against into `.toolchain`, about 300 MB. `KOTLIN` in `agent/build.py` has to be the version that Nuvio was built with.
