@@ -344,7 +344,7 @@ pub async fn look(app: &Arc<App>, own: UpdateMode, nuvio: UpdateMode, say: Say<'
         for text in news.into_iter().flatten().filter(|text| !s.news.contains(text)).collect::<Vec<_>>() {
             s.news.push(text);
         }
-        if !matches!(nuvio, Some(Err(_))) {
+        if (own.is_some() || nuvio.is_some()) && !matches!(nuvio, Some(Err(_))) {
             s.checked = now();
         }
     });
