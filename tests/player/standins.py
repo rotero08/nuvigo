@@ -180,11 +180,15 @@ class Page:
         with self.changed:
             self.count += 1
             number = self.count
-        self.jobs.put([number, code])
-        with self.changed:
-            if not self.changed.wait_for(lambda: number in self.results, timeout=seconds):
+        end = time.monotonic() + seconds
+        while True:
+            self.jobs.put([number, code])
+            with self.changed:
+                # Asked again now and then: a connection that ends at the wrong moment takes the question with it.
+                if self.changed.wait_for(lambda: number in self.results, timeout=min(3, end - time.monotonic())):
+                    return self.results.pop(number)
+            if time.monotonic() >= end:
                 raise TimeoutError(f"no answer from the page to: {code}")
-            return self.results.pop(number)
 
     def js(self, code, seconds=10):
         """The value of an expression, as Python has it."""

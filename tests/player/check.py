@@ -1046,6 +1046,8 @@ CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, reco
 
 
 def start_again():
+    if nuvio.config.read_text(encoding="utf-8") != nuvio.settings:
+        configure()
     js("panel.open && panel.close(), panel.page = '', closePopup(), closeMenu(), closeList(), 0")
     pause(True)
     seek(14)

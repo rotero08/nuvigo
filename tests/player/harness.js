@@ -86,16 +86,20 @@ const input = {
 };
 
 (async () => {
+  // A question that comes again got lost on the way. It gets the same answer, and nothing is clicked twice.
+  let last = [];
   for (;;) {
     // Nuvio keeps a second, hidden copy of the page.
     if (innerWidth < 300 || innerHeight < 200) { await new Promise(done => setTimeout(done, 400)); continue; }
     try {
       const [number, code] = await (await fetch(`http://127.0.0.1:${HARNESS}/next`)).json();
-      let answer;
-      try { answer = { value: await eval(code) }; } catch (error) { answer = { error: String(error) }; }
-      let text;
-      try { text = JSON.stringify(answer); } catch { text = '{"value":"(not a plain value)"}'; }
-      await fetch(`http://127.0.0.1:${HARNESS}/result`, { method: "POST", body: JSON.stringify([number, text]) });
+      if (number !== last[0]) {
+        let answer;
+        try { answer = { value: await eval(code) }; } catch (error) { answer = { error: String(error) }; }
+        last = [number, '{"value":"(not a plain value)"}'];
+        try { last[1] = JSON.stringify(answer); } catch { /* It stays like that. */ }
+      }
+      await fetch(`http://127.0.0.1:${HARNESS}/result`, { method: "POST", body: JSON.stringify(last) });
     } catch {
       await new Promise(done => setTimeout(done, 600));
     }
