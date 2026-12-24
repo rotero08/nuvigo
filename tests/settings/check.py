@@ -87,7 +87,7 @@ class Nuvio:
         self.mod, home = self.out / "mod", self.out / "home"
         kept = home / "Nuvio" if WINDOWS else home / "Library/Application Support/Nuvio" if sys.platform == "darwin" else home / ".config/nuvio"
         for folder in (kept, self.mod / "config"):
-            folder.mkdir(parents=True)
+            folder.mkdir(parents=True, exist_ok=True)
         for file, content in KEPT.items():
             (kept / f"{file}.properties").write_text(content + "\n", encoding="utf-8")
         self.config = self.mod / "config" / "config.toml"
@@ -378,6 +378,12 @@ def mistakes():
     check("like all of Nuvio", until(lambda: nuvio.shows("No content sources")), seen)
 
 
+def the_next_start():
+    check("the next start leaves the settings alone", nuvio.flags() and not nuvio.said("settings prepared"), nuvio.flags)
+    nuvio.tab("Settings")
+    check("they open without our entry", until(lambda: nuvio.shows("Appearance")) and not nuvio.shows(OURS), seen)
+
+
 def renamed(path):
     """A copy of Nuvio in which a function of the settings has another name, and Nuvio itself works."""
     copy = OUT / "renamed"
@@ -464,6 +470,7 @@ def main():
     try:
         session(path, "whole", [t for t in FIRST if not chosen.only or t.__name__ in chosen.only], chosen)
         if not chosen.only and not chosen.keep:
+            session(path, "whole", [the_next_start], chosen)
             session(renamed(path), "missing", [something_missing], chosen)
         print(f"\n{len(passed)} passed, {len(failed)} failed, {time.time() - started:.0f} seconds. Pictures and logs: {OUT}")
     except KeyboardInterrupt:
