@@ -20,7 +20,8 @@ internal class Wanted(private val title: String, private val endings: List<Strin
     suspend fun choose(near: String): String? = withContext(Dispatchers.IO) {
         var chosen: File? = null
         EventQueue.invokeAndWait {
-            val dialog = FileDialog(KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow as? Frame, title, FileDialog.LOAD)
+            val window = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+            val dialog = FileDialog(window as? Frame, title, FileDialog.LOAD)
             // On a Mac a program is a folder. This lets it be chosen like a file, and means nothing elsewhere.
             val before = if (endings.isEmpty()) System.setProperty(PACKAGES, "true") else null
             try {
@@ -30,6 +31,8 @@ internal class Wanted(private val title: String, private val endings: List<Strin
                 chosen = dialog.files.firstOrNull()
             } finally {
                 dialog.dispose()
+                // Linux desktops offer the keyboard back while Java still waits for the dialog and declines it.
+                window?.mostRecentFocusOwner?.requestFocus()
                 if (endings.isEmpty()) if (before == null) System.clearProperty(PACKAGES) else System.setProperty(PACKAGES, before)
             }
         }

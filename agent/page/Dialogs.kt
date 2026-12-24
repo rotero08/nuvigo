@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -177,7 +179,7 @@ internal fun ConfirmDialog(title: String, question: String, button: String, dest
         }
     }
 
-/** A text field with Nuvio's colours. Enter saves, and with several lines Ctrl+Enter does. */
+/** A text field with Nuvio's colours. Enter saves, and with several lines Ctrl+Enter does. Tab always leads on. */
 @Composable
 internal fun Field(
     value: TextFieldValue,
@@ -196,14 +198,19 @@ internal fun Field(
 ) {
     val tokens = MaterialTheme.nuvio
     var hidden by remember { mutableStateOf(secret) }
+    val focus = LocalFocusManager.current
     val style = MaterialTheme.typography.bodyLarge.let { if (code) it.copy(fontFamily = FontFamily.Monospace) else it }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         modifier = modifier.fillMaxWidth().onPreviewKeyEvent {
             val enter = (it.key == Key.Enter || it.key == Key.NumPadEnter) && (!long || it.isCtrlPressed)
-            if (enter && it.type == KeyEventType.KeyDown) onEnter()
-            enter
+            val tab = it.key == Key.Tab
+            if (it.type == KeyEventType.KeyDown) {
+                if (enter) onEnter()
+                if (tab) focus.moveFocus(if (it.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+            }
+            enter || tab
         },
         singleLine = !long,
         minLines = if (long) 4 else 1,
