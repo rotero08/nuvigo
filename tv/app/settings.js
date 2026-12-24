@@ -9,19 +9,19 @@
 
   const OPTIONS = [
     { group: "Choosing words" },
-    { key: "button", title: "Button on the remote", about: "Pauses the video and marks the first word", values: [["up", "Up"], ["down", "Down"], ["off", "None"]] },
+    { key: "button", title: "Button on the remote", about: "Marks the first word of the subtitle", values: [["up", "Up"], ["down", "Down"], ["off", "None"]] },
     { key: "start", title: "Start with", about: "The word that is marked first", values: [["first", "The first word"], ["rare", "The rarest word"]] },
     { key: "skip", title: "Skip particles", about: "Left and right pass over は, を, に and the like", values: yes },
-    { key: "again", title: "Play the line again", about: "After looking up a word, the video goes back to the start of the line", values: yes },
+    { key: "pause", title: "Pause the video", about: "Otherwise it goes on while you look up words, and your line moves up for the next one", values: yes },
+    { key: "again", title: "Play the line again", about: "After looking up a word, the video goes back to the start of the line", values: yes, when: () => study.settings.pause },
     { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]] },
     { action: "phone", title: "Connect a phone", about: "Shows a code to scan", when: () => study.settings.pointer === "phone" },
     { group: "Popup" },
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
-    { key: "meanings", title: "Meanings", about: "At most, for each word", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
-    { key: "pitch", title: "Pitch accent", values: yes },
-    { key: "frequency", title: "Frequency", about: "Common words have small numbers", values: yes },
+    { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { button: "up", start: "first", skip: true, again: false, pointer: "off", size: "medium", meanings: 3, pitch: true, frequency: true };
+  const added = []; // the dictionaries, as soon as they are known
+  const DEFAULTS = { button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, first: "en" };
 
   let saved = {};
   try {
@@ -35,8 +35,38 @@
     // What the popup shows is kept with each word.
     for (const line of study.lines ?? []) for (const token of line.tokens ?? []) token.html = undefined;
     if (key === "pointer") study.pointerChanged?.();
+    if (key.startsWith("use.") || key === "accent") return choices();
   };
-  const listed = () => OPTIONS.filter((o) => !o.when || o.when());
+
+  const uses = (id) => study.settings[`use.${id}`] === true;
+  const choices = async () => {
+    await study.dictionary.use(uses, study.settings.accent);
+    study.again();
+  };
+
+  /** Every dictionary is a switch, and the ones for the accent are a choice. */
+  study.dictionaryLoaded = () => {
+    const { main, names, more, lists, pitch } = study.dictionary.about;
+    const count = (d) => `${d.words.toLocaleString("en-US")} words`;
+    const row = (d, about) => ({ key: `use.${d.id}`, title: d.id, about, values: yes });
+    const english = [main, ...more.filter((d) => d.language === "en")];
+    const japanese = more.filter((d) => d.language === "ja");
+    const both = () => english.some((d) => uses(d.id)) && japanese.some((d) => uses(d.id));
+    added.length = 0;
+    added.push({ group: "Japanese to English" }, ...english.map((d) => row(d, count(d))));
+    if (names) added.push(row(names, "Names of people and places"));
+    if (japanese.length) added.push({ group: "Japanese to Japanese" }, ...japanese.map((d) => row(d, count(d))));
+    if (japanese.length) added.push({ key: "first", title: "Shown first", values: [["en", "English"], ["ja", "Japanese"]], when: both });
+    if (lists.length) added.push({ group: "Frequency" }, ...lists.map((d) => row(d, "Common words have small numbers")));
+    if (pitch.length) added.push({ group: "Pitch accent" }, { key: "accent", title: "Dictionary", values: [...pitch.map((id) => [id, id]), ["off", "Off"]] });
+    for (const d of [main, names, ...more].filter(Boolean)) study.settings[`use.${d.id}`] ??= d.on;
+    // Until 1.8.1 there was one switch for all of them.
+    for (const d of lists) study.settings[`use.${d.id}`] ??= d.on && saved.frequency !== false;
+    study.settings.accent ??= saved.pitch === false ? "off" : pitch[0];
+    return choices();
+  };
+
+  const listed = () => [...OPTIONS, ...added].filter((o) => !o.when || o.when());
   const named = (option) => option.values.find(([value]) => value === study.settings[option.key])?.[1] ?? "";
   const next = (option, step = 1) => {
     const at = option.values.findIndex(([value]) => value === study.settings[option.key]);
@@ -84,11 +114,10 @@
       }
     }
     groups.push(rows);
-    const words = study.dictionary ? `${study.dictionary.lists.join(", ")} for frequency` : (study.problems?.[0] ?? "The dictionary is still loading");
+    const missing = added.length ? "" : screen.renderSectionLabel("Dictionaries") + screen.renderInformationRow({ title: "No dictionaries", subtitle: study.problems?.[0] ?? "They are still loading" });
     return (
       screen.renderSectionHeader({ id: SECTION, label: "Study tools", subtitle: "Look up the words of Japanese subtitles" }) +
-      `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${groups.join("")}` +
-      `${screen.renderSectionLabel("Dictionary")}${screen.renderInformationRow({ title: "JMdict, JMnedict", subtitle: words })}</div></div>`
+      `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${groups.join("")}${missing}</div></div>`
     );
   }
 
@@ -138,8 +167,8 @@
         .map((option) => {
           if (option.group) return `<h3>${option.group}</h3>`;
           const on = panel.rows[panel.at] === option;
-          const value = option.action ? "›" : option.values === yes ? `<span class="nuvigo-switch${study.settings[option.key] ? " on" : ""}"></span>` : `<span class="nuvigo-value">${named(option)}</span>`;
-          return `<div class="nuvigo-row${on ? " on" : ""}"><div><b>${option.title}</b>${option.about ? `<small>${option.about}</small>` : ""}</div>${value}</div>`;
+          const value = option.action ? "›" : option.values === yes ? `<span class="nuvigo-switch${study.settings[option.key] ? " on" : ""}"></span>` : `<span class="nuvigo-value">${study.escape(named(option))}</span>`;
+          return `<div class="nuvigo-row${on ? " on" : ""}"><div><b>${study.escape(option.title)}</b>${option.about ? `<small>${option.about}</small>` : ""}</div>${value}</div>`;
         })
         .join("");
     panel.node.querySelector(".nuvigo-row.on")?.scrollIntoView({ block: "nearest" });

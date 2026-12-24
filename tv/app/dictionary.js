@@ -11,6 +11,7 @@
   const JAPANESE = /[ぁ-ゖァ-ヺ㐀-䶿一-鿿々〆〇]/;
   // Between words. A line break counts, but not the long vowel of ラーメン.
   const GAP = /[\s、。，．,.!?！？…‥「」『』（）()［］\[\]【】〈〉《》<>＜＞・:：;；"“”'‘’~〜～♪♫♬♡♥★☆→←—–―\-＝=／/|｜]/;
+  const ALONE = /^[㐀-鿿々ァ-ヺー]{2,14}$/;
   const LONGEST = 14;
   const SMALL = 64;
 
@@ -202,7 +203,23 @@
       this.texts = new Blocks("d", index.d.blocks, files, 120);
       this.each = index.d.each;
       this.lists = index.lists;
+      this.usual = index.lists.filter((list) => list.on).length; // these say how common a word is, whatever is shown
+      this.about = { main: index.main, names: index.names, more: index.more, lists: index.lists, pitch: index.pitch };
+      this.more = index.more.map((about, i) => ({ ...about, name: `m${i}`, texts: new Blocks(`m${i}-`, about.k, files, 30), own: null }));
+      this.ask = (name) => ask(`${folder}/${name}.bin`);
       this.lines = new Map();
+      this.using = { main: true, names: true, more: [], lists: index.lists.map(() => true), pitch: 0 };
+    }
+
+    /** What the user has chosen: `on(id)` says it for a dictionary or a frequency list, `pitch` is the name of one. */
+    async use(on, pitch) {
+      const turn = (this.turn = (this.turn ?? 0) + 1);
+      const more = this.more.filter((d) => on(d.id));
+      await Promise.all(more.map(async (d) => (d.own ??= new Known(await this.ask(`${d.name}own`)))));
+      if (turn !== this.turn) return; // something else was chosen while the files came
+      const { main, names, lists } = this.about;
+      this.using = { main: on(main.id), names: Boolean(names) && on(names.id), more, lists: lists.map((l) => on(l.id)), pitch: this.about.pitch.indexOf(pitch) };
+      this.lines.clear();
     }
 
     /** Loads the meanings of the most common words, a little at a time. */
@@ -219,7 +236,7 @@
         classes: Number(classes || 0),
         grade: Number(grade || 0),
         numbers: pairs ? pairs.split(",").map((pair) => pair.split("/").map((n) => Number(n) || null)) : [],
-        pitch: pitch ? pitch.split(" ").map(Number) : [],
+        pitch: pitch ? pitch.split("/").map((list) => (list ? list.split(" ").map(Number) : [])) : [],
       };
     }
 
@@ -227,7 +244,7 @@
     rank(word, kana) {
       const own = !KANJI.test(word.expression);
       let best = 0;
-      for (const [plain, inKana] of word.numbers) {
+      for (const [plain, inKana] of word.numbers.slice(0, this.usual)) {
         const number = kana ? inKana || (own ? plain : 0) : plain;
         if (number && (!best || number < best)) best = number;
       }
@@ -239,7 +256,7 @@
     /** It is in kana in the line, and that is also how it is usually written. */
     mostlyKana(word) {
       if (!word.kana || !KANJI.test(word.expression)) return false;
-      const both = word.numbers.filter(([, inKana]) => inKana);
+      const both = word.numbers.slice(0, this.usual).filter(([, inKana]) => inKana);
       return both.length > 0 && both.every(([plain, inKana]) => !plain || inKana < plain);
     }
 
@@ -263,6 +280,8 @@
       const wanted = new Set();
       const names = new Set();
       const named = new Set();
+      const owned = new Map();
+      const loads = [];
       const tried = new Map();
       let since = performance.now();
       for (let start = 0; start < size; start++) {
@@ -284,9 +303,14 @@
             }
             own++;
           }
-          if (isName(piece) && this.knownNames?.has(piece)) {
+          if (this.using.names && isName(piece) && this.knownNames?.has(piece)) {
             named.add(piece);
             names.add(this.names.where(piece));
+          }
+          if (ALONE.test(piece) && !owned.has(piece)) {
+            const there = this.using.more.filter((d) => d.own.has(piece));
+            owned.set(piece, there);
+            for (const d of there) loads.push(d.texts.load(d.texts.where(piece)));
           }
         }
         starts.push([start, pieces]);
@@ -296,12 +320,12 @@
           since = performance.now();
         }
       }
-      await Promise.all([...[...wanted].map((n) => this.keys.load(n)), ...[...names].map((n) => this.names.load(n))]);
+      await Promise.all([...[...wanted].map((n) => this.keys.load(n)), ...[...names].map((n) => this.names.load(n)), ...loads]);
 
       const options = new Map();
       since = performance.now();
       for (const [start, pieces] of starts) {
-        options.set(start, this.match(text, start, pieces, named));
+        options.set(start, this.match(text, start, pieces, named, owned));
         if (performance.now() - since > 8) {
           await new Promise((go) => setTimeout(go));
           since = performance.now();
@@ -311,7 +335,7 @@
     }
 
     /** Every word that can begin at `start`, by its length. */
-    match(text, start, pieces, named) {
+    match(text, start, pieces, named, owned) {
       const byLength = new Map();
       const seen = new Map();
       const exact = new Set();
@@ -335,7 +359,7 @@
           const all = byLength.get(length) ?? byLength.set(length, new Map()).get(length);
           const key = `${word.expression}|${word.reading}`;
           const known = all.get(key);
-          if (!known || cost < known.cost) all.set(key, { ...word, cost, steps, rank, kana, trace: form.trace });
+          if (!known || cost < known.cost) all.set(key, { ...word, cost, steps, rank, kana, plain, trace: form.trace });
         }
       }
       for (const length of exact) for (const word of byLength.get(length).values()) if (word.steps) word.cost += 3;
@@ -347,6 +371,12 @@
           const names = line.split("\t").map((item) => item.split("|"));
           byLength.set(length, new Map([["name", { name: names, expression: piece, reading: "", cost: 17 - length, steps: 0, trace: [], numbers: [], pitch: [], classes: 0 }]]));
         }
+      }
+      // Words that only the other dictionaries have.
+      for (let length = Math.min(LONGEST, text.length - start); length > 1; length--) {
+        const piece = text.slice(start, start + length);
+        if (byLength.has(length) || !owned.get(piece)?.some((d) => d.texts.find(piece))) continue;
+        byLength.set(length, new Map([["own", { own: true, expression: piece, reading: piece, cost: 17 - length, steps: 0, trace: [], numbers: [], pitch: [], classes: 0 }]]));
       }
       return byLength;
     }
@@ -392,15 +422,41 @@
       return !first.name && Boolean(first.classes & SMALL) && text.length <= 3;
     }
 
+    /** What one of the other dictionaries says about a word. */
+    async explained(d, word) {
+      const line = async (key) => {
+        await d.texts.load(d.texts.where(key));
+        return d.texts.find(key);
+      };
+      let found = await line(word.expression);
+      let { expression } = word;
+      if (found?.startsWith("=")) found = await line((expression = found.slice(1)));
+      if (!found) return [];
+      const wanted = hiragana(word.reading);
+      const out = [];
+      for (const item of found.split("\t")) {
+        const [reading, ...senses] = item.split("|");
+        if (word.own || (reading || hiragana(expression)).includes(wanted)) out.push(...senses);
+      }
+      return [...new Set(out)].slice(0, 8);
+    }
+
     /** What the popup shows for a word of the line: the likely words first, each entry once. */
     async entries(token) {
       const seen = new Set();
-      const words = token.words.filter((w) => w.name || (!seen.has(w.entry) && seen.add(w.entry)));
+      const words = token.words.filter((w) => w.name || w.own || (!seen.has(w.entry) && seen.add(w.entry)));
       // Words that only sound the same are not listed after one that is written like this.
-      const same = words.filter((w) => w.name || !words[0] || w.cost < words[0].cost + 7);
+      const same = words.filter((w) => w.name || !words[0] || (w.cost < words[0].cost + 7 && (w.plain || !words[0].plain)));
       const listed = same.slice(0, 6);
-      await Promise.all(listed.filter((w) => !w.name).map((w) => this.texts.load(Math.floor(w.entry / this.each))));
+      const { using } = this;
+      const more = new Map();
+      const own = async (word) => {
+        const parts = await Promise.all(using.more.map(async (d) => ({ id: d.id, language: d.language, senses: await this.explained(d, word) })));
+        more.set(word, parts.filter((part) => part.senses.length));
+      };
+      await Promise.all(listed.flatMap((w) => (w.name ? [] : w.own ? [own(w)] : [own(w), this.texts.load(Math.floor(w.entry / this.each))])));
       return listed.map((word) => {
+        if (word.own) return { word: word.expression, reading: "", senses: [], more: more.get(word), frequencies: [], pitch: [], trace: [] };
         if (word.name) return { word: word.expression, reading: "", names: word.name.map(([reading, kind]) => ({ reading, kind })), senses: [], frequencies: [], pitch: [], trace: [] };
         const block = this.texts.kept.get(Math.floor(word.entry / this.each)) ?? "";
         const line = block.split("\n")[word.entry % this.each] ?? "";
@@ -409,15 +465,18 @@
           return { kind, note, meaning: meaning.split("; ") };
         });
         const frequencies = word.numbers
-          .map(([plain, inKana], i) => ({ list: this.lists[i], number: (word.kana && inKana) || plain || inKana }))
+          .map(([plain, inKana], i) => ({ list: this.lists[i].id, number: using.lists[i] && ((word.kana && inKana) || plain || inKana) }))
           .filter((f) => f.number);
         return {
           word: word.expression,
           reading: word.reading === word.expression ? "" : word.reading,
           kana: this.mostlyKana(word),
           senses,
+          // What none of the chosen dictionaries has is still explained.
+          main: using.main || !more.get(word).length ? this.about.main.id : "",
+          more: more.get(word),
           frequencies,
-          pitch: word.pitch,
+          pitch: word.pitch[using.pitch] ?? [],
           trace: word.trace.map((t) => this.forms.names[t]),
         };
       });

@@ -62,11 +62,11 @@ class Check {
   async line(i, later = 0.3) {
     const { tv } = this;
     await tv.js(`NuvigoTV.close({ resume: true }); __tv.speed = 0.04; __tv.at = ${(at(i) + later) * 1000}; __tv.since = Date.now(); if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); NuvigoTV.player().setControlsVisible(false); 0`);
-    await tv.until(`NuvigoTV.lines.at(-1)?.text.startsWith(${JSON.stringify(LINES[i].split("\n")[0])}) && NuvigoTV.lines.at(-1).gone === undefined && NuvigoTV.lines.at(-1).tokens && !NuvigoTV.player().controlsVisible && __tv.state === "PLAYING"`, 6, `line ${i}`);
+    await tv.until(`NuvigoTV.lines.at(-1)?.text.startsWith(${JSON.stringify(LINES[i].slice(0, 6).split("\n")[0])}) && NuvigoTV.lines.at(-1).gone === undefined && NuvigoTV.lines.at(-1).tokens && !NuvigoTV.player().controlsVisible && __tv.state === "PLAYING"`, 6, `line ${i}`);
   }
 
   async set(values) {
-    await this.tv.js(`for (const [key, value] of Object.entries(${JSON.stringify(values)})) NuvigoTV.set(key, value); 0`);
+    await this.tv.js(`Promise.all(Object.entries(${JSON.stringify(values)}).map(([key, value]) => NuvigoTV.set(key, value))).then(() => 0)`);
   }
 }
 
@@ -193,6 +193,56 @@ const parts = {
     await check.keys("up");
     await check.see("its words", (s) => s.open && s.word === "食べられなかった");
     check.ok("the marked line is where the line was", high < low - 20 && Math.abs((await top(".nuvigo-line")) - low) < 1, [high, low, await top(".nuvigo-line")]);
+
+    // Two lines that are two texts, the lower one first in the file.
+    await check.keys("ok");
+    await check.line(5);
+    const order = await tv.js(`NuvigoTV.lines.at(-1).text`);
+    check.ok("two texts above each other are read from top to bottom", order === "魔王を倒すまでは、\n国に帰れない", order);
+    await check.keys("up");
+    await check.see("the first word is in the upper one", (s) => s.word === "魔王");
+    for (const word of ["国", "魔王"]) {
+      while (word === "国" && (await check.look()).word !== "国") await check.keys("right");
+      if (word === "魔王") while ((await check.look()).word !== "魔王") await check.keys("left");
+      const free = await tv.js(`(() => { const box = NuvigoTV.state.popup.getBoundingClientRect(); return [box.bottom, ...[...document.querySelectorAll(".nuvigo-line .ASS-dialogue")].map((n) => n.getBoundingClientRect().top)]; })()`);
+      check.ok(`the popup of ${word} is clear of both`, free.length === 3 && free.slice(1).every((top) => top > free[0] - 14), free);
+    }
+  },
+
+  /** The video goes on while words are looked up. */
+  async running(check) {
+    const { tv } = check;
+    const jump = (i) => tv.js(`__tv.at = ${(at(i) + 0.3) * 1000}; __tv.since = Date.now(); 0`);
+    const rows = () => tv.js(`(() => {
+      const of = (where) => [...document.querySelectorAll(where + " .ASS-dialogue")].filter((n) => getComputedStyle(n).visibility !== "hidden").map((n) => n.getBoundingClientRect()).filter((r) => r.top > 400);
+      const most = (list, name, pick) => (list.length ? pick(...list.map((r) => r[name])) : null);
+      const held = of(".nuvigo-line"), live = of("#playerAssSubtitles");
+      return { held: most(held, "bottom", Math.max), top: most(held, "top", Math.min), live: most(live, "top", Math.min), box: NuvigoTV.state.popup?.getBoundingClientRect().bottom, text: NuvigoTV.state.line?.text };
+    })()`);
+    await check.set({ pause: false });
+    await check.line(1);
+    await check.keys("up right");
+    await check.see("the words open and the video goes on", (s) => s.open && s.tv === "PLAYING" && s.word === "剣");
+    await sleep(300);
+    check.ok("the line is there once", (await rows()).live === null && (await tv.js("__tv.state")) === "PLAYING", await rows());
+    await jump(3);
+    await tv.until(`NuvigoTV.lines.at(-1).text.startsWith("食べ")`, 4, "the next line");
+    await sleep(120);
+    const both = await rows();
+    check.ok("the next line has its place, the marked one is above it, and the popup above both", both.live && both.held <= both.live + 14 && both.box <= both.top + 14 && both.text.startsWith("この剣"), both);
+    check.ok("the word stays", (await check.look()).word === "剣");
+    await tv.picture("running");
+    await check.keys("right right right right");
+    await check.see("after the last word comes the next line", (s) => s.word === "食べられなかった");
+    const next = await rows();
+    check.ok("which is in its own place again", next.live === null && Math.abs(next.top - both.live) < 2, [both, next]);
+    await check.keys("toggle");
+    await check.see("Play/Pause pauses and the popup stays", (s) => s.open && s.tv === "PAUSED" && !s.controls);
+    await check.keys("toggle");
+    await check.see("and goes on", (s) => s.open && s.tv === "PLAYING" && !s.controls);
+    await check.keys("ok");
+    await check.see("OK closes it", (s) => !s.open && !s.left && s.tv === "PLAYING" && !s.controls);
+    check.ok("the subtitles are Nuvio's again", !(await tv.js(`document.documentElement.className.includes("nuvigo-")`)));
   },
 
   /** Subtitles that the TV's own player reads from the file. */
@@ -226,7 +276,7 @@ const parts = {
   /** Every setting changes what it says. */
   async settings(check) {
     const { tv } = check;
-    const start = { button: "up", start: "first", skip: true, again: false, pointer: "off", size: "medium", meanings: 3, pitch: true, frequency: true };
+    const start = { button: "up", start: "first", skip: true, again: false, pointer: "off", size: "medium", meanings: 3 };
     const size = async () => tv.js(`(() => { const s = NuvigoTV.state.popup; return s ? parseFloat(getComputedStyle(s.querySelector("li, .other")).fontSize) : 0; })()`);
     const with_ = async (values, keys) => {
       await tv.js("NuvigoTV.close({ resume: true }); 0");
@@ -264,7 +314,38 @@ const parts = {
       check.ok(`size: ${name} fits`, above(s) && !s.scrolls, s);
     }
     check.ok("size: each is larger than the one before", sizes[0] < sizes[1] && sizes[1] < sizes[2], sizes);
-    await with_({ meanings: 1, pitch: false, frequency: false }, "up");
+    // The dictionaries.
+    const shown = () => tv.js(`[...document.querySelectorAll(".nuvigo-popup .chip.dictionary")].map((n) => n.textContent)`);
+    const { more, lists, pitch } = await tv.js("NuvigoTV.dictionary.about");
+    const [main, ...others] = more.filter((d) => d.language === "ja").map((d) => d.id);
+    const second = others.find((id) => /大辞|新明解/.test(id)) ?? others[0];
+    await with_({}, "up");
+    check.ok("one dictionary in English and one in Japanese", (await shown()).join() === `JMdict,${main}`, await shown());
+    await check.set({ [`use.${main}`]: false });
+    await sleep(150);
+    check.ok("a popup that is open follows", (await shown()).join() === "JMdict" && (await check.look()).word === "困っている", await shown());
+    await with_({ first: "ja", [`use.${main}`]: true }, "up");
+    check.ok("first: the Japanese one", (await shown()).join() === `${main},JMdict`, await shown());
+    await with_({ first: "en", "use.JMdict": false }, "up");
+    check.ok("without JMdict", (await shown()).join() === main, await shown());
+    const alone = await check.look();
+    check.ok("its text is Japanese and the reading is still there", !/troubled/.test(alone.popup) && alone.popup.startsWith("こまる") && above(alone), alone);
+    await with_({ [`use.${main}`]: false }, "up");
+    check.ok("without any the words are still explained", (await shown()).join() === "JMdict", await shown());
+    await with_({ "use.JMdict": true, [`use.${second}`]: true }, "up");
+    check.ok("another one instead", (await shown()).join() === `JMdict,${second}`, await shown());
+    for (const { id } of more) await check.set({ [`use.${id}`]: true });
+    await with_({}, "up");
+    const many = await check.see("all of them at once", (s) => s.open && s.word === "困っている");
+    check.ok("then it scrolls, and stays clear of the line", many.scrolls && above(many) && (await shown()).length > 2, many);
+    for (const { id, on } of more) await check.set({ [`use.${id}`]: on });
+    await with_({ accent: pitch[1] }, "up");
+    check.ok("another dictionary for the accent", (await tv.js(`document.querySelectorAll(".nuvigo-popup .high").length`)) > 0);
+    await with_({ "use.Narou": false, "use.BCCWJ": true }, "up");
+    const often = await tv.js(`[...document.querySelectorAll(".nuvigo-popup .chip.frequency")].map((n) => n.textContent.split(" ")[0]).join()`);
+    check.ok("other frequency lists", often === "Jiten,JPDB,BCCWJ", often);
+    const off = Object.fromEntries(lists.map((d) => [`use.${d.id}`, false]));
+    await with_({ meanings: 1, accent: "off", ...off, [`use.${main}`]: false }, "up");
     const less = await tv.js(`["li", ".high", ".chips"].map((n) => document.querySelectorAll(".nuvigo-popup section " + n).length)`);
     check.ok("meanings, pitch and frequency can be left out", less.join() === "1,0,0", less);
 
@@ -309,7 +390,8 @@ const parts = {
     check.ok("the row shows the new value", /Down/.test(await focus()), await focus());
     await tv.picture("page");
     const text = await tv.js(`document.body.innerText`);
-    check.ok("it names the dictionaries", /JMdict/.test(text) && /Jiten/.test(text));
+    const { more, lists, pitch } = await tv.js("NuvigoTV.dictionary.about");
+    check.ok("it lists every dictionary", ["JMdict", "JMnedict", ...more.map((d) => d.id), ...lists.map((d) => d.id), pitch[0]].every((name) => text.includes(name)), text);
     await check.keys("left up");
     await sleep(300);
     check.ok("the section above is Nuvio's again", /Advanced/.test(await tv.js(`document.querySelector(".settings-content, .settings-panel, main, body").innerText`)));
@@ -371,6 +453,7 @@ const parts = {
       await check.see("Continue goes on", (s) => !s.open && s.tv === "PLAYING", 3);
       await phone.js(`[...document.querySelectorAll("#line b")].find((n) => n.textContent === "を").click()`);
       await check.see("a particle can be tapped too", (s) => s.open && s.word === "を", 3);
+      await phone.until(`!document.getElementById("go").disabled`, 3, "the button on the phone");
       await phone.js(`document.getElementById("go").click()`);
       await check.see("and Continue goes on again", (s) => !s.open && s.tv === "PLAYING", 3);
       const drag = (type, x, y) => phone.js(`(() => { const pad = document.getElementById("pad"); const t = new Touch({ identifier: 1, target: pad, clientX: ${x}, clientY: ${y} }); pad.dispatchEvent(new TouchEvent("${type}", { touches: "${type}" === "touchend" ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); })()`);
@@ -456,6 +539,7 @@ const parts = {
 /** What each part starts with. */
 const starts = {
   ass: { subtitles: "lines.ass" },
+  running: { subtitles: "lines.ass" },
   inside: { subtitles: null, before: INSIDE },
   page: { video: false },
   links: { video: false },

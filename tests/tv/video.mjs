@@ -39,7 +39,9 @@ Style: Top,Noto Sans JP,60,&H0000FFFF,&H000000FF,&H00202020,&H80000000,0,0,0,0,1
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 ${LINES.map((line, i) => `Dialogue: 0,${clock(at(i), ".00").slice(1)},${clock(at(i) + SHOWN, ".00").slice(1)},Default,,0,0,0,,${line.replace("\n", "\\N")}`).join("\n")}
 Dialogue: 0,0:00:09.00,0:00:12.00,Top,,0,0,0,,学校の前
-`;
+`
+  // Some files have the two lines of a subtitle as two, and the lower one can come first.
+  .replace(/^(.*)魔王を倒すまでは、国に帰れない$/m, "$1国に帰れない\n$1魔王を倒すまでは、");
 const scene = path.join(PICTURES, "scene.jpg"); // any picture, to judge how readable things are over it
 export const files = { "/video.mkv": "", "/lines.srt": srt, "/lines.ass": ass, "/scene.jpg": existsSync(scene) ? readFileSync(scene) : "" };
 

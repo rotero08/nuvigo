@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Makes the small dictionary of the TV from the ones that Nuvigo has on this computer.
 
-A popup on a TV has to be read from the sofa without scrolling, so only a simple dictionary goes in:
-JMdict with its main meanings, JMnedict for names, and the frequency and accent lists that are switched on.
+A popup on a TV has to be read from the sofa without scrolling, so every dictionary is shortened to its
+explanations, without examples and remarks. JMdict says which words there are, JMnedict adds names. The others
+wait until they are chosen on the TV, except for the shortest one in Japanese. Kanji dictionaries stay out.
 
-    tv/dictionaries.py OUT            the folder for the files, about 20 MB
+    tv/dictionaries.py OUT            the folder for the files
 
 The files are blocks of sorted lines, each one packed with deflate. index.json says where a block is, so
 the TV reads one or two small blocks for a word:
@@ -12,13 +13,16 @@ the TV reads one or two small blocks for a word:
     k   by how a word is written or read:  key TAB word TAB word ...
     d   meanings, the most common words first, so that nearly all lines need the same few blocks
     n   names
+    m0- m1- ...  the other dictionaries:  spelling TAB reading|meaning|meaning TAB ...  or  spelling TAB =spelling
 
-known.bin and names.bin are Bloom filters: they say without reading a block that a word does not exist.
+known.bin, names.bin and m0own.bin (words that JMdict does not have) are Bloom filters: they say without
+reading a block that a word does not exist.
 """
 
 import argparse
 import collections
 import json
+import multiprocessing
 import re
 import sqlite3
 import sys
@@ -65,6 +69,7 @@ NAMES = {
 
 class Dictionary:
     def __init__(self, path):
+        self.path = path
         self.db = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
         value = lambda key: (self.db.execute("select value from info where key = ?", [key]).fetchone() or [None])[0]
         self.info = json.loads(value("info"))
@@ -133,6 +138,142 @@ def describe(tags):
         kinds = ["phrase"]
     notes = [NOTES[t] for t in tags if t in NOTES] + (["old"] if "arch" in tags or "obs" in tags else [])
     return ", ".join(kinds[:2]), ", ".join(notes[:2])
+
+
+# ---- Dictionaries with explanations in Japanese ----
+
+SKIP = {"ルビG", "ルビ", "用例G", "用例", "言換M", "同意語M", "表外字マーク", "footer", "parent-link", "read-more-link", "series"}
+SENSE = {"語義", "語義G"}
+EXPLAINS = {"語釈", "definition", "意味", "summary"}
+NUMBER = r"[①-⑳㉑-㉟❶-❿㊀-㊉㋐-㋾]"
+AFTER = re.compile(r"^(?:\[(?:補説|用法|類語|派生|下接|可能|下接句)|類義語|参考|➜|◆|◇)")
+
+
+def plain(node):
+    """The text without examples and without small readings."""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return "".join(map(plain, node))
+    if not isinstance(node, dict) or node.get("tag") in ("rt", "rp"):
+        return ""
+    data = node.get("data") or {}
+    return "" if (data.get("name") or data.get("pixiv")) in SKIP else plain(node.get("content", ""))
+
+
+def marked(node, out):
+    """The explanations of an entry whose parts have names. A sense is [explanation, what it refers to]."""
+    if isinstance(node, list):
+        for item in node:
+            marked(item, out)
+    elif isinstance(node, dict):
+        data = node.get("data") or {}
+        name = data.get("name") or data.get("pixiv")
+        if name in EXPLAINS:
+            out[-1][0] += plain(node)
+        elif name == "参照G":
+            out[-1][1] = out[-1][1] or plain(node)
+        elif name == "definitions":
+            items = listed(node, []) or [part for part in node["content"][1:]]  # after its title
+            out += [[text, ""] for item in items if (text := plain(item))]
+        elif name not in SKIP:
+            if name in SENSE:
+                out.append(["", ""])
+            marked(node.get("content", ""), out)
+    return out
+
+
+def listed(node, out):
+    if isinstance(node, list):
+        for item in node:
+            listed(item, out)
+    elif isinstance(node, dict):
+        out.append(node) if node.get("tag") == "li" else listed(node.get("content", ""), out)
+    return out
+
+
+def written(text):
+    """The explanations of an entry that is only text: numbered, with examples in 「」 and remarks at the end."""
+    out = [""]
+    for i, line in enumerate(text.split("\n")):
+        line = line.strip()
+        if AFTER.match(line):
+            break
+        if not line or (i == 0 and re.search(r"【.*】$|^[ぁ-ゖァ-ヺー・‐／ ]+$", line)) or re.match(r"^[「〈（［《]?[^」]*」?〈[^〉]*〉$", line):
+            continue
+        line = re.sub(r"^(?:［[^］]*］|《[^》]*》|\((?:スル|形動[^)]*)\))+\s*", "", line)
+        if re.match(NUMBER, line):
+            out.append("")
+            line = re.sub(rf"^(?:{NUMBER}\s*)+", "", line)
+        if not line.startswith("「") or not out[-1]:
+            out[-1] += line
+    # What stands before the first number is about the form of the word.
+    return out[1:] if len(out) > 1 else out
+
+
+def tidy(text):
+    """The first sentence, and the second one when both are short."""
+    text = re.sub(r"\u2009?\([ぁ-ゖァ-ヺー・]+\)\u2009?", "", text)
+    text = re.sub(r"[△▽▼︿×]|\s+", lambda m: " " if m[0].isspace() else "", text).replace("|", "／").strip()
+    text = re.sub(r"(?<=[。）])[⇔↔→⇨☞].*$", "", text)
+    text = re.sub(r"(?:「[^」]*[―━][^」]*」[・／]?)+", "", text)
+    if text.startswith("「") and text.endswith("」") and text.count("「") == 1:
+        return ""
+    sentences = re.findall(r"[^。]+。?[」）〕]*", text)
+    out = sentences[0] if sentences else ""
+    if len(sentences) > 1 and len(out) + len(sentences[1]) <= 56:
+        out += sentences[1]
+    out = out.strip()
+    if len(out) > 96:
+        cut = max(out.rfind("、", 40, 94), out.rfind("）", 40, 94))
+        out = out[: cut if cut > 0 else 94].rstrip("、") + "…"
+    return out.removesuffix("。") if out.count("。") == 1 else out
+
+
+def explanations(glossary, most=8):
+    senses = marked(glossary, [["", ""]])
+    out = [tidy(text) or tidy(see).replace("⇨", "→") for text, see in senses]
+    links = [g for g in glossary if isinstance(g, dict) and isinstance(g.get("content"), dict) and g["content"].get("tag") == "a"]
+    if not any(out) and len(links) < 2:  # a list of idioms explains nothing
+        out = [tidy(text) for text in written("\n".join(plain(g) if not isinstance(g, str) else g for g in glossary))]
+    return list(dict.fromkeys(t for t in out if t and "を参照" not in t))[:most]
+
+
+def explained(dictionary, siblings):
+    """By spelling: reading|sense|sense for each entry, or =spelling where another one of the same word has it."""
+    out, known, cache = collections.defaultdict(list), set(), {}
+    for expression, reading, blob in dictionary.db.execute("select expression, reading, glossary from term order by id"):
+        if blob not in cache:
+            cache[blob] = "|".join(explanations(dictionary.glossary(blob)))
+        reading = (reading or expression).translate(KANA)
+        if not cache[blob] or "\t" in expression or "\n" in expression:
+            continue
+        line = f"{'' if reading == expression else reading}|{cache[blob]}"
+        if line not in out[expression] and len(out[expression]) < 6:
+            out[expression].append(line)
+            known.add((expression, reading))
+    for group in siblings:
+        there = next((pair for pair in group if pair in known), None)
+        for pair in group if there else ():
+            if pair[0] not in out:
+                out[pair[0]] = [f"={there[0]}"]
+    return out
+
+
+def add(work):
+    """One of the other dictionaries, in a process of its own."""
+    out, i, path, on = work
+    dictionary = Dictionary(path)
+    lines = explained(dictionary, SHARED["siblings"])
+    # Words that JMdict does not have are found when they are written in kanji or katakana only.
+    own = [w for w in lines if w not in SHARED["keys"] and re.fullmatch(r"[㐀-鿿々ァ-ヺー]{2,14}", w)]
+    (out / f"m{i}own.bin").write_bytes(bloom(own, 1 << max(13, (len(own) * 12).bit_length())))
+    language = "en" if dictionary.title.startswith(ENGLISH) else "ja"
+    count = sum(1 for v in lines.values() if v[0][0] != "=")
+    return {"id": short(dictionary.title), "language": language, "on": on, "words": count, "k": sorted_blocks(out, f"m{i}-", lines)}
+
+
+SHARED = {}
 
 
 def words(dictionary):
@@ -260,30 +401,47 @@ def bloom(keys, bits=1 << 23):
     return bytes(out)
 
 
+def short(title):
+    return re.sub(r"(v\d+)?[㋕]|\s*Freq$|\s*[\[(].*$|\s*第.版$", "", title).strip()
+
+
+# The shortest entries first: one of these explains words in Japanese until the user chooses another.
+BRIEF = ("三省堂国語辞典", "新明解国語辞典", "大辞林", "デジタル大辞泉")
+ENGLISH = ("Onomatoproject",)
+TABLES = ("Counters",)  # drawn as tables, which do not fit into a line
+
+
 def choose(folder, config):
-    """The dictionaries for the TV, by what they contain and in the user's order."""
+    """Every dictionary that a TV can show, by what it contains and in the user's order. Those for kanji stay out."""
     settings = tomllib.loads(config.read_text()).get("dictionaries", {}) if config.exists() else {}
     same = lambda title, name: title == name or re.sub(r"\s*[\[(].*$", "", title) == name
     found = [Dictionary(p) for p in sorted(folder.glob("*.db"))]
-    found = [d for d in found if not any(same(d.title, name) for name in settings.get("disabled", []))]
     wanted = settings.get("order", [])
     found.sort(key=lambda d: (next((i for i, name in enumerate(wanted) if same(d.title, name)), 999), d.info.get("added", 0)))
-    first = lambda *names: next((d for name in names for d in found if d.title.startswith(name)), None)
+    off = lambda d: any(same(d.title, name) for name in settings.get("disabled", []))
     kind = lambda d: (d.db.execute("select mode from term_meta limit 1").fetchone() or [""])[0]
-    lists = [d for d in found if d.info.get("meta") and not d.info.get("terms")]
+    has_terms = lambda d: d.db.execute("select 1 from term limit 1").fetchone()
+    first = lambda *names: next((d for name in names for d in found if d.title.startswith(name) and has_terms(d)), None)
+    lists = sorted((d for d in found if not has_terms(d)), key=off)
+    main, names = first("JMdict", "Jitendex"), first("JMnedict")
+    more = [d for d in found if has_terms(d) and d not in (main, names) and not d.title.startswith(("JMdict", "Jitendex", *TABLES))]
+    brief = next((d for name in BRIEF for d in more if d.title.startswith(name)), None)
+    more.sort(key=lambda d: d is not brief)
     counted = [d for d in lists if kind(d) == "freq" and d.info.get("frequency_mode") != "occurrence-based" and "Kanji" not in d.title]
-    return first("JMdict", "Jitendex"), first("JMnedict"), counted[:3], next((d for d in lists if kind(d) == "pitch"), None)
+    usual = [d for d in counted if not off(d)][:3]
+    counted.sort(key=lambda d: d not in usual)
+    return main, names, more, brief, counted, len(usual), [d for d in lists if kind(d) == "pitch"]
 
 
 def make(out, folder, config):
-    main, names, counted, spoken = choose(folder, config)
+    main, names, more, brief, counted, usual, spoken = choose(folder, config)
     if not main:
         sys.exit("JMdict is missing: add it to Nuvigo first")
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*"):
         old.unlink()
     ranks = [frequencies(d) for d in counted]
-    accent = accents(spoken) if spoken else {}
+    accent = [accents(d) for d in spoken]
 
     entries, listed = {}, []
     for expression, reading, classes, score, senses in words(main):
@@ -292,7 +450,7 @@ def make(out, folder, config):
             continue
         numbers = [r.get((expression, reading), [None, None]) for r in ranks]
         # Without a list that knows this spelling, the word is as common as its reading written in kana.
-        best = min((n for pair in numbers for n in pair if n), default=None)
+        best = min((n for pair in numbers[:usual] for n in pair if n), default=None)
         entry = entries.setdefault(text, [len(entries), 10**9])
         entry[1] = min(entry[1], best or (400_000 if score > 0 else 900_000))
         listed.append((expression, reading, classes, score, numbers, text))
@@ -306,10 +464,10 @@ def make(out, folder, config):
 
     keys = collections.defaultdict(list)
     for expression, reading, classes, score, numbers, text in listed:
-        pitch = accent.get((expression, reading)) or accent.get((expression, reading.translate(KANA))) or []
+        pitch = [a.get((expression, reading)) or a.get((expression, reading.translate(KANA))) or [] for a in accent]
         pairs = ",".join("/".join(str(n or "") for n in pair).rstrip("/") for pair in numbers).rstrip(",")
         grade = 3 if score > 1_000_000 else 2 if score > 0 else 1 if score > -5000 else 0
-        fields = lambda own: "|".join([own[0], own[1], str(number[text]), str(classes or ""), str(grade), pairs, " ".join(map(str, pitch[:2]))]).rstrip("|")
+        fields = lambda own: "|".join([own[0], own[1], str(number[text]), str(classes or ""), str(grade), pairs, "/".join(" ".join(map(str, p[:2])) for p in pitch).rstrip("/")]).rstrip("|")
         keys[expression].append(fields(("", "" if reading == expression else reading)))
         if reading != expression:
             keys[reading].append(fields((expression, "")))
@@ -334,12 +492,22 @@ def make(out, folder, config):
                 known[expression].append(line)
         index["n"] = sorted_blocks(out, "n", known)
         (out / "names.bin").write_bytes(bloom(known))
-    index["lists"] = [re.sub(r"(v\d+)?[㋕]|\s*Freq$|\s*[\[(].*$", "", d.title).strip() for d in counted]
-    index["from"] = [d.title for d in (main, names, *counted, spoken) if d]
+    siblings = collections.defaultdict(dict)
+    for expression, reading, *_, text in listed:
+        siblings[text, reading.translate(KANA)][expression, reading.translate(KANA)] = True
+    SHARED.update(keys=set(keys), siblings=[list(group) for group in siblings.values()])
+    with multiprocessing.get_context("fork").Pool(4) as pool:
+        index["more"] = pool.map(add, [(out, i, d.path, d is brief) for i, d in enumerate(more)], chunksize=1)
+    index["main"] = {"id": short(main.title), "language": "en", "on": True, "words": len(ranked)}
+    index["names"] = {"id": short(names.title), "language": "names", "on": True, "words": len(known)} if names else None
+    index["lists"] = [{"id": short(d.title), "on": i < usual} for i, d in enumerate(counted)]
+    index["pitch"] = [short(d.title) for d in spoken]
     (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
     size = sum(f.stat().st_size for f in out.iterdir())
     print(f"{len(keys):,} spellings, {len(ranked):,} entries, {len(index['k'])} + {len(blocks)} + {len(index.get('n', []))} blocks in {sum(1 for _ in out.iterdir())} files, {size / 1e6:.1f} MB")
-    print("from", ", ".join(index["from"]))
+    for i, about in enumerate(index["more"]):
+        print(f"{about['id']}: {about['words']:,} words, {sum(f.stat().st_size for f in out.glob(f'm{i}[-o]*')) / 1e6:.1f} MB{', on' if about['on'] else ''}")
+    print("frequency:", ", ".join(d["id"] for d in index["lists"]), "| pitch:", ", ".join(index["pitch"]))
 
 
 if __name__ == "__main__":
