@@ -173,7 +173,22 @@
   function current() {
     const last = lines[lines.length - 1];
     if (!last || (last.tokens && !last.tokens.length)) return null;
-    return last.gone === undefined || Math.abs(seconds() - last.gone) < RECENT ? last : null;
+    return recent(last) ? last : null;
+  }
+  const recent = (line) => Boolean(line) && (line.gone === undefined || Math.abs(seconds() - line.gone) < RECENT);
+
+  /** There is a line, but no dictionary to look it up in. */
+  const empty = () => Boolean(dictionary) && !dictionary.using.main && recent(lines[lines.length - 1]);
+
+  /** The first times that somebody wants to look up a word without a dictionary, they see how to get one. */
+  function explain() {
+    study.set("explained", Number(study.settings.explained ?? 0) + 1);
+    const playing = !paused();
+    if (playing) player.togglePause({ focusControls: false });
+    settle();
+    study.panel.open("dictionaries", () => {
+      if (inPlayer() && playing) goOn();
+    });
   }
 
   /**
@@ -407,14 +422,7 @@
 
   const chip = (text, kind = "") => `<span class="chip ${kind}">${text}</span>`;
   const spoken = (view, reading) => (view.pitch.length ? accent(reading, view.pitch[0]) : "");
-  /** The dictionaries that explain a word, in the order that the user wants. */
-  const parts = (view) => {
-    const main = view.main ? [{ id: view.main, language: "en", senses: view.senses }] : [];
-    const first = (part) => (part.language === study.settings.first ? 0 : 1);
-    return [...main, ...view.more].sort((a, b) => first(a) - first(b));
-  };
-  const words = (sense) => (typeof sense === "string" ? [sense] : sense.meaning);
-  const gist = (view) => words(parts(view)[0]?.senses[0] ?? "");
+  const gist = (view) => view.parts[0]?.senses[0]?.meaning ?? [""];
 
   /** What one dictionary says. */
   function definition(part, view, { alone, top }) {
@@ -424,14 +432,13 @@
     if (japanese && most < ALL) {
       // Two short meanings are better than a long one and a half.
       let room = alone ? 170 : 84;
-      senses = senses.filter((text, i) => (room -= text.length) >= 0 || !i);
+      senses = senses.filter(({ meaning: [text] }, i) => (room -= text.length) >= 0 || !i);
     }
-    const [main] = view.senses;
-    const kinds = top && main ? [main.kind, main.note].filter(Boolean).map((text) => chip(escape(text))) : [];
+    const kinds = top ? [view.kind, view.note].filter(Boolean).map((text) => chip(escape(text))) : [];
     const trace = top && view.trace.length ? `<span class="trace">${escape(view.trace.join(" « "))}</span>` : "";
     const list = senses.map((sense, i) => {
-      if (typeof sense === "string") return `<li>${escape(sense)}</li>`;
-      const note = i && sense.note && sense.note !== main.note ? `<em>${escape(sense.note)}</em> ` : "";
+      if (japanese) return `<li>${escape(sense.meaning[0])}</li>`;
+      const note = i && sense.note && sense.note !== view.note ? `<em>${escape(sense.note)}</em> ` : "";
       return `<li>${note}${escape(brief(sense.meaning, (senses.length > 1 ? LINE : LINE * 2) - (note ? sense.note.length : 0)))}</li>`;
     });
     return (
@@ -444,7 +451,7 @@
   function entry(view) {
     if (view.names) {
       const names = view.names.map((n) => `<li><span lang="ja">${escape(n.reading)}</span> <em>${escape(n.kind)}</em></li>`).join("");
-      return `<section><header><div><b lang="ja">${escape(view.word)}</b></div></header><div class="definition"><p>${chip("JMnedict", "dictionary")}</p><ol class="one">${names}</ol></div></section>`;
+      return `<section><header><div><b lang="ja">${escape(view.word)}</b></div></header><div class="definition"><p>${chip(escape(view.from), "dictionary")}</p><ol class="one">${names}</ol></div></section>`;
     }
     const kana = view.kana && view.reading;
     const reading = view.reading || view.word;
@@ -453,7 +460,7 @@
     const above = kana ? escape(view.word) : view.reading ? said || escape(reading) : "";
     const head = kana || !view.reading ? said || escape(reading) : escape(view.word);
     const often = view.frequencies.map((f) => chip(`${escape(f.list)} <b>${f.number.toLocaleString("en-US")}</b>`, "frequency")).join("");
-    const listed = parts(view);
+    const listed = view.parts;
     return (
       `<section><header><div>${above ? `<span class="reading" lang="ja">${above}</span>` : ""}<b lang="ja"${kana || !view.reading ? ' class="reading"' : ""}>${head}</b></div>` +
       `${often ? `<span class="chips">${often}</span>` : ""}</header>` +
@@ -581,13 +588,17 @@
       event.preventDefault();
       event.stopImmediatePropagation();
     };
+    if (study.addOpen?.()) return; // it has its own keys
     if (study.panel?.key(event)) return take();
     if (!state.open) {
-      if (code !== KEY[study.settings.button] || event.repeat || !current()) return;
+      if (code !== KEY[study.settings.button] || event.repeat) return;
+      const none = empty() && Number(study.settings.explained ?? 0) < 3;
+      if (!none && !current()) return;
       const above = code === KEY.up && inPlayer() && player.controlsVisible && player.controlFocusZone === "progress" && player.seekPreviewSeconds == null;
       if (!above && !free()) return;
       take();
-      open();
+      if (none) explain();
+      else open();
       return;
     }
     if (!inPlayer()) return close();
@@ -640,7 +651,7 @@
     else if (lines.length) split(lines[lines.length - 1]);
   };
 
-  Object.assign(study, { shared, escape, make, open, close, move, choose, scroll, current, free, inPlayer, player: () => player, steps, place });
+  Object.assign(study, { shared, escape, make, open, close, move, choose, scroll, current, empty, free, inPlayer, player: () => player, steps, place });
 
   study.startWords = async () => {
     addEventListener("keydown", keydown, true);
@@ -661,10 +672,24 @@
         if (state.open && !study.settings.pause && BUSY_NOW.some((name) => player[name]?.() === true)) close({ resume: false });
       }, 700);
     });
-    dictionary = await study.openDictionary(study.dictionaryFolder, `${study.folder}/forms.json`);
-    study.dictionary = dictionary;
-    await study.dictionaryLoaded();
+    const forms = await new Promise((done, fail) => {
+      // A page from a file has no fetch for files.
+      const ask = new XMLHttpRequest();
+      ask.open("GET", `${study.folder}/forms.json`);
+      ask.responseType = "json";
+      ask.onload = () => (ask.response ? done(ask.response) : fail(new Error("the rules for conjugated words are missing")));
+      ask.onerror = () => fail(new Error("the rules for conjugated words cannot be read"));
+      ask.send();
+    });
+    const own = new study.Dictionary(forms, study.store.read);
+    const list = await study.store.list();
+    study.dictionary = dictionary = own;
+    study.dictionaries = list;
+    await own.use(list);
+    study.ready = true;
+    study.redraw();
     for (const { box } of watched.values()) remember(box);
-    setTimeout(() => dictionary.warm(), 4000);
+    setTimeout(() => own.warm().catch(() => {}), 4000);
+    setTimeout(() => study.store.tidy().catch((error) => study.report("tidy", error)), 20000);
   };
 })();

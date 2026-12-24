@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Builds Nuvigo for Samsung TVs: a release of Nuvio's TV app, our changes to its source, and the study tools.
 
-    python3 tv/build.py                     the newest Nuvio, for this TV: with the dictionaries of this computer
+    python3 tv/build.py                     the newest Nuvio
     python3 tv/build.py --nuvio 1.8.1       another one
-    python3 tv/build.py --release 1         for everybody: no dictionaries, and a version number of its own
+    python3 tv/build.py --release 1         for everybody, with a version number of its own
 
 The package is in target/tv/out. It is not signed: the installer does that.
 
@@ -30,7 +30,7 @@ WORK = ROOT / "target/tv"
 UPSTREAM = "NuvioMedia/NuvioTVSmart"
 WRITTEN_FOR = "1.8.1"  # the release that the patches were made with
 APP = "NuvioTV001.NuvioTV"  # launchers know the app by this
-PARTS = ["dictionary.js", "words.js", "settings.js", "pointer.js", "start.js"]
+PARTS = ["convert.js", "store.js", "dictionary.js", "words.js", "settings.js", "phone.js", "pointer.js", "add.js", "start.js"]
 NOBODY = ["-c", "user.name=build", "-c", "user.email=build@localhost", "-c", "commit.gpgsign=false"]
 
 
@@ -130,19 +130,20 @@ def official_keys(tag):
 # ---- Our own part ----
 
 
-def study(folder, dictionaries):
+def study(folder):
     """The study tools, as the folder `study` of the package."""
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
-    page = (HERE / "app/phone.html").read_text()
-    head = f"(globalThis.NuvigoTV ??= {{}}).phonePage = {json.dumps(page, ensure_ascii=False)};\n"
+    # Dictionaries are made smaller on the page that a phone shows, or by a worker on the TV.
+    converter = (HERE / "app/convert.js").read_text()
+    adding = (HERE / "app/add.html").read_text().replace("/* convert.js */", converter)
+    texts = {"phonePage": (HERE / "app/phone.html").read_text(), "addPage": adding, "converter": converter}
+    head = f"Object.assign((globalThis.NuvigoTV ??= {{}}), {json.dumps(texts, ensure_ascii=False)});\n"
     # An own scope and an own try for each part: Nuvio always starts.
     (folder / "study.js").write_text(head + "\n".join((HERE / "app" / part).read_text() for part in PARTS))
     for name in ["study.css", "words.svg"]:
         shutil.copy(HERE / "app" / name, folder)
     shutil.copy(ROOT / "assets/deinflect/japanese.json", folder / "forms.json")
-    if dictionaries:
-        shutil.copytree(dictionaries, folder / "dict")
 
 
 def brand(folder):
@@ -196,9 +197,8 @@ def package(folder, out):
     with zipfile.ZipFile(made) as files:
         names, config = set(files.namelist()), files.read("config.xml").decode()
         manifest = files.read("update.json")
-    have = json.loads(manifest)["files"]
     wrong = [n for n in ["study/study.js", "study/forms.json", "services/tizen/plugin-service.js", "services/tizen/enginefs-service.js"] if n not in names]
-    wrong += [n for n in have if n.startswith("study/dict/")][:1]
+    wrong += [n for n in names if n.startswith("study/dict")][:1]  # most dictionaries are not free to share
     if wrong or f'id="{APP}"' not in config:
         raise Problem(f"The package is not as it should be: {wrong}")
     name = f"NuvioTV-Tizen-{json.loads(manifest)['version']}.wgt"  # the name that the updater looks for
@@ -220,12 +220,7 @@ def main():
     folder = source(tag)
     install_tools(folder)
     keys = official_keys(tag)
-    dictionaries = None
-    if options.release is None:
-        dictionaries = WORK / "dict"
-        if not (dictionaries / "index.json").exists():
-            run(sys.executable, HERE / "dictionaries.py", dictionaries, cwd=ROOT)
-    study(folder / "study", dictionaries)
+    study(folder / "study")
     brand(folder)
     about = json.loads((folder / "package.json").read_text())
     (folder / "package.json").write_text(json.dumps({**about, "version": number}, indent=2) + "\n")

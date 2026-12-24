@@ -62,16 +62,16 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 
 ## The TV version
 
-`tv/` makes Nuvigo for Samsung TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, short dictionaries in the package.
+`tv/` makes Nuvigo for Samsung TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, and dictionaries that the user adds.
 
 - `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools.
 - `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
-- `tv/dictionaries.py` shortens the dictionaries that Nuvigo has on this computer. JMdict says which words there are, and the others explain them when they are chosen on the TV. Some of them are not free to share, so releases for others are built without.
+- `tv/app/convert.js` makes a small dictionary from a Yomitan file: explanations without examples, in packed blocks. It runs on the page that the TV shows to a phone or a computer (`add.html`), and in a worker on the TV for the free ones. `store.js` keeps the result in IndexedDB, where it outlives updates, and `dictionary.js` looks words up in whichever are there. The format is described at the top of `convert.js`. A change in it needs a way for dictionaries that are on a TV already.
+- One dictionary says where words begin and end, JMdict if it is there, and every one that is switched on explains them, in the user's order.
 
 ```sh
-python3 tv/dictionaries.py target/tv/dict    # after a change in it
 python3 tv/build.py                          # the newest Nuvio with its tests. The package is in target/tv/out
-node tests/tv/check.mjs                      # the package in a stand-in for the TV, about a minute, or parts by name
+node tests/tv/check.mjs                      # the package in a stand-in for the TV, a minute and a half, or parts by name
 node tests/tv/look.mjs                       # the stand-in stays open, for --js, --keys and --picture
 node tests/tv/device.mjs IP                  # the same for the app on a TV in developer mode
 ```
@@ -79,6 +79,8 @@ node tests/tv/device.mjs IP                  # the same for the app on a TV in d
 The stand-in is `chrome-headless-shell` 120, the TV's own version, from Chrome for Testing in `target/tv/chrome`, or `CHROMIUM=PATH`.
 
 **When a patch no longer fits**, `build.py` says so and leaves the merge open in `target/tv/nuvio`. Solve it there, `git am --continue`, write the patches anew with `git format-patch --no-signature --zero-commit -o ROOT/tv/patches TAG`, and set `WRITTEN_FOR` in `build.py` to that tag. Done when the build and the check pass.
+
+**Publishing**: `.github/workflows/tv.yml` runs for every change in `tv/` and twice a day. When Nuvio's TV app or our part is newer than the release `tv` and everything passes, it replaces the files of that release. Its title is the version, which is where the TVs look: 1.8.102 is our second one with Nuvio 1.8.1. Its last line says what it was made of. The release `tv` is never "latest", because Nuvigo for computers looks there. A new Nuvio that fails opens an issue, and TVs keep what they have. TVs install updates by themselves unless that is switched off under About.
 
 **Installing**: `apps2samsung-cli install PACKAGE --tv IP --samsung-cert --partner --own-id`. Without `--own-id` it puts a second app next to the first, as it goes by the name. The ID stays `NuvioTV001.NuvioTV`, because launchers look for it, and an update in place keeps the account and the settings.
 

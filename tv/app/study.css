@@ -82,3 +82,12 @@
 .nuvigo-code canvas { width: 420px; height: 420px; }
 .nuvigo-code p { margin: 22px 0 12px; }
 .nuvigo-code small { font-size: 18px; color: #9a9aa0; word-break: break-all; }
+.nuvigo-info b { font-weight: 600; }
+.nuvigo-add > div { display: flex; gap: 56px; align-items: center; width: 1420px; padding: 56px 60px; text-align: left; }
+.nuvigo-add canvas { flex: none; border-radius: 18px; }
+.nuvigo-add h2 { margin: 0 0 18px; font-size: 40px; font-weight: 600; }
+.nuvigo-add ol { margin: 0; padding-left: 1.3em; }
+.nuvigo-add li { margin-bottom: 14px; padding-left: .3em; }
+.nuvigo-add b { font-weight: 600; white-space: nowrap; }
+.nuvigo-add .nuvigo-said { min-height: 1.4em; margin: 22px 0 10px; font-weight: 600; }
+.nuvigo-add small { font-size: 21px; word-break: normal; }

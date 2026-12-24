@@ -1,4 +1,5 @@
-// The settings of the study tools: a section in Nuvio's settings, and the same list next to the video.
+// The settings of the study tools: a section in Nuvio's settings, and the same pages next to the video. The first
+// page has a second one behind it, with the dictionaries, and each dictionary has a page of its own.
 // They are kept on the TV and not in the Nuvio account.
 (() => {
   "use strict";
@@ -20,8 +21,7 @@
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const added = []; // the dictionaries, as soon as they are known
-  const DEFAULTS = { button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, first: "en" };
+  const DEFAULTS = { button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3 };
 
   let saved = {};
   try {
@@ -35,38 +35,88 @@
     // What the popup shows is kept with each word.
     for (const line of study.lines ?? []) for (const token of line.tokens ?? []) token.html = undefined;
     if (key === "pointer") study.pointerChanged?.();
-    if (key.startsWith("use.") || key === "accent") return choices();
   };
 
-  const uses = (id) => study.settings[`use.${id}`] === true;
-  const choices = async () => {
-    await study.dictionary.use(uses, study.settings.accent);
-    study.again();
-  };
+  // ---- The pages ----
 
-  /** Every dictionary is a switch, and the ones for the accent are a choice. */
-  study.dictionaryLoaded = () => {
-    const { main, names, more, lists, pitch } = study.dictionary.about;
-    const count = (d) => `${d.words.toLocaleString("en-US")} words`;
-    const row = (d, about) => ({ key: `use.${d.id}`, title: d.id, about, values: yes });
-    const english = [main, ...more.filter((d) => d.language === "en")];
-    const japanese = more.filter((d) => d.language === "ja");
-    const both = () => english.some((d) => uses(d.id)) && japanese.some((d) => uses(d.id));
-    added.length = 0;
-    added.push({ group: "Japanese to English" }, ...english.map((d) => row(d, count(d))));
-    if (names) added.push(row(names, "Names of people and places"));
-    if (japanese.length) added.push({ group: "Japanese to Japanese" }, ...japanese.map((d) => row(d, count(d))));
-    if (japanese.length) added.push({ key: "first", title: "Shown first", values: [["en", "English"], ["ja", "Japanese"]], when: both });
-    if (lists.length) added.push({ group: "Frequency" }, ...lists.map((d) => row(d, "Common words have small numbers")));
-    if (pitch.length) added.push({ group: "Pitch accent" }, { key: "accent", title: "Dictionary", values: [...pitch.map((id) => [id, id]), ["off", "Off"]] });
-    for (const d of [main, names, ...more].filter(Boolean)) study.settings[`use.${d.id}`] ??= d.on;
-    // Until 1.8.1 there was one switch for all of them.
-    for (const d of lists) study.settings[`use.${d.id}`] ??= d.on && saved.frequency !== false;
-    study.settings.accent ??= saved.pitch === false ? "off" : pitch[0];
-    return choices();
-  };
+  // A page is a list of rows: a heading {group}, a text {info}, a choice {key, values}, a switch {flip, on}, or
+  // something to press {act}. `to` is the page that opens, and `up` the one that Back goes to.
+  const view = { page: "main", dictionary: null, sure: false };
+  const KINDS = { words: "Meanings", names: "Names", frequency: "Frequency", pitch: "Pitch accent" };
+  const LANGUAGES = { en: "Japanese to English", ja: "Japanese to Japanese" };
+  const list = () => study.dictionaries ?? [];
+  const alike = (d) => list().filter((other) => other.kind === d.kind);
+  const count = (d) => `${d.words.toLocaleString("en-US")} ${d.kind === "names" ? "names" : "words"}`;
+  const describe = (d) => (d.kind === "words" ? `${LANGUAGES[d.language]}, ${count(d)}` : count(d));
 
-  const listed = () => [...OPTIONS, ...added].filter((o) => !o.when || o.when());
+  const pages = {
+    main() {
+      const on = list().filter((d) => d.on).length;
+      const about = list().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
+      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.filter((o) => !o.when || o.when())];
+    },
+
+    dictionaries() {
+      const rows = [{ id: "add", title: "Add dictionaries", about: "Yomitan files, from a phone or a computer", act: () => void study.showAdd() }];
+      if (!list().length) rows.unshift({ info: "There are no dictionaries yet", about: "Words can be looked up as soon as there is one. JMdict below is free and a good start." });
+      for (const [kind, group] of Object.entries(KINDS)) {
+        const own = list().filter((d) => d.kind === kind);
+        if (own.length) rows.push({ group }, ...own.map((d) => ({ id: `one:${d.key}`, title: d.id, about: describe(d), value: d.on ? "On" : "Off", to: "one", dictionary: d.key })));
+      }
+      const missing = study.freeDictionaries.filter((f) => f.share !== undefined || !list().some((d) => d.id === f.id));
+      if (missing.length) {
+        rows.push({ group: "Free, from the internet" });
+        for (const item of missing) {
+          const about = item.problem || (item.share !== undefined ? "This takes a minute or two. You can go on watching." : item.about);
+          rows.push({ id: `free:${item.id}`, title: item.id, about, value: item.share === undefined ? "Download" : `${Math.round(item.share * 100)} %`, act: () => void study.download(item) });
+        }
+      }
+      return rows;
+    },
+
+    one() {
+      const d = list().find((other) => other.key === view.dictionary);
+      if (!d) return pages.dictionaries();
+      const own = alike(d);
+      const at = own.indexOf(d);
+      const move = (step) => () => {
+        const other = own[at + step];
+        if (!other) return;
+        return study.changeDictionaries((all) => all.map((x) => (x.key === d.key ? all.find((y) => y.key === other.key) : x.key === other.key ? all.find((y) => y.key === d.key) : x)));
+      };
+      const first = { words: "The first one is at the top of the popup", names: "Only the first one is used", frequency: "The first one is shown first", pitch: "The first one that has the word is used" }[d.kind];
+      const rows = [{ info: d.title, about: `${describe(d)}, ${(d.bytes / 1e6).toFixed(1)} MB` }, { id: "on", title: "Use it", flip: () => study.changeDictionaries((all) => all.map((x) => (x.key === d.key ? { ...x, on: !x.on } : x))), on: d.on }];
+      if (own.length > 1) {
+        rows.push({ id: "up", title: "Move up", about: first, value: `${at + 1} of ${own.length}`, act: move(-1) }, { id: "down", title: "Move down", value: `${at + 1} of ${own.length}`, act: move(1) });
+      }
+      rows.push({
+        id: "delete",
+        title: view.sure ? "Press OK again to delete it" : "Delete",
+        about: "It is taken off the TV",
+        act: () => {
+          if (!view.sure) return void (view.sure = true);
+          go("dictionaries");
+          return study.changeDictionaries((all) => all.filter((x) => x.key !== d.key));
+        },
+      });
+      return rows;
+    },
+  };
+  const above = { dictionaries: "main", one: "dictionaries" };
+  const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary" };
+
+  /** Opens a page. Returns the row to go to, which is the one that was opened when it goes back. */
+  function go(page, dictionary = view.dictionary) {
+    const from = view.page;
+    const back = above[from] === page;
+    const to = !back ? null : from === "one" ? `one:${view.dictionary}` : from;
+    Object.assign(view, { page, dictionary, sure: false });
+    const ids = rows().filter((o) => !o.group && !o.info).map(idOf);
+    return ids.includes(to) ? to : ids[0];
+  }
+  const idOf = (option) => option.key ?? option.id ?? option.action;
+  const rows = () => pages[view.page]();
+
   const named = (option) => option.values.find(([value]) => value === study.settings[option.key])?.[1] ?? "";
   const next = (option, step = 1) => {
     const at = option.values.findIndex(([value]) => value === study.settings[option.key]);
@@ -74,27 +124,48 @@
     study.set(option.key, option.values[(at + step + count) % count][0]);
     if (option.key === "pointer" && study.settings.pointer === "phone") study.showPhone?.();
   };
+  const careful = (work) => Promise.resolve(work).catch((error) => study.report("dictionaries", error));
 
   // ---- In Nuvio's settings ----
 
   function page(screen) {
     const redraw = () => screen.render({ refreshModel: false });
-    let rows = "";
-    const groups = [];
-    for (const option of listed()) {
-      if (option.group) {
-        if (rows) groups.push(rows);
-        rows = screen.renderSectionLabel(option.group);
-        continue;
-      }
-      const focusKey = `${SECTION}:${option.key ?? option.action}`;
+    const own = (id) => `${SECTION}:${id}`;
+    const move = (id) => {
+      screen.contentFocusKey = own(id);
+      return redraw();
+    };
+    screen.nuvigoBack = () => move(go(above[view.page]));
+    let html = "";
+    if (view.page !== "main") {
+      screen.actionMap.set(own("back"), screen.nuvigoBack);
+      html += screen.renderActionRow({ focusKey: own("back"), title: "Back", subtitle: titles[above[view.page]], icon: "" });
+    }
+    for (const option of rows()) {
+      if (option.group) html += screen.renderSectionLabel(option.group);
+      else if (option.info) html += screen.renderInformationRow({ title: option.info, subtitle: option.about ?? "" });
+      if (option.group || option.info) continue;
+      const focusKey = own(idOf(option));
       const row = { focusKey, title: option.title, subtitle: option.about ?? "" };
-      if (option.action) {
-        screen.actionMap.set(focusKey, () => study.showPhone?.());
-        rows += screen.renderActionRow(row);
+      if (option.to) {
+        screen.actionMap.set(focusKey, () => move(go(option.to, option.dictionary)));
+        html += screen.renderActionRow({ ...row, value: option.value });
+      } else if (option.flip) {
+        screen.actionMap.set(focusKey, () => careful(option.flip()));
+        html += screen.renderToggleRow({ ...row, checked: option.on });
+      } else if (option.act || option.action) {
+        screen.actionMap.set(focusKey, async () => {
+          if (option.action) return study.showPhone?.();
+          const { page } = view;
+          const work = option.act();
+          if (view.page !== page) screen.contentFocusKey = own(view.page === "main" ? "dictionaries" : "add");
+          await careful(work);
+          return redraw();
+        });
+        html += screen.renderActionRow({ ...row, value: option.value ?? "" });
       } else if (option.values === yes) {
         screen.actionMap.set(focusKey, () => (next(option), redraw()));
-        rows += screen.renderToggleRow({ ...row, checked: study.settings[option.key] });
+        html += screen.renderToggleRow({ ...row, checked: study.settings[option.key] });
       } else {
         screen.actionMap.set(focusKey, () => {
           screen.openOptionDialog({
@@ -110,16 +181,20 @@
           });
           return redraw();
         });
-        rows += screen.renderActionRow({ ...row, value: named(option) });
+        html += screen.renderActionRow({ ...row, value: named(option) });
       }
     }
-    groups.push(rows);
-    const missing = added.length ? "" : screen.renderSectionLabel("Dictionaries") + screen.renderInformationRow({ title: "No dictionaries", subtitle: study.problems?.[0] ?? "They are still loading" });
+    const problem = study.problems?.length && !study.dictionary ? screen.renderInformationRow({ title: "The dictionaries cannot be read", subtitle: study.problems[0] }) : "";
     return (
-      screen.renderSectionHeader({ id: SECTION, label: "Study tools", subtitle: "Look up the words of Japanese subtitles" }) +
-      `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${groups.join("")}${missing}</div></div>`
+      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: view.page === "main" ? "Look up the words of Japanese subtitles" : "For the words of Japanese subtitles" }) +
+      `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${problem}${html}</div></div>`
     );
   }
+
+  const redraws = new Set();
+  study.redraw = () => {
+    for (const draw of redraws) careful(draw());
+  };
 
   function addSection(screen) {
     const own = { id: SECTION, label: "Study tools", subtitle: "" };
@@ -136,9 +211,26 @@
         sections.splice(about < 0 ? list.length : about, 0, own);
       },
     });
-    const { renderSection, renderNav } = screen;
+    const { renderSection, renderNav, consumeBackRequest, onKeyDown } = screen;
+    const inside = (own) => own.activeSection === SECTION && view.page !== "main" && own.focusZone === "content" && !own.optionDialog && !own.textDialog;
+    screen.consumeBackRequest = function () {
+      if (!inside(this)) return consumeBackRequest.apply(this, arguments);
+      this.nuvigoBack();
+      return true;
+    };
+    screen.onKeyDown = function (event) {
+      if (![10009, 461, 27, 8].includes(event?.keyCode) || !inside(this)) return onKeyDown.apply(this, arguments);
+      event.preventDefault?.();
+      return this.nuvigoBack();
+    };
+    redraws.add(() => {
+      if (study.shared("ui/navigation/routerState")?.Router?.getCurrent?.() === "settings" && screen.activeSection === SECTION && !screen.optionDialog) return screen.render({ refreshModel: false });
+    });
     screen.renderSection = function (section) {
-      if (section?.id !== SECTION) return renderSection.apply(this, arguments);
+      if (section?.id !== SECTION) {
+        Object.assign(view, { page: "main", sure: false });
+        return renderSection.apply(this, arguments);
+      }
       try {
         return page(this);
       } catch (error) {
@@ -158,44 +250,71 @@
   const panel = { node: null, at: 0 };
 
   function draw() {
-    const rows = listed();
-    panel.rows = rows.filter((o) => !o.group);
+    if (!panel.node) return;
+    const all = rows();
+    panel.rows = all.filter((o) => !o.group && !o.info);
     panel.at = Math.min(panel.at, panel.rows.length - 1);
+    const pill = (on) => `<span class="nuvigo-switch${on ? " on" : ""}"></span>`;
+    const text = (value) => `<span class="nuvigo-value">${study.escape(value)}</span>`;
     panel.node.innerHTML =
-      "<h2>Study tools</h2>" +
-      rows
+      `<h2>${titles[view.page]}</h2>` +
+      all
         .map((option) => {
           if (option.group) return `<h3>${option.group}</h3>`;
+          const about = option.about ? `<small>${study.escape(option.about)}</small>` : "";
+          if (option.info) return `<div class="nuvigo-row nuvigo-info"><div><b>${study.escape(option.info)}</b>${about}</div></div>`;
           const on = panel.rows[panel.at] === option;
-          const value = option.action ? "›" : option.values === yes ? `<span class="nuvigo-switch${study.settings[option.key] ? " on" : ""}"></span>` : `<span class="nuvigo-value">${study.escape(named(option))}</span>`;
-          return `<div class="nuvigo-row${on ? " on" : ""}"><div><b>${study.escape(option.title)}</b>${option.about ? `<small>${option.about}</small>` : ""}</div>${value}</div>`;
+          const value = option.flip ? pill(option.on) : option.values === yes ? pill(study.settings[option.key]) : text(option.values ? named(option) : `${option.value ?? ""}${option.to || option.action || option.id === "add" ? " ›" : ""}`);
+          return `<div class="nuvigo-row${on ? " on" : ""}"><div><b>${study.escape(option.title)}</b>${about}</div>${value}</div>`;
         })
         .join("");
-    panel.node.querySelector(".nuvigo-row.on")?.scrollIntoView({ block: "nearest" });
+    const row = panel.node.querySelector(".nuvigo-row.on");
+    if (panel.at) row?.scrollIntoView({ block: "nearest" });
+    else panel.node.scrollTop = 0;
   }
+  redraws.add(draw);
+
+  const goTo = (id) => (panel.at = Math.max(0, rows().filter((o) => !o.group && !o.info).findIndex((o) => idOf(o) === id)));
 
   study.panel = {
-    open() {
+    /** `after` runs when it is closed. */
+    open(page = "main", after = null) {
       if (panel.node) return;
       const player = study.player();
       player.setControlsVisible(false);
-      panel.at = 0;
+      Object.assign(view, { page, sure: false });
+      Object.assign(panel, { at: 0, after });
       panel.node = study.make("div", "nuvigo-panel", document.getElementById("playerHtmlSubtitles")?.parentElement ?? document.body);
       draw();
     },
     close() {
+      const { after } = panel;
       panel.node?.remove();
-      panel.node = null;
+      Object.assign(panel, { node: null, after: null });
+      view.page = "main";
+      after?.();
     },
     key(event) {
       if (!panel.node) return false;
       if (!study.inPlayer()) return void study.panel.close();
       const code = event.keyCode;
       const option = panel.rows[panel.at];
-      if (code === 38 || code === 40) panel.at = (panel.at + (code === 40 ? 1 : -1) + panel.rows.length) % panel.rows.length;
-      else if (code === 13 && option.action && !event.repeat) return study.panel.close(), study.showPhone?.(), true;
+      const press = code === 13 && !event.repeat;
+      if (code === 38 || code === 40) {
+        panel.at = (panel.at + (code === 40 ? 1 : -1) + panel.rows.length) % panel.rows.length;
+        view.sure = false;
+      } else if (press && option.action) return study.panel.close(), study.showPhone?.(), true;
+      else if (press && option.to) goTo(go(option.to, option.dictionary));
+      else if (press && option.act) {
+        const { page } = view;
+        careful(option.act());
+        if (view.page !== page) panel.at = 0;
+      } else if ([13, 37, 39].includes(code) && option.flip && !event.repeat) careful(option.flip());
       else if ([13, 37, 39].includes(code) && option.values && !event.repeat) next(option, code === 37 ? -1 : 1);
-      else if ([10009, 461, 27, 8].includes(code)) return study.panel.close(), true;
+      else if ([10009, 461, 27, 8].includes(code) && !event.repeat) {
+        if (!above[view.page]) return study.panel.close(), true;
+        goTo(go(above[view.page]));
+      }
       draw();
       return true;
     },
@@ -207,13 +326,13 @@
       const list = getControlDefinitions.apply(this, arguments);
       if (!Array.isArray(list)) return list;
       const at = list.findIndex((c) => c.action === "subtitleDialog") + 1;
-      if (at && study.current()) list.splice(at, 0, { action: "nuvigoWords", icon: `${study.folder}/words.svg`, useMask: true, title: "Look up words" });
+      if (at && (study.current() || study.empty())) list.splice(at, 0, { action: "nuvigoWords", icon: `${study.folder}/words.svg`, useMask: true, title: "Look up words" });
       const more = list.findIndex((c) => c.action === "more");
       if (more >= 0) list.splice(more, 0, { action: "nuvigoSettings", icon: "assets/icons/sidebar_settings.svg", useMask: true, title: "Study tools" });
       return list;
     };
     player.performControlAction = function (action) {
-      if (action === "nuvigoWords") return void study.open();
+      if (action === "nuvigoWords") return void (study.empty() ? study.panel.open("dictionaries") : study.open());
       if (action === "nuvigoSettings") return void study.panel.open();
       return performControlAction.apply(this, arguments);
     };

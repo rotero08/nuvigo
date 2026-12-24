@@ -5,10 +5,15 @@ Subject: [PATCH 2/2] Nuvigo: name, updates from its own release, and the study
  tools
 
 ---
- js/core/update/appUpdateService.js      |  9 ++++++---
- js/core/update/tizenSelfUpdate.test.mjs | 25 ++++++++++++++++++++++---
- scripts/package-tizen.mjs               | 10 ++++++++--
- 3 files changed, 36 insertions(+), 8 deletions(-)
+ js/core/update/appUpdateService.js            |  9 ++++--
+ js/core/update/tizenSelfUpdate.js             |  2 +-
+ js/core/update/tizenSelfUpdate.test.mjs       | 32 ++++++++++++++++---
+ .../update/tizenSelfUpdateBehavior.test.mjs   |  2 +-
+ scripts/package-tizen.mjs                     |  7 ++--
+ scripts/test-phone-config.mjs                 |  6 +++-
+ scripts/tizen-update-loader.js                |  4 +--
+ services/phone-config.cjs                     | 10 ++++++
+ 8 files changed, 58 insertions(+), 14 deletions(-)
 
 diff --git a/js/core/update/appUpdateService.js b/js/core/update/appUpdateService.js
 index c4d3524..b72b71e 100644
@@ -50,8 +55,21 @@ index c4d3524..b72b71e 100644
        if (!response?.ok) {
          const error = new Error(`GitHub release check failed: HTTP ${response?.status || 0}`);
          error.status = Number(response?.status || 0);
+diff --git a/js/core/update/tizenSelfUpdate.js b/js/core/update/tizenSelfUpdate.js
+index 28f7f33..51bac6a 100644
+--- a/js/core/update/tizenSelfUpdate.js
++++ b/js/core/update/tizenSelfUpdate.js
+@@ -477,7 +477,7 @@ export function activateReadyUpdate({ auto = false } = {}) {
+ // ---------- staging ----------
+ 
+ export function automaticUpdatesEnabled() {
+-  return loader()?.persisted !== false && readState().autoInstall === true;
++  return loader()?.persisted !== false && readState().autoInstall !== false;
+ }
+ 
+ let epoch = 0;
 diff --git a/js/core/update/tizenSelfUpdate.test.mjs b/js/core/update/tizenSelfUpdate.test.mjs
-index 8d6d4de..cc11c88 100644
+index 8d6d4de..bf3633f 100644
 --- a/js/core/update/tizenSelfUpdate.test.mjs
 +++ b/js/core/update/tizenSelfUpdate.test.mjs
 @@ -5,7 +5,7 @@ import vm from "node:vm";
@@ -108,8 +126,36 @@ index 8d6d4de..cc11c88 100644
    assert.equal(
      parseLatestRelease({ tag_name: "1.7.1", assets: [{ ...asset, digest: null }] }).tizenPackage,
      null
+@@ -300,8 +319,13 @@ test("installing an older package turns automatic updates off and drops the over
+   assert.equal(state.active, undefined);
+ });
+ 
+-test("automatic updates are off by default and survive a normal package upgrade", () => {
++test("automatic updates are on until somebody turns them off, also after a package upgrade", () => {
+   assert.equal(runLoader({}).state().autoInstall, undefined);
++  assert.equal(runLoader({ packageVersion: "1.6.9" }).state().autoInstall, true);
++  assert.equal(
++    runLoader({ packageVersion: "1.6.9", autoInstall: false }).state().autoInstall,
++    false
++  );
+   const run = runLoader({ packageVersion: "1.6.9", autoInstall: true });
+   const state = run.state();
+   assert.equal(state.packageVersion, "1.7.0");
+diff --git a/js/core/update/tizenSelfUpdateBehavior.test.mjs b/js/core/update/tizenSelfUpdateBehavior.test.mjs
+index 0232169..bef24c2 100644
+--- a/js/core/update/tizenSelfUpdateBehavior.test.mjs
++++ b/js/core/update/tizenSelfUpdateBehavior.test.mjs
+@@ -103,7 +103,7 @@ test("automatic installs default off and the toggle persists while keeping a rea
+   const loader = makeLoader({
+     state: { ready: { version: "1.7.1", dir: "file:///p/1.7.1/" } }
+   });
+-  assert.equal(automaticUpdatesEnabled(), false);
++  assert.equal(automaticUpdatesEnabled(), true);
+   setAutomaticUpdates(true);
+   assert.equal(automaticUpdatesEnabled(), true);
+   assert.equal(loader.get().autoInstall, true);
 diff --git a/scripts/package-tizen.mjs b/scripts/package-tizen.mjs
-index f22d609..1565564 100644
+index f22d609..24bcb48 100644
 --- a/scripts/package-tizen.mjs
 +++ b/scripts/package-tizen.mjs
 @@ -23,7 +23,7 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
@@ -121,16 +167,7 @@ index f22d609..1565564 100644
  const defaultTizenPackageId = "NuvioTV001";
  const defaultTizenAppId = "NuvioTV001.NuvioTV";
  const defaultWidgetUri = "https://nuvio.tv";
-@@ -39,6 +39,8 @@ const tizenEngineFsServicePort = 2710;
- const selfUpdateLoaderRelativePath = "update-loader.js";
- const selfUpdateManifestRelativePath = "update.json";
- const selfUpdateShellPaths = ["index.html", "config.xml", "icon.png", selfUpdateLoaderRelativePath];
-+// The dictionary stays in the installed package. The TV does not download it again.
-+const installedOnly = (file) => file.startsWith("study/dict/");
- // Raise when a release can no longer run behind an older installed shell
- // (index.html, update-loader.js, config.xml): those TVs then keep the installer prompt.
- const selfUpdateMinShell = 2;
-@@ -153,7 +155,7 @@ ${serviceFeature}  <icon src="icon.png"/>
+@@ -153,7 +153,7 @@ ${serviceFeature}  <icon src="icon.png"/>
  ${filesystemPrivileges}${applicationLaunchPrivilege}  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
  ${engineFsService}${pluginService}  <tizen:profile name="tv-samsung"/>
@@ -139,7 +176,7 @@ index f22d609..1565564 100644
  </widget>
  `;
  }
-@@ -211,6 +213,8 @@ function buildIndexHtml({
+@@ -211,6 +211,8 @@ function buildIndexHtml({
    <script src="$WEBAPIS/webapis/webapis.js"></script>
  ${selfUpdate ? `  <script src="${selfUpdateLoaderRelativePath}"></script>\n` : ""}  <script src="assets/runtime/legacy-features.js"></script>
  ${pluginServiceBridge}  <link rel="stylesheet" href="css/bundle.css" />
@@ -148,7 +185,7 @@ index f22d609..1565564 100644
  </head>
  <body>
    <script src="boot-guard.js"></script>
-@@ -440,6 +444,7 @@ async function stagePackage({
+@@ -440,6 +442,7 @@ async function stagePackage({
      copyDistFolder("chunks"),
      copyDistFolder("css"),
      copyDistFolder("res"),
@@ -156,11 +193,68 @@ index f22d609..1565564 100644
      cp(path.join(distDir, "app.bundle.js"), path.join(stagingDir, "app.bundle.js")),
      cp(path.join(distDir, "app.bundle.legacy.js"), path.join(stagingDir, "app.bundle.legacy.js")),
      cp(path.join(distDir, "core-js.bundle.js"), path.join(stagingDir, "core-js.bundle.js")),
-@@ -563,6 +568,7 @@ async function writeSelfUpdateManifest(directory, version) {
-   const files = {};
-   const shell = [];
-   for (const relativePath of await listFiles(directory)) {
-+    if (installedOnly(relativePath)) continue;
-     let data = await readFile(path.join(directory, relativePath));
-     const isShell =
-       selfUpdateShellPaths.includes(relativePath) ||
+diff --git a/scripts/test-phone-config.mjs b/scripts/test-phone-config.mjs
+index 511d011..3ce3ec8 100644
+--- a/scripts/test-phone-config.mjs
++++ b/scripts/test-phone-config.mjs
+@@ -9,9 +9,13 @@ test("a phone page's /api call waits for the TV app's answer", async () => {
+   const token = "c".repeat(64);
+   const html =
+     "<!DOCTYPE html><html><head><title>X</title></head><body><script>fetch('/api/settings')</script></body></html>";
+-  const session = await phone.start({ token, html });
++  const session = await phone.start({ token, html, code: "abcde" });
+   try {
+     const base = `http://127.0.0.1:${session.port}/${token}`;
++    const short = await fetch(`http://127.0.0.1:${session.port}/ABCDE`, { redirect: "manual" });
++    assert.equal(short.status, 302, "a short address to type leads to the page");
++    assert.equal(short.headers.get("location"), `/${token}/`);
++    assert.equal((await fetch(`http://127.0.0.1:${session.port}/abcdf`)).status, 404);
+     const page = await (await fetch(`${base}/`)).text();
+     assert.match(page, new RegExp(`fetch=function`), "the fetch shim rewrites /api calls");
+     assert.match(
+diff --git a/scripts/tizen-update-loader.js b/scripts/tizen-update-loader.js
+index 8fbf322..e96035e 100644
+--- a/scripts/tizen-update-loader.js
++++ b/scripts/tizen-update-loader.js
+@@ -120,11 +120,11 @@
+       ((state.active && state.active.minShell < 2) || (state.next && state.next.minShell < 2)))
+   ) {
+     // An explicit package install supersedes any queued or active download.
+-    // Automatic installs stay off by default and pause after a downgrade.
++    // Automatic installs are on until somebody turns them off, and pause after a downgrade.
+     var downgraded =
+       compare(installed, PACKAGE_VERSION) > 0 ||
+       !!(state.active && compare(state.active.version, PACKAGE_VERSION) > 0);
+-    state = { autoInstall: state.autoInstall === true && !downgraded };
++    state = { autoInstall: state.autoInstall !== false && !downgraded };
+   }
+   state.packageVersion = PACKAGE_VERSION;
+   if (stamp) state.stamp = stamp;
+diff --git a/services/phone-config.cjs b/services/phone-config.cjs
+index 843e9f8..f4ea9d5 100644
+--- a/services/phone-config.cjs
++++ b/services/phone-config.cjs
+@@ -63,6 +63,15 @@ function handle(request, response) {
+   }
+   var prefix = "/" + current.token;
+   var route = String(request.url || "").split("?")[0];
++  // A computer has no camera for the code on the TV, so somebody types a short address there.
++  if (
++    request.method === "GET" &&
++    current.code &&
++    route.replace(/\/$/, "").toLowerCase() === "/" + current.code
++  ) {
++    response.writeHead(302, { Location: prefix + "/", "Cache-Control": "no-store" });
++    return response.end();
++  }
+   if (route !== prefix && route.indexOf(prefix + "/") !== 0) {
+     response.writeHead(404, headers("application/json; charset=utf-8", current.token));
+     return response.end('{"error":"Not found"}');
+@@ -133,6 +142,7 @@ function start(payload) {
+   var current = {
+     token: payload.token,
+     html: payload.html,
++    code: /^[a-z]{5,12}$/.test(payload.code || "") ? payload.code : "",
+     logo: typeof payload.logo === "string" ? payload.logo : "",
+     pending: [],
+     waiting: {},
