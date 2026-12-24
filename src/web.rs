@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-const SCRIPT: &str = include_str!("../assets/web/memento.js");
-const STYLE: &str = include_str!("../assets/web/memento.css");
+const SCRIPT: &str = include_str!("../assets/web/study.js");
+const STYLE: &str = include_str!("../assets/web/study.css");
 
 pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener, secret: &str) -> Result<()> {
     let router = Router::new()
@@ -198,7 +198,7 @@ pub fn page_folder(paths: &Paths) -> PathBuf {
 
 /// Copies Nuvio's player page and adds our script to the copy.
 pub fn prepare_page(url: &str, folder: &Path, base: &str) -> Result<String> {
-    let (script, style) = (asset("memento.js", SCRIPT), asset("memento.css", STYLE));
+    let (script, style) = (asset("study.js", SCRIPT), asset("study.css", STYLE));
     let source = path_of(url).context("not a file address")?;
     let from = source.parent().context("the page has no folder")?;
     let to = folder.join(from.file_name().unwrap_or_default());
@@ -209,20 +209,20 @@ pub fn prepare_page(url: &str, folder: &Path, base: &str) -> Result<String> {
         anyhow::bail!("controls.html is there, #playerRoot is not");
     }
     std::fs::write(to.join(name), with_script(&html, base, &style))?;
-    std::fs::write(to.join("memento.js"), &*script)?;
+    std::fs::write(to.join("study.js"), &*script)?;
     Ok(url_of(&to.join(name)))
 }
 
 /// Development builds read the page's files from a folder, to try changes without building.
 fn asset(name: &str, built_in: &'static str) -> std::borrow::Cow<'static, str> {
-    let folder = std::env::var_os("NUVIO_MEMENTO_WEB").filter(|_| cfg!(debug_assertions));
+    let folder = std::env::var_os("STUDY_TOOLS_WEB").filter(|_| cfg!(debug_assertions));
     folder.and_then(|f| std::fs::read_to_string(Path::new(&f).join(name)).ok()).map_or(built_in.into(), Into::into)
 }
 
 fn with_script(html: &str, base: &str, style: &str) -> String {
     let settings = json!({"base": base, "platform": std::env::consts::OS});
     let tags = format!(
-        "<script>window.nuvioMemento = {settings}; window.nuvioMemento.css = {css};</script>\n<script src=\"memento.js\"></script>\n",
+        "<script>window.studyTools = {settings}; window.studyTools.css = {css};</script>\n<script src=\"study.js\"></script>\n",
         css = Value::from(style).to_string().replace("</", "<\\/"),
     );
     match html.rfind("</body>") {
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn the_script_goes_last() {
         let page = with_script("<body><script src=\"controls.js\"></script></body></html>", "http://127.0.0.1:1/s", "");
-        assert!(page.find("controls.js").unwrap() < page.find("memento.js").unwrap());
+        assert!(page.find("controls.js").unwrap() < page.find("study.js").unwrap());
         assert!(page.trim_end().ends_with("</body></html>"));
     }
 }

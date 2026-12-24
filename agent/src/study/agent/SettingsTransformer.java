@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,7 +34,7 @@ final class SettingsTransformer implements ClassFileTransformer {
     private static final String FOLDER = "com/nuvio/app/features/settings/";
     static final String SCREEN = FOLDER + "SettingsScreenKt";
 
-    private static final ClassDesc DOOR = ClassDesc.of("nuviomemento.door.DoorKt");
+    private static final ClassDesc DOOR = ClassDesc.of("study.door.DoorKt");
     private static final ClassDesc HOLDER = ClassDesc.of("androidx.compose.runtime.saveable.SaveableStateHolder");
     private static final ClassDesc COMPOSER = ClassDesc.of("androidx.compose.runtime.Composer");
     private static final ClassDesc CONTENT = ClassDesc.of("kotlin.jvm.functions.Function2");
@@ -70,7 +70,7 @@ final class SettingsTransformer implements ClassFileTransformer {
                 return;
             }
             prepared.run();
-        }, "nuvio-memento settings");
+        }, "study tools settings");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY);
         thread.start();

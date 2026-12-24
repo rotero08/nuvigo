@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the settings page with a real mouse and keyboard on a hidden display, and looks at what is saved.
 
-    python3 tests/page/check.py --nuvio DIR                     with this build of nuvio-memento and its config file
+    python3 tests/page/check.py --nuvio DIR                     with this build of Nuvigo and its config file
     python3 tests/page/check.py --nuvio DIR --standin           what a program can do wrong, played by standin.py
     python3 tests/page/check.py --nuvio DIR --only keys colours
     python3 tests/page/check.py --nuvio DIR --built             does not compile the page again
@@ -620,7 +620,7 @@ def silence(page):
     page.shows("the page says that nobody answers", "The study tools do not answer")
     page.picture("silence")
     page.click("Kanji only")
-    page.shows("a change that is lost says so", "nuvio-memento does not answer", exact=False)
+    page.shows("a change that is lost says so", "Nuvigo does not answer", exact=False)
     page.program.start()
     page.click("Try again")
     page.shows("it comes back", "The study tools do not answer", gone=True)

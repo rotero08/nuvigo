@@ -327,7 +327,7 @@ impl Media for CardMedia<'_> {
     fn source(&mut self, path: &str) -> Option<String> {
         // Anki keeps all files in one folder.
         let name: String = path.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect();
-        let picture = Picture { name: format!("nuvio_memento_{}_{name}", self.dictionary), dictionary: self.dictionary.into(), path: path.into() };
+        let picture = Picture { name: format!("nuvigo_{}_{name}", self.dictionary), dictionary: self.dictionary.into(), path: path.into() };
         let name = picture.name.clone();
         if !self.pictures.contains(&picture) {
             self.pictures.push(picture);
@@ -769,7 +769,7 @@ mod tests {
             "{text}"
         );
         assert_eq!(draft.pictures.len(), 1);
-        assert!(text.contains("src=\"nuvio_memento_d2_img_a_b.png\""), "{text}");
+        assert!(text.contains("src=\"nuvigo_d2_img_a_b.png\""), "{text}");
         assert!(!field("{glossary-brief:dict=JMdict}").0.contains("大辞林"));
     }
 

@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
@@ -38,7 +38,7 @@ public final class Collect {
         Path classes = Path.of(arguments[0]);
         Collect collect = new Collect();
         for (String part : List.of("door", "page")) {
-            try (Stream<Path> files = Files.walk(classes.resolve("nuviomemento").resolve(part))) {
+            try (Stream<Path> files = Files.walk(classes.resolve("study").resolve(part))) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".class")).toList()) collect.read(ClassFile.of().parse(file));
             }
         }
@@ -51,6 +51,7 @@ public final class Collect {
         List<String> missing = new Needs(SettingsTransformer::read).missing();
         if (!missing.isEmpty()) throw new IllegalStateException("what the pages use is not where they were compiled: " + missing);
         SettingsTransformer.change(SettingsTransformer.read(SettingsTransformer.SCREEN));
+        BrandTransformer.check();
     }
 
     private void read(ClassModel ours) {
@@ -90,7 +91,7 @@ public final class Collect {
     /** The lines about a class. What Java and the agent bring is not of interest, and gets lines that nobody reads. */
     private Set<String> lines(String type) {
         String name = type.startsWith("[") ? type.replaceFirst("^\\[+L?", "").replace(";", "") : type;
-        boolean outside = name.contains("/") && !name.matches("(java|javax|jdk|nuviomemento)/.*");
+        boolean outside = name.contains("/") && !name.matches("(java|javax|jdk|study)/.*");
         return outside ? found.computeIfAbsent(name, n -> new TreeSet<>()) : new TreeSet<>();
     }
 

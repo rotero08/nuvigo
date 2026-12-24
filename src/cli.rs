@@ -4,7 +4,7 @@ use crate::flags::{self, Flag};
 use crate::nuvio::{self, State, Version};
 use crate::paths::Paths;
 use crate::update::{self, Outcome};
-use crate::{anki, app, config, desktop, dict, install, launch, log, memento, requests};
+use crate::{anki, app, before, config, desktop, dict, install, launch, log, memento, requests};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use std::io::Write;
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 /// Japanese study tools for the Nuvio desktop player
 #[derive(Parser)]
-#[command(name = "nuvio-memento", version, max_term_width = 100)]
+#[command(name = "nuvigo", version, max_term_width = 100)]
 struct Cli {
     #[command(subcommand)]
     task: Option<Task>,
@@ -36,7 +36,7 @@ enum Task {
         #[arg(long)]
         everything: bool,
     },
-    /// Update Nuvio and nuvio-memento now
+    /// Update Nuvio and Nuvigo now
     Update {
         /// Only tell whether there is something new
         #[arg(long)]
@@ -142,14 +142,19 @@ pub fn main() -> ExitCode {
 
 fn work(task: Option<Task>) -> Result<()> {
     let paths = Paths::find()?;
+    before::take_over(&paths)?;
     paths.create()?;
+    if before::is_here() {
+        install::install(&paths)?;
+        return before::hand_over();
+    }
     match task {
         Some(Task::Run { arguments }) => run(&paths, &arguments),
         None if install::is_installed_copy() => run(&paths, &[]),
         None | Some(Task::Install) => set_up(&paths),
         Some(Task::Uninstall { everything }) => {
             install::uninstall(&paths, everything)?;
-            desktop::done("Uninstalled. Nuvio starts as before.");
+            desktop::done("Uninstalled.");
             if !everything {
                 println!("Settings:     {}\nDictionaries: {}", paths.config.display(), paths.data.display());
             }
@@ -242,7 +247,7 @@ fn run(paths: &Paths, arguments: &[String]) -> Result<()> {
             State::change(paths, |s| {
                 s.flags.remove(&version.to_string());
             });
-            bail!("Nuvio {version} closes right after the start, also without nuvio-memento. In a terminal it may say why: {}", nuvio.place());
+            bail!("Nuvio {version} closes right after the start, also without Nuvigo. In a terminal it may say why: {}", nuvio.place());
         }
         return Ok(());
     }
@@ -252,22 +257,21 @@ async fn get_nuvio(paths: &Paths, say: update::Say<'_>) -> Result<()> {
     match update::update_nuvio(&app::http_client(), paths, "", config::UpdateMode::Auto, load(paths).develops(), say).await? {
         Outcome::Ready(_) => Ok(()),
         Outcome::Flagged(version, _) => bail!("{}", flags::notice(paths, &version)),
-        Outcome::Waiting(tag) => bail!("nuvio-memento does not work with Nuvio {tag} yet"),
+        Outcome::Waiting(tag) => bail!("Nuvigo does not work with Nuvio {tag} yet"),
         _ => bail!("Nuvio has no download for this system"),
     }
 }
 
 fn set_up(paths: &Paths) -> Result<()> {
     config::ensure(&paths.config_file())?;
-    if nuvio::find(paths, &load(paths).nuvio.path).is_empty() {
-        println!("Nuvio is not on this computer yet, so it is downloaded too.");
+    let next = install::install(paths)?;
+    if load(paths).nuvio.path.trim().is_empty() && nuvio::managed(paths).is_empty() {
         let got = runtime()?.block_on(get_nuvio(paths, &|text| progress(&text)));
         println!();
         if let Err(e) = got {
-            println!("That did not work now: {e:#}.\nIt is tried again when you start Nuvio.\n");
+            println!("Nuvio could not be downloaded now: {e:#}.\nIt is tried again when you start Nuvigo.\n");
         }
     }
-    let next = install::install(paths)?;
     desktop::done(&format!("Installed. {next}."));
     println!("Settings:     {}", paths.config_file().display());
     println!("Dictionaries: {}", paths.inbox().display());
@@ -277,7 +281,7 @@ fn set_up(paths: &Paths) -> Result<()> {
         if memento::find(None).is_some() {
             let program = install::program();
             let on_path = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|f| Some(f.as_path()) == program.parent()));
-            let command = if on_path { "nuvio-memento".into() } else { format!("\"{}\"", program.display()) };
+            let command = if on_path { "nuvigo".into() } else { format!("\"{}\"", program.display()) };
             println!("\nYou have Memento. This takes over its settings, Anki profiles and dictionaries:\n  {command} import-memento");
         }
     }
@@ -295,7 +299,7 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
             Ok(outcome) => {
                 println!("{}", outcome.tell(paths, name));
                 if let (Outcome::Flagged(_, raised), true) = (&outcome, settings.develops()) {
-                    println!("Flags: {}\nThe prompt: nuvio-memento repair", flags::names(raised));
+                    println!("Flags: {}\nThe prompt: nuvigo repair", flags::names(raised));
                 }
             }
             Err(e) => {
@@ -307,7 +311,7 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
     };
     let fine = runtime()?.block_on(async {
         // First itself: the new version may already follow a Nuvio that this one does not.
-        let own = show("nuvio-memento", update::update_self(&http, mode, &say).await);
+        let own = show("Nuvigo", update::update_self(&http, mode, &say).await);
         let nuvio = show("Nuvio", update::update_nuvio(&http, paths, &settings.nuvio.path, mode, settings.develops(), &say).await);
         own && nuvio
     });
@@ -321,11 +325,11 @@ fn update(paths: &Paths, check: bool) -> Result<()> {
 
 fn repair(paths: &Paths, problem: &str, nuvio: Option<PathBuf>, check: bool) -> Result<()> {
     if !load(paths).develops() {
-        bail!("This is for developers of nuvio-memento. {}/blob/main/AGENTS.md tells how to turn it on", env!("CARGO_PKG_REPOSITORY"));
+        bail!("This is for developers of Nuvigo. {}/blob/main/AGENTS.md tells how to turn it on", env!("CARGO_PKG_REPOSITORY"));
     }
     let chosen = nuvio.as_ref().map_or_else(|| load(paths).nuvio.path, |p| p.to_string_lossy().into_owned());
     let Some(repair) = flags::repair(paths, &chosen, nuvio.is_some(), problem)? else {
-        println!("No flag is raised. If something is wrong all the same, say what: nuvio-memento repair \"the popup stays empty\"");
+        println!("No flag is raised. If something is wrong all the same, say what: nuvigo repair \"the popup stays empty\"");
         return Ok(());
     };
     let vital = repair.flags.iter().any(Flag::vital);
@@ -340,7 +344,7 @@ fn repair(paths: &Paths, problem: &str, nuvio: Option<PathBuf>, check: bool) -> 
         return Ok(());
     }
     if !desktop::has_terminal() {
-        // For claude "$(nuvio-memento repair)".
+        // For claude "$(nuvigo repair)".
         print!("{}", repair.prompt());
         return Ok(());
     }
@@ -350,7 +354,7 @@ fn repair(paths: &Paths, problem: &str, nuvio: Option<PathBuf>, check: bool) -> 
     }
     println!("The prompt for an AI agent is in the clipboard, and in {}", file.display());
     println!("Paste it to one that can edit code, like Claude Code or Codex. Or start it right here:\n");
-    println!("  claude \"$(nuvio-memento repair)\"");
+    println!("  claude \"$(nuvigo repair)\"");
     Ok(())
 }
 
@@ -374,7 +378,7 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
             let settings = load(paths);
             let all = dict::store::open_all(&paths.dictionaries());
             if all.is_empty() {
-                println!("There are none yet. `nuvio-memento dict get` downloads JMdict and KANJIDIC.");
+                println!("There are none yet. `nuvigo dict get` downloads JMdict and KANJIDIC.");
             }
             for d in all {
                 let off = settings.dictionaries.disabled.iter().any(|n| dict::store::matches(d.title(), n));
@@ -490,22 +494,22 @@ fn doctor(paths: &Paths) -> Result<()> {
             "flags in {version}: {}. {}",
             flags::names(flags),
             if vital {
-                "nuvio-memento needs an update for it"
+                "Nuvigo needs an update for it"
             } else {
                 "The study tools work, but not in every detail"
             }
         ));
     }
     if !raised.is_empty() && settings.develops() {
-        more("`nuvio-memento repair` writes the prompt for an AI agent that repairs them".into());
+        more("`nuvigo repair` writes the prompt for an AI agent that repairs them".into());
     }
-    row("Updates", format!("Nuvio: {:?}, nuvio-memento: {:?}", settings.updates.nuvio, settings.updates.app).to_lowercase());
+    row("Updates", format!("Nuvio: {:?}, itself: {:?}", settings.updates.nuvio, settings.updates.app).to_lowercase());
 
     let all = dict::store::open_all(&paths.dictionaries());
     row(
         "Dictionaries",
         if all.is_empty() {
-            "none. `nuvio-memento dict get` downloads two free ones".into()
+            "none. `nuvigo dict get` downloads two free ones".into()
         } else {
             all.len().to_string()
         },

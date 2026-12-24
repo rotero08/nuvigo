@@ -47,7 +47,7 @@ pub struct Asset {
 
 /// Development builds can use a server of their own, to test updates.
 fn api() -> String {
-    std::env::var("NUVIO_MEMENTO_GITHUB").ok().filter(|_| cfg!(debug_assertions)).unwrap_or_else(|| "https://api.github.com".into())
+    std::env::var("STUDY_TOOLS_GITHUB").ok().filter(|_| cfg!(debug_assertions)).unwrap_or_else(|| "https://api.github.com".into())
 }
 
 /// The last releases, without drafts and previews.

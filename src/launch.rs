@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
 pub const AGENT: &[u8] = include_bytes!("../agent/build/agent.jar");
 
-/// Runs Nuvio to its end. Without `tools` it runs as if there was no nuvio-memento. With `listen` the reason of a crash is kept.
+/// Runs Nuvio to its end. Without `tools` it runs as if there was no Nuvigo. With `listen` the reason of a crash is kept.
 pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool, listen: bool) -> Result<Ended> {
     let started = std::time::Instant::now();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.context("no local port is free")?;
@@ -52,18 +52,18 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     if tools {
         let options = [std::env::var("JAVA_TOOL_OPTIONS").unwrap_or_default(), format!("-javaagent:{}", java_quote(&agent(paths)?))];
         nuvio.set(&mut command, "JAVA_TOOL_OPTIONS", options.join(" ").trim());
-        nuvio.set(&mut command, "NUVIO_MEMENTO_URL", &base);
-        nuvio.set(&mut command, "NUVIO_MEMENTO_IPC", &ipc);
+        nuvio.set(&mut command, "STUDY_TOOLS_URL", &base);
+        nuvio.set(&mut command, "STUDY_TOOLS_IPC", &ipc);
         if State::load(paths).flags.get(&nuvio.version.to_string()).is_some_and(|flags| flags.iter().any(|f| f.name == "settings")) {
             // Our pages in Nuvio's settings do not work in this version.
-            nuvio.set(&mut command, "NUVIO_MEMENTO_SETTINGS", "off");
+            nuvio.set(&mut command, "STUDY_TOOLS_SETTINGS", "off");
         }
     }
     if app.config().updates.nuvio != config::UpdateMode::Off {
         // Updates come from here, so Nuvio does not need to ask.
-        nuvio.set(&mut command, "NUVIO_MEMENTO_HIDE_UPDATER", "1");
+        nuvio.set(&mut command, "STUDY_TOOLS_HIDE_UPDATER", "1");
     }
-    if let Some(library) = std::env::var_os("NUVIO_MEMENTO_INSERT").filter(|_| cfg!(debug_assertions)) {
+    if let Some(library) = std::env::var_os("STUDY_TOOLS_INSERT").filter(|_| cfg!(debug_assertions)) {
         // For the player check on macOS. The system's own programs do not start with it.
         command.env("DYLD_INSERT_LIBRARIES", library);
     }
@@ -137,7 +137,7 @@ fn java_quote(path: &std::path::Path) -> String {
 
 fn ipc_prefix(paths: &Paths) -> String {
     if cfg!(windows) {
-        format!(r"\\.\pipe\nuvio-memento-{}-", std::process::id())
+        format!(r"\\.\pipe\nuvigo-{}-", std::process::id())
     } else {
         paths.run.join(format!("mpv-{}-", std::process::id())).to_string_lossy().into_owned()
     }

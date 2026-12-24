@@ -1,6 +1,6 @@
-"""Runs the real nuvio-memento behind the preview, with a home, an Anki, dictionaries and versions of its own.
+"""Runs the real Nuvigo behind the preview, with a home, an Anki, dictionaries and versions of its own.
 
-A small script stands where Nuvio's program is. It writes down where nuvio-memento listens, and waits."""
+A small script stands where Nuvio's program is. It writes down where Nuvigo listens, and waits."""
 import json
 import os
 import shutil
@@ -15,7 +15,7 @@ import files
 import standins
 
 ROOT = Path(__file__).resolve().parents[2]
-PROGRAM = ROOT / "target/debug/nuvio-memento"
+PROGRAM = ROOT / "target/debug/nuvigo"
 OWN = {
     "enabled = false\nurl = \"http://127.0.0.1:8765\"": "enabled = true\nurl = \"http://127.0.0.1:{anki}\"",
     'deck = "Default"\nmodel = "Basic"\n\n[anki.profiles.default.term.fields]': 'deck = "Mining"\nmodel = "Mining"\n\n[anki.profiles.default.term.fields]',
@@ -31,7 +31,7 @@ class Program:
         for folder in ("config", "home", "bin", "nuvio/bin"):
             (home / folder).mkdir(parents=True)
         (place / "lib").symlink_to(next(Path(nuvio).rglob("lib/app")).parent)
-        self.script(place / "bin/Nuvio", f'echo "$NUVIO_MEMENTO_URL" > "{home}/url.part"; mv "{home}/url.part" "{home}/url"; exec sleep 3600')
+        self.script(place / "bin/Nuvio", f'echo "$STUDY_TOOLS_URL" > "{home}/url.part"; mv "{home}/url.part" "{home}/url"; exec sleep 3600')
         # What would be opened on the desktop is only written down.
         self.script(home / "bin/xdg-open", f'echo "$1" >> "{home}/opened"')
         self.anki, self.site = standins.Anki(), standins.Site()
@@ -42,8 +42,8 @@ class Program:
         self.config = home / "config/config.toml"
         self.config.write_text(text, encoding="utf-8")
         self.environment = {
-            **os.environ, "PATH": f"{home}/bin:{os.environ['PATH']}", "HOME": str(home / "home"), "NUVIO_MEMENTO_HOME": str(home), "NUVIO_MEMENTO_ALONE": "1",
-            "NUVIO_MEMENTO_GITHUB": f"http://127.0.0.1:{self.site.port}", "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            **os.environ, "PATH": f"{home}/bin:{os.environ['PATH']}", "HOME": str(home / "home"), "STUDY_TOOLS_HOME": str(home), "STUDY_TOOLS_ALONE": "1",
+            "STUDY_TOOLS_GITHUB": f"http://127.0.0.1:{self.site.port}", "DBUS_SESSION_BUS_ADDRESS": "disabled:",
         }
         for name in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
             self.environment.pop(name, None)
@@ -56,7 +56,7 @@ class Program:
         while not (home / "url").exists():
             if self.process.poll() is not None or time.time() > until:
                 self.close()
-                raise SystemExit(f"nuvio-memento did not start, see {home}/program.txt")
+                raise SystemExit(f"nuvigo did not start, see {home}/program.txt")
             time.sleep(0.05)
         self.url = (home / "url").read_text().strip()
 

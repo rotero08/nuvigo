@@ -144,9 +144,13 @@ def main():
         f"-Xplugin={compiler / 'lib/compose-compiler-plugin.jar'}", "-P", f"{plugin}:sourceInformation=false", "-P", f"{plugin}:traceMarkersEnabled=false",
         *sorted(HERE.glob("door/*.kt")), *sorted(HERE.glob("page/*.kt")),
     )
+    brand = CLASSES / "study" / "brand"
+    brand.mkdir()
+    for name in ("icon.png", "icon.ico", "wordmark.png", "launch.png", "splash.json"):
+        shutil.copy(HERE.parent / "assets" / "brand" / name, brand)
     run(*javac, "-cp", CLASSES, "-d", HERE / "build/tools", *sorted(HERE.glob("tools/**/*.java")))
-    run(java / "java", "-cp", os.pathsep.join(map(str, (HERE / "build/tools", CLASSES, path))), "nuviomemento.agent.Collect", CLASSES)
-    pack(java, "agent.jar", HERE / "manifest.mf", CLASSES, "nuviomemento")
+    run(java / "java", "-cp", os.pathsep.join(map(str, (HERE / "build/tools", CLASSES, path))), "study.agent.Collect", CLASSES)
+    pack(java, "agent.jar", HERE / "manifest.mf", CLASSES, "study")
     # Only for tests/settings/check.py.
     run(*javac, "-cp", path, "-d", HERE / "build/probe", PROBE / "Probe.java")
     pack(java, "probe.jar", PROBE / "manifest.mf", HERE / "build/probe", ".")

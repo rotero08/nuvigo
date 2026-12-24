@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
@@ -22,7 +22,7 @@ import java.util.Set;
  * and not at their positions, so a changed parameter list in a later Nuvio still works.
  */
 final class BridgeTransformer implements ClassFileTransformer {
-    static final String PREFIX = "nuviomemento$";
+    static final String PREFIX = "study$";
     static final String TARGET = "com/nuvio/app/features/player/desktop/NativePlayerBridge";
     static final Set<String> HOOKED = Set.of(
         "create", "dispose", "warmupWebView2", "subtitleTracksJson", "setSubtitleVisible");
@@ -32,7 +32,7 @@ final class BridgeTransformer implements ClassFileTransformer {
 
     private static final ClassDesc OBJECT = ConstantDescs.CD_Object;
     private static final ClassDesc OBJECTS = OBJECT.arrayType();
-    private static final ClassDesc HOOKS = ClassDesc.of("nuviomemento.agent.Hooks");
+    private static final ClassDesc HOOKS = ClassDesc.of("study.agent.Hooks");
     private static final MethodTypeDesc BEFORE =
         MethodTypeDesc.of(OBJECTS, ConstantDescs.CD_String, OBJECT, OBJECTS);
     private static final MethodTypeDesc AFTER =

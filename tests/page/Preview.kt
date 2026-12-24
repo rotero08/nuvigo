@@ -1,4 +1,4 @@
-package nuviomemento.page.preview
+package study.page.preview
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -41,8 +41,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import nuviomemento.page.StudyTools
-import nuviomemento.page.StudyToolsPane
+import study.page.StudyTools
+import study.page.StudyToolsPane
 
 /**
  * The page in a window of its own, with Nuvio's theme and key handling as in Nuvio's App.kt. Not a part of the agent.

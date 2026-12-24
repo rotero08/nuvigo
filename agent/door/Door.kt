@@ -2,7 +2,7 @@
  * The way from Nuvio's settings into the study tools. SettingsTransformer.java makes Nuvio's settings screen
  * call these functions where it called its own ones, and each of them passes on what it was given.
  */
-package nuviomemento.door
+package study.door
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -56,8 +56,8 @@ import com.nuvio.app.features.settings.SettingsSidebarItem
 import com.nuvio.app.features.settings.settingsSearchRootContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import nuviomemento.page.StudyTools
-import nuviomemento.page.StudyToolsPane
+import study.page.StudyTools
+import study.page.StudyToolsPane
 
 private const val NOTE = "Looking words up, subtitles, cards and sound"
 
@@ -182,7 +182,7 @@ private fun Open(door: Door, chrome: Dp?, toTop: Flow<*>?, narrow: Boolean) {
 fun list(list: LazyListScope): LazyListScope = object : LazyListScope by list {
     override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
         list.item(key, contentType, content)
-        if (key == SettingsCategory.entries.last().name) list.item(key = "nuvio-memento") {
+        if (key == SettingsCategory.entries.last().name) list.item(key = "study-tools") {
             val door = LocalDoor.current
             if (!Net.torn) SettingsGroup(isTablet = false) {
                 SettingsNavigationRow(title = StudyTools.title, description = NOTE, icon = StudyTools.icon, isTablet = false, onClick = { door.enter() })
@@ -208,7 +208,7 @@ internal fun LazyListScope.search(
         query = query,
         entries = {
             door = LocalDoor.current
-            if (Net.torn) entries() else entries() + SettingsSearchEntry("nuvio-memento", StudyTools.title, NOTE, StudyTools.title, "", StudyTools.title, StudyTools.icon, ours)
+            if (Net.torn) entries() else entries() + SettingsSearchEntry("study-tools", StudyTools.title, NOTE, StudyTools.title, "", StudyTools.title, StudyTools.icon, ours)
         },
         isTablet = isTablet,
         showSearchField = showSearchField,

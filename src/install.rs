@@ -1,6 +1,5 @@
-//! Puts nuvio-memento in the place of Nuvio in the menu, and takes it away again.
-//! Everything happens in the user's own folders, so no administrator is needed and
-//! Nuvio's own files are never changed.
+//! Puts Nuvigo in the user's own folders and in the menu, and takes it away again.
+//! No administrator is needed, and a Nuvio that is installed stays the way it is.
 
 use crate::nuvio::{self, State};
 use crate::paths::Paths;
@@ -12,11 +11,11 @@ use std::process::{Command, Stdio};
 pub fn program() -> PathBuf {
     let home = dirs::home_dir().unwrap_or_default();
     if cfg!(windows) {
-        dirs::data_local_dir().unwrap_or(home).join("Programs").join("nuvio-memento").join("nuvio-memento.exe")
+        dirs::data_local_dir().unwrap_or(home).join("Programs").join("nuvigo").join("nuvigo.exe")
     } else if cfg!(target_os = "macos") {
-        home.join("Applications/Nuvio Memento.app/Contents/MacOS/nuvio-memento")
+        home.join("Applications/Nuvigo.app/Contents/MacOS/nuvigo")
     } else {
-        dirs::executable_dir().unwrap_or_else(|| home.join(".local/bin")).join("nuvio-memento")
+        dirs::executable_dir().unwrap_or_else(|| home.join(".local/bin")).join("nuvigo")
     }
 }
 
@@ -31,43 +30,37 @@ pub fn install(paths: &Paths) -> Result<String> {
     let folder = target.parent().context("no folder")?;
     std::fs::create_dir_all(folder)?;
     if !is_installed_copy() {
-        let new = folder.join(format!(".nuvio-memento-{}", std::process::id()));
+        let new = folder.join(format!(".nuvigo-{}", std::process::id()));
         std::fs::copy(std::env::current_exe()?, &new).with_context(|| format!("could not write to {}", folder.display()))?;
         make_executable(&new)?;
         replace(&new, &target)?;
     }
-    let name = menu(paths)?;
-    let seen = seen(paths);
+    let next = menu()?;
+    crate::before::remove(paths)?;
     State::change(paths, |s| {
-        s.installed = seen;
+        s.installed = env!("CARGO_PKG_VERSION").into();
         // This may be a repaired build.
         s.flags.clear();
         s.checked = 0;
     });
-    Ok(name)
+    Ok(next)
 }
 
-/// After an update of nuvio-memento or of Nuvio, the menu may need something new.
+/// After an update the menu may need something new.
 pub fn refresh(paths: &Paths) {
     if is_installed_copy() && State::load(paths).installed != env!("CARGO_PKG_VERSION") {
-        match menu(paths) {
-            Ok(_) => {
-                let seen = seen(paths);
-                State::change(paths, |s| s.installed = seen);
-            }
+        match menu() {
+            Ok(_) => State::change(paths, |s| s.installed = env!("CARGO_PKG_VERSION").into()),
             Err(e) => crate::log!("the menu entry was not renewed: {e:#}"),
         }
     }
 }
 
-/// The version that made the menu entry. The icon is Nuvio's, so without a Nuvio it is made again later.
-fn seen(paths: &Paths) -> String {
-    if nuvio::find(paths, "").is_empty() { String::new() } else { env!("CARGO_PKG_VERSION").into() }
-}
-
 /// Settings and dictionaries stay, unless `everything` is asked for.
 pub fn uninstall(paths: &Paths, everything: bool) -> Result<()> {
-    remove_menu(paths)?;
+    remove_menu()?;
+    // One that is open keeps its files on Windows.
+    let _ = std::fs::remove_dir_all(nuvio::managed_folder(paths));
     if everything {
         for folder in [&paths.config, &paths.cache, &paths.data, &paths.run] {
             if folder.exists() {
@@ -127,138 +120,86 @@ fn quietly(command: &mut Command) -> bool {
     crate::desktop::hidden(command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
-// ---- Linux: menu entries ----
+// ---- Linux: a menu entry ----
 
-/// An entry in the user's folder is used instead of the system's entry of the same name. That way
-/// the Nuvio that is already in the menu, the task bar or the favourites starts with the mod.
 #[cfg(target_os = "linux")]
 mod system {
     use super::*;
 
-    const MARK: &str = "X-Nuvio-Memento=true";
-    const OWN: &str = "nuvio-memento.desktop";
-    const PLAIN: &str = "[Desktop Entry]\nType=Application\nName=Nuvio\nComment=Nuvio Media Player\nExec=nuvio %u\nIcon=video-x-generic\nTerminal=false\n\
-                         Categories=AudioVideo;\nStartupNotify=true\nStartupWMClass=com-nuvio-app-MainKt\nMimeType=x-scheme-handler/nuvio;x-scheme-handler/stremio;\n";
+    const ENTRY: &str = "nuvigo.desktop";
+    /// The task bar finds the entry by the class of the window, which Brand.java sets.
+    const TEXT: &str = "[Desktop Entry]\nType=Application\nName=Nuvigo\nGenericName=Media Player\nComment=Learn Japanese with films and series\n\
+                        Exec=PROGRAM run %u\nIcon=ICON\nTerminal=false\nCategories=AudioVideo;Video;Player;\n\
+                        Keywords=Nuvio;Japanese;Anki;Dictionary;\nMimeType=LINKS\nStartupNotify=true\nStartupWMClass=nuvigo\n";
+    /// Nuvio opens these as well.
+    const LINKS: [&str; 2] = ["x-scheme-handler/nuvio", "x-scheme-handler/stremio"];
 
-    fn folder() -> Result<PathBuf> {
-        Ok(dirs::data_dir().context("no data folder")?.join("applications"))
+    fn data() -> Result<PathBuf> {
+        dirs::data_dir().context("no data folder")
     }
 
-    fn kept(paths: &Paths) -> PathBuf {
-        paths.data.join("menu")
+    /// In the theme that all others fall back to.
+    fn icons(data: &Path) -> [(PathBuf, &'static [u8]); 2] {
+        let theme = data.join("icons/hicolor");
+        [
+            (theme.join("256x256/apps/nuvigo.png"), include_bytes!("../assets/brand/icon.png")),
+            (theme.join("scalable/apps/nuvigo.svg"), include_bytes!("../assets/brand/icon.svg")),
+        ]
     }
 
-    fn is_ours(text: &str) -> bool {
-        text.lines().any(|l| l.trim() == MARK)
+    pub fn icon() -> Option<PathBuf> {
+        data().ok().map(|data| icons(&data)[0].0.clone()).filter(|file| file.exists())
     }
 
-    pub fn menu(paths: &Paths) -> Result<String> {
-        let folder = folder()?;
-        std::fs::create_dir_all(&folder)?;
-        let mut done: Vec<std::ffi::OsString> = Vec::new();
-        for entry in nuvio::menu_entries() {
-            let Some(name) = entry.file_name().map(ToOwned::to_owned) else { continue };
-            let Ok(mut text) = std::fs::read_to_string(&entry) else { continue };
-            // The first entry that is not ours is the one the user had.
-            if done.contains(&name) {
-                continue;
-            }
-            let (target, before) = (folder.join(&name), kept(paths).join(&name));
-            if is_ours(&text) {
-                match std::fs::read_to_string(&before) {
-                    Ok(kept) => text = kept,
-                    Err(_) => continue,
-                }
-            } else if entry == target {
-                std::fs::create_dir_all(kept(paths))?;
-                std::fs::copy(&entry, &before)?;
-            }
-            crate::config::write_atomic(&target, with_us(&text, &program(), None).as_bytes())?;
-            done.push(name);
+    pub fn menu() -> Result<String> {
+        let data = data()?;
+        for (file, picture) in icons(&data) {
+            std::fs::create_dir_all(file.parent().context("no folder")?)?;
+            crate::config::write_atomic(&file, picture)?;
         }
-        if done.is_empty() && !nuvio::menu_entries().iter().any(|e| std::fs::read_to_string(e).is_ok_and(|t| is_ours(&t))) {
-            // Only a downloaded Nuvio, or none yet: it brings its own entry and icon.
-            let unpacked = nuvio::managed(paths).first().map(|(tag, _)| nuvio::managed_folder(paths).join(tag));
-            let text = unpacked.as_ref().and_then(|f| std::fs::read_to_string(f.join("Nuvio.desktop")).ok()).unwrap_or_else(|| PLAIN.into());
-            let icon = paths.data.join("nuvio.png");
-            let has_icon = unpacked.is_some_and(|f| std::fs::copy(f.join("Nuvio.png"), &icon).is_ok());
-            let text = without_types(&text, opens_elsewhere);
-            std::fs::write(folder.join(OWN), with_us(&text, &program(), has_icon.then_some(icon.as_path())))?;
+        let folder = data.join("applications");
+        std::fs::create_dir_all(&folder)?;
+        // Links that another program opens stay with it.
+        let links: String = LINKS.iter().filter(|kind| !opens_elsewhere(kind)).map(|kind| format!("{kind};")).collect();
+        crate::config::write_atomic(&folder.join(ENTRY), entry(&program(), &icons(&data)[0].0, &links).as_bytes())?;
+        if !links.is_empty() {
             renew_database(&folder);
         }
-        Ok("Start Nuvio from the menu".into())
+        Ok("Start Nuvigo from the menu".into())
     }
 
-    /// Desktops find the program for a link in it. Only an entry with a name of its own needs this: the
-    /// others are in the system's database, and the user's one goes before that, so writing it would
-    /// take links and files away from other programs.
-    fn renew_database(folder: &Path) {
+    /// The whole path of the icon: a desktop that is running does not look into new folders of the theme.
+    fn entry(program: &Path, icon: &Path, links: &str) -> String {
+        let text = TEXT.replace("PROGRAM", &quote(program)).replace("ICON", &icon.to_string_lossy());
+        if links.is_empty() { text.replace("MimeType=LINKS\n", "") } else { text.replace("LINKS", links) }
+    }
+
+    /// Desktops find the program for a link in it.
+    pub fn renew_database(folder: &Path) {
         quietly(Command::new("update-desktop-database").arg(folder));
     }
 
     fn opens_elsewhere(kind: &str) -> bool {
         let answer = Command::new("xdg-mime").args(["query", "default", kind]).stdin(Stdio::null()).stderr(Stdio::null()).output();
-        answer.is_ok_and(|a| !matches!(String::from_utf8_lossy(&a.stdout).trim(), "" | OWN))
+        answer.is_ok_and(|a| !matches!(String::from_utf8_lossy(&a.stdout).trim(), "" | ENTRY))
     }
 
-    /// Links that another program opens stay with it.
-    fn without_types(text: &str, taken: impl Fn(&str) -> bool) -> String {
-        let keep = |types: &str| types.split_terminator(';').filter(|t| !taken(t)).map(|t| format!("{t};")).collect::<String>();
-        text.lines().map(|l| l.strip_prefix("MimeType=").map_or(l.to_string(), |types| format!("MimeType={}", keep(types))) + "\n").collect()
-    }
-
-    pub fn remove_menu(paths: &Paths) -> Result<()> {
-        let folder = folder()?;
-        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|e| e != "desktop") || !std::fs::read_to_string(&path).is_ok_and(|t| is_ours(&t)) {
-                continue;
+    pub fn remove_menu() -> Result<()> {
+        let data = data()?;
+        let folder = data.join("applications");
+        for file in icons(&data).into_iter().map(|icon| icon.0).chain([folder.join(ENTRY)]) {
+            if file.exists() {
+                std::fs::remove_file(file)?;
             }
-            let before = kept(paths).join(entry.file_name());
-            if before.exists() {
-                std::fs::copy(&before, &path)?;
-                std::fs::remove_file(before)?;
-            } else {
-                std::fs::remove_file(&path)?;
-            }
-            if entry.file_name() == OWN {
-                renew_database(&folder);
-            }
+        }
+        if folder.join("mimeinfo.cache").exists() {
+            renew_database(&folder);
         }
         Ok(())
     }
 
     pub fn remove_program(program: &Path) -> Result<()> {
         Ok(std::fs::remove_file(program)?)
-    }
-
-    /// The same entry, starting this program.
-    fn with_us(text: &str, program: &Path, icon: Option<&Path>) -> String {
-        let opens = text.lines().any(|l| l.starts_with("MimeType="));
-        let mut out = String::new();
-        for line in text.lines() {
-            let line = line.trim_end();
-            if let Some(exec) = line.strip_prefix("Exec=") {
-                let code = ["%u", "%U", "%f", "%F"].into_iter().find(|c| exec.contains(c)).or(opens.then_some("%u"));
-                out.push_str(&format!("Exec={} run", quote(program)));
-                if let Some(code) = code {
-                    out.push(' ');
-                    out.push_str(code);
-                }
-            } else if line.starts_with("TryExec=") || line.starts_with("DBusActivatable=") || line == MARK {
-                continue;
-            } else if let (Some(icon), true) = (icon, line.starts_with("Icon=")) {
-                out.push_str(&format!("Icon={}", icon.display()));
-            } else {
-                out.push_str(line);
-                if line == "[Desktop Entry]" {
-                    out.push('\n');
-                    out.push_str(MARK);
-                }
-            }
-            out.push('\n');
-        }
-        out
     }
 
     /// As the rules for menu entries want it.
@@ -277,27 +218,13 @@ mod system {
         use super::*;
 
         #[test]
-        fn entries_start_us_instead() {
-            let text = "[Desktop Entry]\nType=Application\nName=Nuvio\nExec=/opt/nuvio-desktop/nuvio-desktop.AppImage\nTryExec=/opt/x\nMimeType=x-scheme-handler/nuvio;\n";
-            let out = with_us(text, Path::new("/home/me/.local/bin/nuvio-memento"), None);
-            assert_eq!(
-                out,
-                "[Desktop Entry]\nX-Nuvio-Memento=true\nType=Application\nName=Nuvio\nExec=/home/me/.local/bin/nuvio-memento run %u\nMimeType=x-scheme-handler/nuvio;\n"
-            );
-            assert!(is_ours(&out));
-            assert_eq!(with_us(&out, Path::new("/home/me/.local/bin/nuvio-memento"), None), out);
-            let flatpak =
-                "[Desktop Entry]\nExec=/usr/bin/flatpak run --command=Nuvio --file-forwarding com.nuvio.media.desktop @@u %U @@\nDBusActivatable=true\n";
-            assert_eq!(with_us(flatpak, Path::new("/home/a b/n"), None), "[Desktop Entry]\nX-Nuvio-Memento=true\nExec=\"/home/a b/n\" run %U\n");
-        }
-
-        #[test]
-        fn links_stay_where_they_open() {
-            let taken = |kind: &str| kind.ends_with("/stremio");
-            assert_eq!(
-                without_types("[Desktop Entry]\nMimeType=x-scheme-handler/nuvio;x-scheme-handler/stremio;\n", taken),
-                "[Desktop Entry]\nMimeType=x-scheme-handler/nuvio;\n"
-            );
+        fn the_entry_starts_the_program() {
+            let icon = Path::new("/home/me/.local/share/icons/hicolor/256x256/apps/nuvigo.png");
+            let text = entry(Path::new("/home/me/.local/bin/nuvigo"), icon, "x-scheme-handler/nuvio;");
+            assert!(text.contains("\nExec=/home/me/.local/bin/nuvigo run %u\nIcon=/home/me/.local/share/icons/"), "{text}");
+            assert!(text.contains("\nMimeType=x-scheme-handler/nuvio;\n"), "{text}");
+            let text = entry(Path::new("/home/a b/50%/nuvigo"), icon, "");
+            assert!(text.contains("\nExec=\"/home/a b/50%%/nuvigo\" run %u\n") && !text.contains("MimeType"), "{text}");
         }
     }
 }
@@ -307,33 +234,30 @@ mod system {
 #[cfg(windows)]
 mod system {
     use super::*;
+    use std::mem::ManuallyDrop;
+    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile};
+    use windows::Win32::System::Variant::VT_LPWSTR;
+    use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+    use windows::Win32::UI::Shell::{IShellLinkW, SHStrDupW, ShellLink};
+    use windows::core::{HSTRING, Interface, w};
 
-    const LIST: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\nuvio-memento";
+    const LIST: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\nuvigo";
+    /// The windows of Nuvio have the same one, from Brand.java. When somebody pins such a window to the task bar,
+    /// Windows takes the shortcut with this ID.
+    const APP: &str = "DelfosT.Nuvigo";
 
     fn shortcut() -> Result<PathBuf> {
-        Ok(dirs::config_dir().context("no start menu")?.join(r"Microsoft\Windows\Start Menu\Programs\Nuvio Memento.lnk"))
+        Ok(dirs::config_dir().context("no start menu")?.join(r"Microsoft\Windows\Start Menu\Programs\Nuvigo.lnk"))
     }
 
-    pub fn menu(paths: &Paths) -> Result<String> {
-        let link = shortcut()?;
+    pub fn menu() -> Result<String> {
         let program = program();
-        // The icon of Nuvio, which is what this starts.
-        let icon = nuvio::find(paths, "").first().map_or_else(|| program.clone(), |n| n.path.clone());
-        let script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:NM_LINK); $s.TargetPath = $env:NM_TARGET; \
-                      $s.Arguments = 'run'; $s.IconLocation = $env:NM_ICON; $s.Description = 'Nuvio with Japanese study tools'; $s.Save()";
-        let made = quietly(
-            Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
-                .env("NM_LINK", &link)
-                .env("NM_TARGET", &program)
-                .env("NM_ICON", format!("{},0", icon.display())),
-        );
-        if !made || !link.exists() {
-            anyhow::bail!("the shortcut in the start menu could not be made");
-        }
+        make_shortcut(&shortcut()?, &program).context("the shortcut in the start menu could not be made")?;
         let program = program.display().to_string();
         for (name, value) in [
-            ("DisplayName", "Nuvio Memento".to_string()),
+            ("DisplayName", "Nuvigo".to_string()),
             ("DisplayVersion", env!("CARGO_PKG_VERSION").to_string()),
             ("DisplayIcon", program.clone()),
             ("Publisher", env!("CARGO_PKG_AUTHORS").to_string()),
@@ -345,15 +269,39 @@ mod system {
         for name in ["NoModify", "NoRepair"] {
             quietly(Command::new("reg").args(["add", LIST, "/f", "/v", name, "/t", "REG_DWORD", "/d", "1"]));
         }
-        Ok("Start Nuvio Memento from the start menu".into())
+        Ok("Start Nuvigo from the start menu".into())
     }
 
-    pub fn remove_menu(_: &Paths) -> Result<()> {
-        let link = shortcut()?;
-        if link.exists() {
-            std::fs::remove_file(link)?;
+    fn make_shortcut(file: &Path, program: &Path) -> Result<()> {
+        std::fs::create_dir_all(file.parent().context("no folder")?)?;
+        let program = HSTRING::from(program);
+        unsafe {
+            // It is no mistake if this was done before.
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&program)?;
+            link.SetArguments(w!("run"))?;
+            link.SetIconLocation(&program, 0)?;
+            link.SetDescription(w!("Learn Japanese with films and series"))?;
+            let text = PROPVARIANT_0_0_0 { pwszVal: SHStrDupW(&HSTRING::from(APP))? };
+            let text = PROPVARIANT_0_0 { vt: VT_LPWSTR, Anonymous: text, ..Default::default() };
+            let properties: IPropertyStore = link.cast()?;
+            properties.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT { Anonymous: PROPVARIANT_0 { Anonymous: ManuallyDrop::new(text) } })?;
+            properties.Commit()?;
+            link.cast::<IPersistFile>()?.Save(&HSTRING::from(file), true)?;
         }
-        quietly(Command::new("reg").args(["delete", LIST, "/f"]));
+        Ok(())
+    }
+
+    pub fn remove_menu() -> Result<()> {
+        remove_entry(&shortcut()?, LIST)
+    }
+
+    pub fn remove_entry(shortcut: &Path, list: &str) -> Result<()> {
+        if shortcut.exists() {
+            std::fs::remove_file(shortcut)?;
+        }
+        quietly(Command::new("reg").args(["delete", list, "/f"]));
         Ok(())
     }
 
@@ -361,7 +309,7 @@ mod system {
     /// may take a while: the uninstaller keeps its window open, and Nuvio may be running.
     pub fn remove_program(program: &Path) -> Result<()> {
         let script = "$folder = Split-Path $env:NM_PROGRAM; \
-                      Get-Process nuvio-memento -ErrorAction SilentlyContinue | Where-Object Path -eq $env:NM_PROGRAM | Wait-Process; \
+                      Get-Process -ErrorAction SilentlyContinue | Where-Object Path -eq $env:NM_PROGRAM | Wait-Process; \
                       foreach ($i in 1..20) { if (Test-Path $folder) { Start-Sleep -Milliseconds 300; \
                       Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue } }";
         let mut command = Command::new("powershell");
@@ -381,9 +329,9 @@ mod system {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Nuvio Memento</string>
-  <key>CFBundleIdentifier</key><string>io.github.rotero08.nuvio-memento</string>
-  <key>CFBundleExecutable</key><string>nuvio-memento</string>
+  <key>CFBundleName</key><string>Nuvigo</string>
+  <key>CFBundleIdentifier</key><string>io.github.rotero08.nuvigo</string>
+  <key>CFBundleExecutable</key><string>nuvigo</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>VERSION</string>
@@ -396,25 +344,21 @@ mod system {
         Ok(program().parent().and_then(Path::parent).context("no folder")?.to_path_buf())
     }
 
-    pub fn menu(paths: &Paths) -> Result<String> {
+    pub fn menu() -> Result<String> {
         let contents = contents()?;
         std::fs::create_dir_all(contents.join("Resources"))?;
         std::fs::write(contents.join("Info.plist"), PLIST.replace("VERSION", env!("CARGO_PKG_VERSION")))?;
-        // The icon of Nuvio, which is what this starts.
-        let resources = nuvio::find(paths, "").first().and_then(|n| Some(n.path.parent()?.parent()?.join("Resources")));
-        let icon = resources.and_then(|r| std::fs::read_dir(r).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "icns")));
-        if let Some(icon) = icon {
-            let _ = std::fs::copy(icon, contents.join("Resources/icon.icns"));
-        }
-        Ok("Open Nuvio Memento in the Applications folder of your home".into())
+        std::fs::write(contents.join("Resources/icon.icns"), include_bytes!("../assets/brand/icon.icns"))?;
+        Ok("Open Nuvigo in the Applications folder of your home".into())
     }
 
-    pub fn remove_menu(_: &Paths) -> Result<()> {
+    pub fn remove_menu() -> Result<()> {
         Ok(())
     }
 
-    pub fn remove_program(_: &Path) -> Result<()> {
-        Ok(std::fs::remove_dir_all(contents()?.parent().context("no folder")?)?)
+    /// It is in Name.app/Contents/MacOS.
+    pub fn remove_program(program: &Path) -> Result<()> {
+        Ok(std::fs::remove_dir_all(program.ancestors().nth(3).context("no folder")?)?)
     }
 }
 
@@ -422,11 +366,11 @@ mod system {
 mod system {
     use super::*;
 
-    pub fn menu(_: &Paths) -> Result<String> {
-        Ok("Start nuvio-memento".into())
+    pub fn menu() -> Result<String> {
+        Ok("Start nuvigo".into())
     }
 
-    pub fn remove_menu(_: &Paths) -> Result<()> {
+    pub fn remove_menu() -> Result<()> {
         Ok(())
     }
 
@@ -435,4 +379,9 @@ mod system {
     }
 }
 
-use system::{menu, remove_menu, remove_program};
+#[cfg(windows)]
+pub use system::remove_entry;
+pub use system::remove_program;
+#[cfg(target_os = "linux")]
+pub use system::{icon, renew_database};
+use system::{menu, remove_menu};

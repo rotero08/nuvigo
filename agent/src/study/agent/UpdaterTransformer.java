@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
@@ -7,7 +7,7 @@ import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 
 /**
- * nuvio-memento installs Nuvio updates itself, so Nuvio's own update dialog is told that updating
+ * Nuvigo installs Nuvio updates itself, so Nuvio's own update dialog is told that updating
  * is not supported here. Only used while automatic updates are on in the config file.
  */
 final class UpdaterTransformer implements ClassFileTransformer {

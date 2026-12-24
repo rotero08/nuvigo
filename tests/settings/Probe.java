@@ -6,12 +6,16 @@ import androidx.compose.ui.semantics.SemanticsOwner;
 import androidx.compose.ui.semantics.SemanticsProperties;
 import androidx.compose.ui.semantics.SemanticsPropertyKey;
 import java.awt.Component;
+import java.awt.Frame;
+import java.awt.Image;
 import java.awt.Point;
 import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodModel;
 import java.lang.constant.ClassDesc;
@@ -28,6 +32,7 @@ import java.util.Scanner;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
 /**
@@ -60,7 +65,7 @@ public final class Probe {
 
     private static String answer(String[] words, Instrumentation inst) throws Exception {
         if (words[0].equals("break")) return damage(inst, words[1], words[2]);
-        if (words[0].equals("address")) return System.getenv("NUVIO_MEMENTO_URL");
+        if (words[0].equals("address")) return System.getenv("STUDY_TOOLS_URL");
         for (Window window : Window.getWindows()) {
             if (!window.isShowing() || !(window instanceof ComposeWindow compose)) continue;
             Callable<String> done = switch (words[0]) {
@@ -75,6 +80,7 @@ public final class Probe {
                     Rect inside = compose.getSemanticsOwners().iterator().next().getRootSemanticsNode().getBoundsInWindow();
                     return "[" + inside.getRight() + "," + inside.getBottom() + "]";
                 };
+                case "brand" -> () -> "[" + quote(window instanceof Frame frame ? frame.getTitle() : "") + "," + ourIcon(window) + "]";
                 default -> () -> {
                     play(compose, words);
                     return "";
@@ -83,6 +89,22 @@ public final class Probe {
             return done.call();
         }
         return "[]";
+    }
+
+    /** Whether the icon of the window has the colours of ours. The system may have asked for another size. */
+    private static boolean ourIcon(Window window) throws IOException {
+        BufferedImage ours = ImageIO.read(ClassLoader.getSystemResourceAsStream("study/brand/icon.png"));
+        if (window.getIconImages().isEmpty()) return false;
+        for (Image image : window.getIconImages()) {
+            BufferedImage theirs = new BufferedImage(image.getWidth(null), image.getHeight(null), BufferedImage.TYPE_INT_ARGB);
+            theirs.getGraphics().drawImage(image, 0, 0, null);
+            for (double[] at : new double[][] {{0.65, 0.5}, {0.25, 0.78}, {0.1, 0.15}}) {
+                int a = ours.getRGB((int) (at[0] * ours.getWidth()), (int) (at[1] * ours.getHeight()));
+                int b = theirs.getRGB((int) (at[0] * theirs.getWidth()), (int) (at[1] * theirs.getHeight()));
+                for (int shift = 0; shift < 32; shift += 8) if (Math.abs((a >>> shift & 255) - (b >>> shift & 255)) > 48) return false;
+            }
+        }
+        return true;
     }
 
     private static void play(ComposeWindow window, String[] words) throws ReflectiveOperationException {

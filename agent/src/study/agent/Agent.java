@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.lang.instrument.Instrumentation;
 
@@ -14,6 +14,8 @@ public final class Agent {
     public static void premain(String args, Instrumentation inst) {
         try {
             if (!Backend.configure()) return;
+            Brand.start(inst);
+            inst.addTransformer(new BrandTransformer(), false);
             BridgeTransformer bridge = new BridgeTransformer();
             inst.addTransformer(bridge, false);
             inst.setNativeMethodPrefix(bridge, BridgeTransformer.PREFIX);

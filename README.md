@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src=".github/assets/logo.svg" width="96" height="96" alt="nuvio-memento logo: a dictionary popup above a line of subtitles">
+<img src=".github/assets/logo.svg" width="96" height="96" alt="nuvigo logo: a dictionary popup above a line of subtitles">
 
-# nuvio-memento
+# nuvigo
 
 **Japanese study tools inside the player of Nuvio Desktop.**<br>
 Point at a word in the subtitles to look it up, and turn it into an Anki card with one key.
@@ -22,7 +22,7 @@ Point at a word in the subtitles to look it up, and turn it into an Anki card wi
 
 ## What it is
 
-[Memento](https://github.com/ripose-jp/Memento) is a video player for learning Japanese. [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) is a media centre with a player of its own. nuvio-memento brings the way Memento works to Nuvio's player: you start Nuvio as always, and the tools are there when a video opens.
+[Memento](https://github.com/ripose-jp/Memento) is a video player for learning Japanese. [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) is a media centre with a player of its own. nuvigo brings the way Memento works to Nuvio's player: you start Nuvio as always, and the tools are there when a video opens.
 
 ## What it does
 
@@ -42,36 +42,36 @@ The second one appears when you point at its place, or always, or when paused. B
 
 ### Follows Nuvio
 
-New versions of Nuvio are downloaded while you watch, and used from the next start. Your installed Nuvio is never modified. Each new version is first [checked](https://github.com/delfostdev/nuvigo/actions/workflows/ci.yml) with the study tools. If it changes too much for them, the last one that works stays in use until nuvio-memento has an update for it, which installs itself as well.
+New versions of Nuvio are downloaded while you watch, and used from the next start. Your installed Nuvio is never modified. Each new version is first [checked](https://github.com/delfostdev/nuvigo/actions/workflows/ci.yml) with the study tools. If it changes too much for them, the last one that works stays in use until nuvigo has an update for it, which installs itself as well.
 
 ## Install
 
 **Linux**
 
 ```sh
-curl -fLo nuvio-memento https://github.com/delfostdev/nuvigo/releases/latest/download/nuvio-memento-linux-x86_64
-chmod +x nuvio-memento && ./nuvio-memento install
+curl -fLo nuvigo https://github.com/delfostdev/nuvigo/releases/latest/download/nuvigo-linux-x86_64
+chmod +x nuvigo && ./nuvigo install
 ```
 
-**Windows**: download [nuvio-memento-windows-x86_64.exe](https://github.com/delfostdev/nuvigo/releases/latest/download/nuvio-memento-windows-x86_64.exe) and open it. Windows warns about programs it does not know yet: choose *More info*, then *Run anyway*.
+**Windows**: download [nuvigo-windows-x86_64.exe](https://github.com/delfostdev/nuvigo/releases/latest/download/nuvigo-windows-x86_64.exe) and open it. Windows warns about programs it does not know yet: choose *More info*, then *Run anyway*.
 
 **macOS**, with `arm64` for Apple chips or `x86_64` for Intel
 
 ```sh
-curl -fLo nuvio-memento https://github.com/delfostdev/nuvigo/releases/latest/download/nuvio-memento-macos-arm64
-chmod +x nuvio-memento && ./nuvio-memento install
+curl -fLo nuvigo https://github.com/delfostdev/nuvigo/releases/latest/download/nuvigo-macos-arm64
+chmod +x nuvigo && ./nuvigo install
 ```
 
 On Windows and macOS, only automatic checks have used it so far. If something is off there, please open an [issue](https://github.com/delfostdev/nuvigo/issues).
 
-Now start **Nuvio** from the menu, or **Nuvio Memento** on Windows and macOS. If you do not have Nuvio yet, it is downloaded. Open a video with Japanese subtitles and point at a word: the first time, you are offered the dictionaries JMdict and KANJIDIC.
+Now start **Nuvio** from the menu, or **Nuvigo** on Windows and macOS. If you do not have Nuvio yet, it is downloaded. Open a video with Japanese subtitles and point at a word: the first time, you are offered the dictionaries JMdict and KANJIDIC.
 
 The file you downloaded has a few more commands, which you type in a terminal:
 
 ```sh
-./nuvio-memento import-memento    # take over the dictionaries, settings and Anki profiles of Memento
-./nuvio-memento doctor            # check the setup, Anki included
-./nuvio-memento uninstall         # put everything back
+./nuvigo import-memento    # take over the dictionaries, settings and Anki profiles of Memento
+./nuvigo doctor            # check the setup, Anki included
+./nuvigo uninstall         # put everything back
 ```
 
 ## Settings
@@ -106,4 +106,4 @@ agent/build.sh && cargo build --release
 - JMdict and KANJIDIC are from the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html), packaged by [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
 - The pictures show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
-nuvio-memento is a project of its own, not affiliated with Nuvio or Memento. [GPL-3.0-or-later](LICENSE).
+nuvigo is a project of its own, not affiliated with Nuvio or Memento. [GPL-3.0-or-later](LICENSE).

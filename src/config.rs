@@ -243,7 +243,7 @@ pub struct Updates {
 
 section!(Ocr { command: Vec<String> });
 
-/// For whoever repairs nuvio-memento. It is not in the default file, because nobody else needs it.
+/// For whoever repairs Nuvigo. It is not in the default file, because nobody else needs it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Developer {

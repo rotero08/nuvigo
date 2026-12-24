@@ -1,4 +1,4 @@
-package nuviomemento.page
+package study.page
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -75,7 +75,7 @@ internal fun fontNamed(name: String): FontFamily? = runCatching {
     if (name.isBlank()) null else FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL)?.let { FontFamily(Typeface(it)) }
 }.getOrNull()
 
-// ---- Keys, with the names that `readKeys` in assets/web/memento.js understands ----
+// ---- Keys, with the names that `readKeys` in assets/web/study.js understands ----
 
 private val KEYS = mapOf(
     KeyEvent.VK_SPACE to "Space", KeyEvent.VK_ENTER to "Enter", KeyEvent.VK_TAB to "Tab", KeyEvent.VK_BACK_SPACE to "Backspace",

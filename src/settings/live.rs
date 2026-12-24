@@ -32,7 +32,7 @@ impl Drop for Home {
 
 /// With this text in the config file, and without looking for what the computer has.
 fn home(name: &str, text: &str) -> Home {
-    let folder = std::env::temp_dir().join(format!("nuvio-memento-test-{}-{name}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("nuvigo-test-{}-{name}", std::process::id()));
     let place = |n: &str| folder.join(n);
     let paths = Paths { config: place("config"), data: place("data"), cache: place("cache"), run: place("run") };
     paths.create().unwrap();
@@ -403,12 +403,12 @@ async fn newer_versions_are_offered() {
         (note("updates.version.self"), note("updates.version.nuvio"), offer)
     };
     let newest = "This is the newest version.".to_string();
-    // This copy of nuvio-memento was not installed, so it is not replaced.
+    // This copy of Nuvigo was not installed, so it is not replaced.
     let elsewhere = format!("0.1.9 is out. Get it from {}/releases.", env!("CARGO_PKG_REPOSITORY"));
     assert_eq!(look(Available("0.1.9".into()), Available(new())).await, (elsewhere, "0.1.46-beta is out.".into(), Some("Nuvio 0.1.46-beta".into())));
     let ready = "0.1.46-beta is ready and will be used from the next start.".to_string();
     assert_eq!(look(Current, Ready(new())).await, (newest.clone(), ready, None));
-    let waits = "0.1.46-beta is out. It is used once nuvio-memento has been checked with it.".to_string();
+    let waits = "0.1.46-beta is out. It is used once Nuvigo has been checked with it.".to_string();
     assert_eq!(look(Current, Waiting(new())).await, (newest.clone(), waits, None));
     home.done(json!({"do": "set", "id": "nuvio.path", "value": home.folder.to_str().unwrap()})).await;
     let (_, note, offer) = look(Current, Available(new())).await;

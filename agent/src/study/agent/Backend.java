@@ -1,4 +1,4 @@
-package nuviomemento.agent;
+package study.agent;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -7,19 +7,19 @@ import java.net.Proxy;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
-/** The local nuvio-memento process that started Nuvio. Reached over loopback with a secret in the URL. */
+/** The local Nuvigo process that started Nuvio. Reached over loopback with a secret in the URL. */
 final class Backend {
     static String base;
     static String ipcPrefix;
-    static final boolean HIDE_NUVIO_UPDATER = "1".equals(System.getenv("NUVIO_MEMENTO_HIDE_UPDATER"));
+    static final boolean HIDE_NUVIO_UPDATER = "1".equals(System.getenv("STUDY_TOOLS_HIDE_UPDATER"));
     /** Off after our pages in Nuvio's settings failed in this version of Nuvio. */
-    static final boolean SETTINGS = !"off".equals(System.getenv("NUVIO_MEMENTO_SETTINGS"));
+    static final boolean SETTINGS = !"off".equals(System.getenv("STUDY_TOOLS_SETTINGS"));
 
     private Backend() {}
 
     static boolean configure() {
-        base = System.getenv("NUVIO_MEMENTO_URL");
-        ipcPrefix = System.getenv("NUVIO_MEMENTO_IPC");
+        base = System.getenv("STUDY_TOOLS_URL");
+        ipcPrefix = System.getenv("STUDY_TOOLS_IPC");
         return base != null && base.startsWith("http://127.0.0.1:") && ipcPrefix != null && !ipcPrefix.isEmpty();
     }
 

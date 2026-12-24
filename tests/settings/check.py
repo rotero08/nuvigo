@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts the real Nuvio with this build of nuvio-memento and uses the study tools in Nuvio's own settings.
+"""Starts the real Nuvio with this build of Nuvigo and uses the study tools in Nuvio's own settings.
 
     agent/build.sh && cargo build
     python3 tests/settings/check.py                          the newest Nuvio that the player check has downloaded
@@ -35,9 +35,9 @@ from driver import until  # noqa: E402
 
 OUT = ROOT / "target" / "settings-check"
 WINDOWS, LINUX = os.name == "nt", sys.platform.startswith("linux")
-PROGRAM = ROOT / "target" / "debug" / ("nuvio-memento.exe" if WINDOWS else "nuvio-memento")
+PROGRAM = ROOT / "target" / "debug" / ("nuvigo.exe" if WINDOWS else "nuvigo")
 PROBE = ROOT / "agent" / "build" / "probe.jar"
-OURS, WIDE, NARROW = "Study tools", (1280, 720), (900, 720)
+NAME, OURS, WIDE, NARROW = "Nuvigo", "Study tools", (1280, 720), (900, 720)
 # A page of ours, a row that is only there, and a switch.
 PAGE, ON_PAGE, SWITCH = "Popup", "Width", "popup.show-conjugation"
 CATEGORIES = ["You", "Look", "Media", "Services", "System"]
@@ -104,10 +104,10 @@ class Nuvio:
         left_out = ("WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_BIN_HOME", "XDG_CURRENT_DESKTOP") if LINUX else ()
         environment = {name: value for name, value in os.environ.items() if name not in left_out} | {
             "HOME": str(home),
-            "NUVIO_MEMENTO_HOME": str(self.mod),
-            "NUVIO_MEMENTO_DEBUG": "1",
-            "NUVIO_MEMENTO_ALONE": "1",
-            "NUVIO_MEMENTO_GITHUB": "http://127.0.0.1:9",
+            "STUDY_TOOLS_HOME": str(self.mod),
+            "STUDY_TOOLS_DEBUG": "1",
+            "STUDY_TOOLS_ALONE": "1",
+            "STUDY_TOOLS_GITHUB": "http://127.0.0.1:9",
             "JAVA_TOOL_OPTIONS": f'"-Duser.home={home}" "-javaagent:{PROBE}={self.port}"',
         }
         if WINDOWS:
@@ -121,9 +121,10 @@ class Nuvio:
         self.process = subprocess.Popen([*command, PROGRAM, "run"], env=environment, stdout=self.log, stderr=self.log, start_new_session=True, cwd=self.out)
         self.wide = True
         self.hands = driver.Real(self.display.name) if LINUX else Played(self.ask)
+        self.real = self.hands
         if LINUX and simulated:
-            self.hands, real = Played(self.ask), self.hands
-            self.hands.fill, self.hands.picture = real.fill, real.picture
+            self.hands = Played(self.ask)
+            self.hands.fill, self.hands.picture = self.real.fill, self.real.picture
 
     def ask(self, line):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as caller:
@@ -309,6 +310,26 @@ def entry():
     check("and its pages open", works(), seen)
 
 
+def brand():
+    """An app with a name and a logo of its own, also for the system. Nuvio may be installed next to it."""
+    title, icon = json.loads(nuvio.ask("brand"))
+    check("the window has our name", title == NAME, title)
+    check("and our icon", icon)
+    if LINUX:
+        check("a task bar knows it from Nuvio", nuvio.real.class_of_window() == NAME.lower(), nuvio.real.class_of_window)
+    nuvio.click("System") if nuvio.wide else nuvio.scroll("About")
+    credit = until(lambda: next((n["box"] for n in nuvio.screen() if n["text"].startswith("Made with")), None))
+    if nuvio.hands.real:
+        left, top, right, _ = map(int, credit)
+        logo = (left, top - 45, right, top - 5)
+        check("Nuvio shows our logo", until(lambda: nuvio.hands.share(logo, (255, 84, 104), 40) > 0.004), lambda: nuvio.hands.share(logo, (255, 84, 104), 40))
+    nuvio.start()
+    nuvio.click("Appearance") if nuvio.wide else (nuvio.scroll("Appearance"), nuvio.click("Appearance"))
+    until(lambda: nuvio.shows("Back", "AMOLED Black"))
+    # It would change the shortcuts of Nuvio.
+    check("no other icon can be chosen", not nuvio.shows("App Icon") and not nuvio.shows("APP ICON"), seen)
+
+
 def a_setting():
     """A switch on one of our pages, with the file behind it."""
     before, title = nuvio.described()["value"], nuvio.described()["title"]
@@ -393,7 +414,7 @@ def no_flag():
     raised.extend(f"flag {flag}" for flag in nuvio.flags())
     check("nothing is missing", not raised, raised)
     # Nuvio logs some of its own, for example without OpenGL. Ours have our classes in them, or nobody caught them.
-    check("no exception was thrown", not nuvio.said("at nuviomemento.") and not nuvio.said("Exception in thread"), nuvio.said_in)
+    check("no exception was thrown", not nuvio.said("at study.") and not nuvio.said("Exception in thread"), nuvio.said_in)
 
 
 def mistakes():
@@ -405,7 +426,7 @@ def mistakes():
     nuvio.resize(NARROW)
     nuvio.our_page()
     nuvio.scroll(nuvio.described()["title"])
-    assert nuvio.ask("break nuviomemento.page.Settings set") == "1", "the page has no method Settings.set any more"
+    assert nuvio.ask("break study.page.Settings set") == "1", "the page has no method Settings.set any more"
     nuvio.press(*(place := nuvio.switch()["box"]))
     check("a mistake after a click closes the page", until(theirs), seen)
     # Now one of Nuvio's rows is under the mouse. An exception could leave the button down for Compose.
@@ -414,18 +435,18 @@ def mistakes():
     check("and clicks on nothing else", theirs(), seen)
     check("it can be opened again", nuvio.offers_ours() and not nuvio.flags(), nuvio.flags)
     nuvio.resize(size)
-    assert nuvio.ask("break nuviomemento.page.StudyToolsKt Pages") == "1", "the page has no function Pages any more"
+    assert nuvio.ask("break study.page.StudyToolsKt Pages") == "1", "the page has no function Pages any more"
     nuvio.ours()
     check("a mistake while drawing raises the flag", until(lambda: any(f.startswith("settings: ") for f in nuvio.flags()), 8), nuvio.flags)
     check("and leaves Nuvio's settings alone", until(theirs) and not nuvio.offers_ours(), seen)
     check("which still work", works(), seen)
     nuvio.tab("Home")
     check("like all of Nuvio", until(lambda: nuvio.shows("No content sources")), seen)
-    check("the log has what was thrown", nuvio.said("at nuviomemento."), nuvio.said_in)
+    check("the log has what was thrown", nuvio.said("at study."), nuvio.said_in)
 
 
 def end_with(method, where):
-    assert nuvio.ask(f"break nuviomemento.page.{method}") == "1", f"the page has no {method} any more"
+    assert nuvio.ask(f"break study.page.{method}") == "1", f"the page has no {method} any more"
     nuvio.ours()
     check(f"a mistake {where} raises the flag", until(lambda: nuvio.flags(), 8), nuvio.flags)
     check("and Nuvio goes on without our pages", until(lambda: not nuvio.offers_ours()) and works(), seen)
@@ -477,7 +498,7 @@ def something_missing():
     check("in a narrow window as well", works() and not nuvio.offers_ours(), seen)
 
 
-FIRST = [entry, a_setting, keyboard, search, another_tab, narrow, no_flag, mistakes]
+FIRST = [brand, entry, a_setting, keyboard, search, another_tab, narrow, no_flag, mistakes]
 # These need the layout with the categories. GitHub's smallest displays have no room for it.
 WIDE_ONLY = [entry, keyboard]
 

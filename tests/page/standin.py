@@ -1,4 +1,4 @@
-"""Stands in for nuvio-memento: describes made-up settings of every kind and keeps what is changed. Remembers all requests."""
+"""Stands in for nuvigo: describes made-up settings of every kind and keeps what is changed. Remembers all requests."""
 import copy
 import json
 import threading
@@ -81,7 +81,7 @@ PAGES = [
                 dictionary("JMdict", "312,000 words"), dictionary("KANJIDIC", "13,108 kanji"), dictionary("Made-up names", "20 names", on=False), dictionary("Made-up frequency", "9 frequencies"),
             ], "add": item("action", "dictionaries.add", "Add dictionaries", note="Files of the kind that Yomitan reads, .zip", request={"do": "add", "id": "dictionaries"})},
         ]),
-        ("more", "Folder", None, [item("info", "dictionaries.folder", "Kept in", "/home/somebody/.local/share/nuvio-memento/dictionaries"), item("action", "dictionaries.open", "Folder of the dictionaries", button="Open", request={"do": "open", "what": "dictionaries"})]),
+        ("more", "Folder", None, [item("info", "dictionaries.folder", "Kept in", "/home/somebody/.local/share/nuvigo/dictionaries"), item("action", "dictionaries.open", "Folder of the dictionaries", button="Open", request={"do": "open", "what": "dictionaries"})]),
     ]),
     ("anki", "Cards", "Anki, and what goes on a card", "cards", [
         ("connection", "Connection", None, [

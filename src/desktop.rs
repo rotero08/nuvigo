@@ -7,7 +7,7 @@ use anyhow::Result;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-const TITLE: &str = "Nuvio Memento";
+const TITLE: &str = "Nuvigo";
 
 /// A notification that goes away by itself.
 pub fn notify(text: &str) {
@@ -17,7 +17,7 @@ pub fn notify(text: &str) {
 
 pub fn show(text: &str) {
     #[cfg(target_os = "linux")]
-    start(Command::new("notify-send").args(["--app-name", TITLE, "--icon", "nuvio-desktop", TITLE, text]));
+    start(message().args([TITLE, text]));
     #[cfg(target_os = "macos")]
     start(Command::new("osascript").args([
         "-e",
@@ -36,6 +36,15 @@ pub fn show(text: &str) {
                       $n.ShowBalloonTip(10000, $env:NM_TITLE, $env:NM_TEXT, 'Info'); Start-Sleep 12; $n.Dispose()";
         start(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script]).env("NM_TITLE", TITLE).env("NM_TEXT", text));
     }
+}
+
+/// A notification with our name and icon.
+#[cfg(target_os = "linux")]
+fn message() -> Command {
+    let mut command = Command::new("notify-send");
+    command.args(["--app-name", TITLE, "--hint", "string:desktop-entry:nuvigo", "--icon"]);
+    command.arg(crate::install::icon().unwrap_or_else(|| "nuvigo".into()));
+    command
 }
 
 /// The reason why nothing started.
@@ -109,8 +118,8 @@ fn ask(text: &str, button: &str) -> bool {
     }
     #[cfg(target_os = "linux")]
     {
-        let mut command = Command::new("notify-send");
-        command.args(["--app-name", TITLE, "--icon", "nuvio-desktop", "--expire-time", "120000"]);
+        let mut command = message();
+        command.args(["--expire-time", "120000"]);
         let answer = said(command.arg(format!("--action=copy={button}")).args([TITLE, text]));
         answer.trim() == "copy"
     }

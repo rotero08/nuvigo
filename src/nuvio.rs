@@ -23,7 +23,7 @@ pub struct Nuvio {
     kind: Kind,
     pub path: PathBuf,
     pub version: Version,
-    /// Downloaded by nuvio-memento.
+    /// A copy of our own, downloaded by Nuvigo.
     pub managed: bool,
 }
 
@@ -66,7 +66,7 @@ impl std::fmt::Display for Version {
     }
 }
 
-/// What nuvio-memento remembers between runs.
+/// What Nuvigo remembers between runs.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -82,7 +82,7 @@ pub struct State {
     pub works: Option<Version>,
     /// Shown once in the player.
     pub news: Vec<String>,
-    /// The nuvio-memento version that raised the flags: a newer one may support more.
+    /// The Nuvigo version that raised the flags: a newer one may support more.
     pub written_by: String,
     /// The version that made the menu entry.
     pub installed: String,
@@ -134,7 +134,7 @@ pub fn find(paths: &Paths, chosen: &str) -> Vec<Nuvio> {
     let mut found: Vec<Nuvio> = Vec::new();
     let chosen = chosen.trim();
     // Development builds can leave out what is installed, to test a downloaded version.
-    let alone = cfg!(debug_assertions) && std::env::var_os("NUVIO_MEMENTO_ALONE").is_some();
+    let alone = cfg!(debug_assertions) && std::env::var_os("STUDY_TOOLS_ALONE").is_some();
     if chosen.is_empty() {
         let installed = if alone { Vec::new() } else { installed() };
         for path in managed(paths).into_iter().map(|m| m.1).chain(installed) {
@@ -153,8 +153,8 @@ pub fn find(paths: &Paths, chosen: &str) -> Vec<Nuvio> {
         let versions = state.versions.clone();
         State::change(paths, |s| s.versions = versions);
     }
-    // The newest one that works. Between equals, the user's own copy.
-    found.sort_by_key(|n| (state.is_broken(&n.version), std::cmp::Reverse(n.version.clone()), n.managed));
+    // The newest one that works. A copy of our own is never changed or removed by anybody else, so it goes first.
+    found.sort_by_key(|n| (state.is_broken(&n.version), !n.managed, std::cmp::Reverse(n.version.clone())));
     found
 }
 
@@ -184,7 +184,7 @@ fn plain(path: PathBuf) -> PathBuf {
 }
 
 fn is_us(path: &Path) -> bool {
-    path.file_stem().is_some_and(|n| n.to_string_lossy().starts_with("nuvio-memento"))
+    path.file_stem().is_some_and(|n| ["nuvigo", "nuvio-memento"].iter().any(|us| n.to_string_lossy().starts_with(us)))
 }
 
 pub fn managed_folder(paths: &Paths) -> PathBuf {
@@ -384,11 +384,6 @@ impl Nuvio {
         let mut command = tokio::process::Command::from(command);
         command.kill_on_drop(true);
         Ok(command)
-    }
-
-    /// The Flatpak keeps its settings apart, so no other copy can take its place.
-    pub fn is_flatpak(&self) -> bool {
-        self.kind == Kind::Flatpak
     }
 
     pub fn place(&self) -> String {

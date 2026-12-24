@@ -111,7 +111,7 @@ class Site:
 
     def __init__(self):
         self.asked, self.releases = [], []
-        # A new version of nuvio-memento: the file, and the list with it. And what the checks on GitHub said.
+        # A new version of nuvigo: the file, and the list with it. And what the checks on GitHub said.
         self.newer, self.own, self.checked = None, [], {}
         outer = self
 
@@ -129,7 +129,7 @@ class Site:
                     self.answer(outer.newer.read_bytes(), "application/octet-stream")
                 elif path == "/checked":
                     self.answer(outer.checked)
-                elif path.endswith("/nuvio-memento/releases"):
+                elif path.endswith("/nuvigo/releases"):
                     self.answer(outer.own)
                 elif path.endswith("/releases"):
                     self.answer(outer.releases)

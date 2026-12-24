@@ -1,4 +1,4 @@
-//! Key combinations, read the same way as in the player page (`readKeys` in memento.js).
+//! Key combinations, read the same way as in the player page (`readKeys` in study.js).
 
 use anyhow::{Result, bail};
 

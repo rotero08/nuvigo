@@ -669,6 +669,6 @@ disabled = ["JMdict"]
         }
         assert_eq!(sentence("cards are off"), "Cards are off.");
         assert_eq!(sentence("config.toml: \"a.b\" is not a setting"), "config.toml: \"a.b\" is not a setting.");
-        assert_eq!(sentence("nuvio-memento 0.1.3 is out"), "nuvio-memento 0.1.3 is out.");
+        assert_eq!(sentence("Nuvigo 0.1.3 is out"), "Nuvigo 0.1.3 is out.");
     }
 }

@@ -1,4 +1,4 @@
-package nuviomemento.page
+package study.page
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement

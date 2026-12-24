@@ -20,17 +20,23 @@ fn run_of(home: &Path) -> PathBuf {
         return run;
     }
     let hash = hex::encode(sha2::Sha256::digest(home.as_os_str().as_encoded_bytes()));
-    dirs::runtime_dir().unwrap_or_else(std::env::temp_dir).join(format!("nuvio-memento-{}", &hash[..8]))
+    dirs::runtime_dir().unwrap_or_else(std::env::temp_dir).join(format!("nuvigo-{}", &hash[..8]))
 }
 
 impl Paths {
     pub fn find() -> Result<Self> {
-        // Everything in one folder, for tests and portable copies.
-        if let Some(home) = std::env::var_os("NUVIO_MEMENTO_HOME").filter(|h| !h.is_empty()) {
-            let home = std::path::absolute(PathBuf::from(home))?;
-            return Ok(Self { config: home.join("config"), data: home.join("data"), cache: home.join("cache"), run: run_of(&home) });
-        }
-        let name = "nuvio-memento";
+        let Some(home) = Self::portable() else { return Self::named("nuvigo") };
+        let home = std::path::absolute(home)?;
+        Ok(Self { config: home.join("config"), data: home.join("data"), cache: home.join("cache"), run: run_of(&home) })
+    }
+
+    /// Everything in one folder, for tests and portable copies.
+    pub fn portable() -> Option<PathBuf> {
+        std::env::var_os("STUDY_TOOLS_HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+    }
+
+    /// The usual folders for a program with this name.
+    pub fn named(name: &str) -> Result<Self> {
         let config = dirs::config_dir().context("no config folder")?.join(name);
         let data = dirs::data_local_dir().context("no data folder")?.join(name);
         let cache = dirs::cache_dir().context("no cache folder")?.join(name);
