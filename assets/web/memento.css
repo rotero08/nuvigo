@@ -302,7 +302,7 @@
 .settings :is(.setting, .page, .record) { scroll-margin: 12px 0; }
 @keyframes appear { from { opacity: 0; } }
 .options { position: relative; display: flex; flex-direction: column; gap: 2px; max-height: 296px; margin: 0 -6px; padding: 0 2px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .3) transparent; }
-.settings .option { flex: none; display: flex; flex-direction: column; justify-content: center; min-height: 38px; padding: 8px 10px; border-radius: 10px; text-align: left; font-size: 14px; content-visibility: auto; contain-intrinsic-height: auto 38px; overflow-wrap: anywhere; }
+.settings .option { flex: none; display: flex; flex-direction: column; justify-content: center; min-height: 38px; padding: 8px 10px; border-radius: 10px; text-align: left; font-size: 14px; content-visibility: auto; contain-intrinsic-height: auto 22px; overflow-wrap: anywhere; }
 .settings .option:hover { background: var(--box); }
 .settings .option[aria-selected=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .option small { color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 400; }

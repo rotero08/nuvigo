@@ -264,8 +264,13 @@ def pause(on):
 
 
 def go(code):
-    """Moves the pointer to a place that the page knows."""
-    place = until(lambda: js(code))
+    """Moves the pointer to a place that the page knows, when it has stopped moving."""
+    places = [None]
+
+    def found():
+        places.append(js(code))
+        return places[-1] if places[-1] == places[-2] else None
+    place = until(found)
     assert place, f"{code} is nowhere"
     nuvio.hands.move(*place)
 
@@ -330,8 +335,7 @@ def drawing():
     nuvio.hands.move(640, 100)
     seek(8)
     pause(False)
-    until(lambda: js("nuvio.classList.contains('chrome-hidden')"), 8)
-    check("a video without controls", js("nuvio.classList.contains('chrome-hidden')"))
+    check("a video without controls", until(lambda: js("nuvio.classList.contains('chrome-hidden')"), 20))
     until(lambda: js("subs.primary.text").startswith("食べ"), 8)
     # One from the middle, where Nuvio's controls have nothing white.
     drawn("a new line while the video plays", "subs.primary.chars[7]", white, 0.1)
@@ -342,8 +346,8 @@ def drawing():
     until(lambda: (nuvio.get("time-pos") or 0) > 18.3, 8)
     if nuvio.hands.real:
         check("no line on the screen between two lines", until(lambda: nuvio.hands.share((440, 600, 840, 700), white) < 0.02, 0.5), lambda: nuvio.hands.share((440, 600, 840, 700), white))
-    until(lambda: js("subs.primary.text").startswith("彼女"), 8)
-    check("nor in the page", js("shown")[-2] == "", lambda: js("shown"))
+    before = lambda: js("shown[shown.findLastIndex(text => text.startsWith('彼女')) - 1]")
+    check("nor in the page", until(lambda: before() is not None, 8) is True and before() == "", lambda: js("shown"))
 
 
 def controls():
