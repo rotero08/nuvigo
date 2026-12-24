@@ -351,6 +351,8 @@ def commands(page):
     page.start("Keys")
     none, add = page.reach("Nothing here yet"), page.reach("Add a command")
     report("an empty list fills its card", none["right"] - none["left"] > 800, none)
+    gap = page.hands.share((none["left"] - 6, none["y"], none["left"] - 4, add["y"]), (13, 13, 13), away=4)
+    report("which is in one piece", gap == 0, gap)
     page.click("Add a command")
     page.write("screenshot")
     page.hands.key("Return")
