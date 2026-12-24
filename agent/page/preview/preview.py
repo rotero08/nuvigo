@@ -149,8 +149,15 @@ class Preview:
     def picture(self, name):
         self.hands.picture(OUT / f"{name}.png")
 
+    def ready(self):
+        """Waits until a field has the focus, as somebody would who looks before typing."""
+        end = time.monotonic() + 3
+        while time.monotonic() < end and not any(n.get("typing") for n in self.tree()):
+            time.sleep(0.05)
+
     def write(self, text):
         """Types any text that the keyboard has."""
+        self.ready()
         x11, display = self.hands.x11, self.hands.display
         x11.XkbKeycodeToKeysym.restype = ctypes.c_ulong
         for letter in text:
