@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Uses the settings page with a real mouse and keyboard on a hidden display, and looks at what is saved.
 
-    python3 agent/page/preview/check.py --nuvio DIR                     with this build of nuvio-memento and its config file
-    python3 agent/page/preview/check.py --nuvio DIR --standin           what a program can do wrong, played by standin.py
-    python3 agent/page/preview/check.py --nuvio DIR --only keys colours
-    python3 agent/page/preview/check.py --nuvio DIR --built             does not compile the page again
+    python3 tests/page/check.py --nuvio DIR                     with this build of nuvio-memento and its config file
+    python3 tests/page/check.py --nuvio DIR --standin           what a program can do wrong, played by standin.py
+    python3 tests/page/check.py --nuvio DIR --only keys colours
+    python3 tests/page/check.py --nuvio DIR --built             does not compile the page again
 
 DIR is an unpacked Nuvio. Fails with an exit code."""
 import argparse

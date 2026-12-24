@@ -20,7 +20,9 @@ python3 tests/settings/check.py                 # the pages in Nuvio's own setti
 
 `agent/build.sh` downloads the Kotlin compiler and the Nuvio that the settings pages are compiled against into `.toolchain`, about 300 MB. `KOTLIN` in `agent/build.py` has to be the version that Nuvio was built with.
 
-The **player check** is the proof for anything that touches Nuvio. It plays a test video in the real Nuvio, with a home, a display and an Anki of its own, so the user's Nuvio account, settings and cards stay out of it. It takes about two minutes, or 45 seconds as `--part 1/3`, `2/3` and `3/3` side by side, and fails with an exit code. The **settings check** does the same for our pages in Nuvio's settings. Add a check for whatever you repair.
+The **player check** is the proof for anything that touches Nuvio. It plays a test video in the real Nuvio, with a home, a display and an Anki of its own, so the user's Nuvio account, settings and cards stay out of it. It takes about two minutes, or 45 seconds as `--part 1/3`, `2/3` and `3/3` side by side, and fails with an exit code. The **settings check** does the same for our pages in Nuvio's settings: how they are reached, and that no mistake in them can harm Nuvio. Add a check for whatever you repair.
+
+What the pages do with every kind of setting is checked faster in a window of their own, on Linux: `python3 tests/page/check.py --nuvio PATH`, and once more with `--standin`, where the program makes mistakes. `tests/page/preview.py` takes pictures of all pages, in each of Nuvio's themes.
 
 To look around: `--keep` leaves Nuvio open, and `--js 'popup.open'` in a second terminal runs code in its page, with every name of `memento.js` in reach. Pictures, Nuvio's output and the log are in `target/player-check`.
 
