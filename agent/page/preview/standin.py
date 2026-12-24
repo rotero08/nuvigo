@@ -130,6 +130,13 @@ WORD = choices(
 )
 
 
+class Quiet(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, *_):
+        """The window closes in the middle of a long poll."""
+
+
 class StandIn:
     def __init__(self):
         self.requests, self.jobs, self.notices, self.revision = [], [], [], 1
@@ -155,8 +162,7 @@ class StandIn:
         self.url = f"http://127.0.0.1:{self.port}/secret"
 
     def start(self):
-        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), self.handler)
-        self.server.daemon_threads = True
+        self.server = Quiet(("127.0.0.1", self.port), self.handler)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 

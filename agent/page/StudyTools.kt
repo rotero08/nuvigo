@@ -65,7 +65,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -227,7 +226,7 @@ private fun LazyListScope.news(described: Described?, wide: Boolean) {
                 description = "These settings come from nuvio-memento, the program that starts Nuvio. If this stays, close Nuvio and open it again.",
                 icon = Icons.Rounded.CloudOff,
                 isTablet = wide,
-                trailingContent = { Text("Try again", color = MaterialTheme.nuvio.colors.accent, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium) },
+                trailingContent = { Strong("Try again") },
                 onClick = Settings::tryAgain,
             )
         }

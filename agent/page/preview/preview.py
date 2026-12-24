@@ -5,6 +5,7 @@
     python3 agent/page/preview/preview.py --nuvio DIR OCEAN black narrow       in one of Nuvio's themes, on black, in the narrow layout
     python3 agent/page/preview/preview.py --nuvio DIR --real                   with this build of nuvio-memento instead of made-up settings
     python3 agent/page/preview/preview.py --nuvio DIR --do click:Popup picture:popup key:Escape type:word at:640,300 scroll:5 wait:1
+                                                                               (click takes the last one with that text, first the first one)
     python3 agent/page/preview/preview.py --nuvio DIR nuvio --do click:Layout picture:nuvio-layout         Nuvio's own settings
 
 DIR is an unpacked Nuvio. The page is compiled first, unless --built is there. Needs .toolchain/jdk and .toolchain/kotlinc.
@@ -164,6 +165,8 @@ class Preview:
         what, _, more = step.partition(":")
         if what == "click":
             self.click(more, last=True)
+        elif what == "first":
+            self.click(more)
         elif what == "at":
             self.hands.move(*map(int, more.split(",")))
             self.hands.click()
