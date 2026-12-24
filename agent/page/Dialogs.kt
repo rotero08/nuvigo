@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -35,7 +36,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +61,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -80,6 +84,8 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.features.settings.ThemeColorPicker
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -253,15 +259,19 @@ internal fun TextDialog(
     code: Boolean = false,
     secret: Boolean = false,
     markers: List<Choice> = emptyList(),
+    file: Wanted? = null,
     save: (String, (String?) -> Unit) -> Unit,
 ) = Dialog(title, note, close) {
     val saving = remember { Saving(close) }
     var text by remember { mutableStateOf(TextFieldValue(start, if (long) TextRange(start.length) else TextRange(0, start.length))) }
     val field = remember { FocusRequester() }
     var choosing by remember { mutableStateOf(false) }
-    // The field has the focus at first, and again when the list of markers is gone.
-    LaunchedEffect(choosing) {
-        if (choosing) return@LaunchedEffect
+    // The field has the focus at first, and again after every choice from the list of markers or in the dialog of the
+    // system. That one is a window of its own, so ours has to be the active one again before.
+    var chosen by remember { mutableStateOf(0) }
+    val window = LocalWindowInfo.current
+    LaunchedEffect(chosen) {
+        snapshotFlow { window.isWindowFocused }.first { it }
         repeat(2) { withFrameNanos { } }
         runCatching { field.requestFocus() }
     }
@@ -276,10 +286,32 @@ internal fun TextDialog(
             text = "Insert a marker", selected = false, onClick = { choosing = true },
             leading = { Icon(Icons.Rounded.Add, null, Modifier.size(MaterialTheme.nuvio.icons.md), tint = MaterialTheme.nuvio.colors.accent) },
         )
-        if (choosing) MarkerDialog(markers, { choosing = false }) { marker ->
+        if (choosing) MarkerDialog(markers, { choosing = false; chosen++ }) { marker ->
             val (from, to) = text.selection.min to text.selection.max
             text = TextFieldValue(text.text.replaceRange(from, to, marker), TextRange(from + marker.length))
         }
+    }
+    if (file != null) {
+        val scope = rememberCoroutineScope()
+        Option(
+            text = "Browse", selected = false,
+            onClick = {
+                if (!choosing) scope.launch {
+                    choosing = true
+                    val lines = text.text.lines().filter { it.isNotBlank() }
+                    runCatching { file.choose(near = lines.lastOrNull().orEmpty()) }
+                        .onSuccess { path ->
+                            // Where every line is a path, it is one more.
+                            if (path != null) text = (if (long) (lines + path).joinToString("\n") else path).let { TextFieldValue(it, TextRange(it.length)) }
+                            saving.problem = null
+                        }
+                        .onFailure { saving.problem = "No dialog for files could be opened. Write the path into the field." }
+                    choosing = false
+                    chosen++
+                }
+            },
+            leading = { Icon(Icons.Rounded.FolderOpen, null, Modifier.size(MaterialTheme.nuvio.icons.md), tint = MaterialTheme.nuvio.colors.accent) },
+        )
     }
     SaveButtons(saving, close, item, button, finish)
 }
@@ -352,11 +384,12 @@ private fun FontSample(name: String) {
     Text("永あA", Modifier.widthIn(min = 56.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.nuvio.colors.textPrimary, fontFamily = family)
 }
 
-/** Keys are recorded by pressing them. There can be several for one thing, or none. */
+/** Keys are recorded by pressing them. There can be several for one thing, or none, and some things take only one. */
 @Composable
 internal fun KeyDialog(item: Item, close: () -> Unit) = Dialog(item.title, item.note, close) {
     val tokens = MaterialTheme.nuvio
     val saving = remember { Saving(close) }
+    val single = item.json["single"].flag == true
     var keys by remember { mutableStateOf(Settings.value(item).keys) }
     // Which one is being recorded: the place in the list, or null.
     var place by remember { mutableStateOf(0.takeIf { keys.isEmpty() }) }
@@ -373,22 +406,21 @@ internal fun KeyDialog(item: Item, close: () -> Unit) = Dialog(item.title, item.
         }
     }
     Column(Modifier.focusRequester(rememberFirst()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (index in 0..keys.size) {
-            if (index == place) {
+        for (index in 0..keys.size) when {
+            index == place ->
                 Option(text = (held + "…").joinToString(" + ").takeIf { held.isNotEmpty() } ?: "Press the keys", description = "Escape cancels", selected = true, onClick = { place = null })
-            } else if (index < keys.size) {
+            index < keys.size ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Option(text = keyText(keys[index]), description = "Choose it to press other keys", selected = false, onClick = { place = index }, modifier = Modifier.weight(1f))
                     Round({ place = null; keys = keys - keys[index] }, Icons.Rounded.Close, "Remove")
                 }
-            } else {
+            !single || keys.isEmpty() ->
                 Option(
                     text = if (keys.isEmpty()) "Off. Choose this to set keys" else "Add keys",
                     selected = false,
                     onClick = { place = index },
                     leading = { Icon(Icons.Rounded.Add, null, Modifier.size(tokens.icons.md), tint = tokens.colors.accent) },
                 )
-            }
         }
     }
     SaveButtons(saving, close, item) { place = null; saving.start { Settings.set(item, JsonArray(keys.map(::JsonPrimitive)), it) } }
