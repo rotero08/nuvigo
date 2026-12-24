@@ -214,6 +214,18 @@ async fn a_file_with_mistakes() {
     home.read_config();
     home.done(json!({"do": "start-over"})).await;
     assert!(home.text().starts_with(DEFAULT) && home.config().develops() && home.config().popup.width == 500);
+
+    // Every time is kept, also what is no text for us.
+    let latin = b"[popup]\nwidth = 600 # m\xeda\n";
+    std::fs::write(home.paths.config_file(), latin).unwrap();
+    let answer = home.done(json!({"do": "start-over"})).await;
+    assert!(answer["message"].as_str().unwrap().ends_with("config.before-reset-3.toml"), "{answer}");
+    let kept = |name: &str| std::fs::read(home.paths.config.join(name)).unwrap();
+    assert_eq!((kept("config.before-reset.toml"), kept("config.before-reset-2.toml")), (broken.into_bytes(), own.as_bytes().to_vec()));
+    assert_eq!(kept("config.before-reset-3.toml"), latin);
+    let answer = home.done(json!({"do": "start-over"})).await;
+    assert_eq!(answer["message"], "Everything is as at the start already");
+    assert!(!home.paths.config.join("config.before-reset-4.toml").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

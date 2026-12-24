@@ -122,6 +122,8 @@ item! {
     code: bool,
     secret: bool,
     alpha: bool,
+    single: bool,
+    files: Option<Vec<&'static str>>,
     markers: String,
     records: Option<Vec<Record>>,
     movable: bool,
@@ -213,6 +215,12 @@ impl Item {
 
     pub fn code(mut self) -> Self {
         self.code = true;
+        self
+    }
+
+    /// The text, or the one that an action asks for, is the path of a file with one of these endings, or with any if there are none.
+    pub fn files(mut self, endings: &[&'static str]) -> Self {
+        self.files = Some(endings.to_vec());
         self
     }
 

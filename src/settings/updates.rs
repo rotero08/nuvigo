@@ -149,6 +149,8 @@ pub fn check(app: &Arc<App>, fetch: bool) -> Result<()> {
         let mut texts = Vec::new();
         for (name, outcome) in [("nuvio-memento", own), ("Nuvio", nuvio)] {
             match outcome {
+                // The notice about it stands right there, and says what that means.
+                Some(Ok(Outcome::Flagged(version, _))) => texts.push(format!("{name} {version} is not supported yet")),
                 Some(Ok(outcome)) => texts.push(outcome.tell(&app.paths, name)),
                 Some(Err(e)) => {
                     failed = true;
@@ -173,20 +175,24 @@ pub fn copy_prompt(app: &App) -> Result<()> {
     app.copy(&repair.prompt())
 }
 
-/// Everything as in the default file, also when the file has mistakes. Answers with where the old one is.
-pub fn start_over(app: &App) -> Result<String> {
+/// Everything as in the default file, also when the file has mistakes. Answers with where the old one is, if it was different.
+pub fn start_over(app: &App) -> Result<Option<String>> {
     let _one = app.changing();
     let file = app.paths.config_file();
-    let before = std::fs::read_to_string(&file).unwrap_or_default();
-    let text = records::all_defaults(&before);
-    let kept = file.with_extension("before-reset.toml");
-    if before != text {
-        std::fs::write(&kept, &before).with_context(|| format!("The old settings cannot be kept in {}, so nothing was changed", kept.display()))?;
+    // As it is: a file in another encoding cannot be read as text, and has to be kept all the same.
+    let before = match std::fs::read(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        before => before.context("The settings file cannot be read, so nothing was changed")?,
+    };
+    let text = records::all_defaults(&String::from_utf8_lossy(&before));
+    if before == text.as_bytes() {
+        return Ok(None);
     }
+    let kept = config::keep(&file, "before-reset", &before).context("The old settings cannot be kept in a file next to them, so nothing was changed")?;
     let loaded = config::parse(&text)?;
     config::write_atomic(&file, text.as_bytes()).with_context(|| format!("The settings file cannot be written: {}", file.display()))?;
     app.use_config(loaded);
-    Ok(log::without_home(&kept.display().to_string()))
+    Ok(Some(log::without_home(&kept.display().to_string())))
 }
 
 #[cfg(test)]
