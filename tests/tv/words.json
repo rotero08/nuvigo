@@ -802,5 +802,6 @@
 ["何","なん","4 pref","",999797,["several","a few","some"]],
 ["んだ","んだ","1 exp","",989700,["the expectation is that ...","the reason is that ...","the fact is that ..."]],
 ["のです","のです","exp","",999800,["the expectation is that ...","the reason is that ...","the fact is that ..."]],
-["のだ","のだ","exp","",999700,["the expectation is that ...","the reason is that ...","the fact is that ..."]]
+["のだ","のだ","exp","",999700,["the expectation is that ...","the reason is that ...","the fact is that ..."]],
+["魔王","まおう","1 n","",-200,["Satan","the Devil","the Prince of Darkness"]]
 ]

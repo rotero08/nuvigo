@@ -2,7 +2,7 @@
 // used with the buttons of the remote, a mouse and a phone.
 //   node tests/tv/check.mjs               every part, about a minute
 //   node tests/tv/check.mjs words phone   only these
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +11,7 @@ import { DICTIONARIES } from "./dictionaries.mjs";
 import { CHROMIUM, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
 
 const say = console.log.bind(console);
+mkdirSync(PICTURES, { recursive: true });
 const folder = await unpacked();
 const ROUTER = `__NUVIO_SHARED_MODULES__["js/ui/navigation/routerState.js"].Router`;
 
@@ -203,8 +204,8 @@ const parts = {
     await check.keys("up");
     await check.see("the first word is in the upper one", (s) => s.word === "魔王");
     for (const word of ["国", "魔王"]) {
-      while (word === "国" && (await check.look()).word !== "国") await check.keys("right");
-      if (word === "魔王") while ((await check.look()).word !== "魔王") await check.keys("left");
+      for (let i = 0; i < 8 && (await check.look()).word !== word; i++) await check.keys(word === "国" ? "right" : "left");
+      check.ok(`the arrows get to ${word}`, (await check.look()).word === word, await check.look());
       const free = await tv.js(`(() => { const box = NuvigoTV.state.popup.getBoundingClientRect(); return [box.bottom, ...[...document.querySelectorAll(".nuvigo-line .ASS-dialogue")].map((n) => n.getBoundingClientRect().top)]; })()`);
       check.ok(`the popup of ${word} is clear of both`, free.length === 3 && free.slice(1).every((top) => top > free[0] - 14), free);
     }
@@ -696,7 +697,8 @@ async function run(name) {
       await tv.js("NuvigoTV.set('hints', 3)");
     }
     tv.pictures = PICTURES;
-    await parts[name](check);
+    let limit;
+    await Promise.race([parts[name](check), new Promise((_, fail) => (limit = setTimeout(() => fail(new Error("it does not come to an end")), 120000)))]).finally(() => clearTimeout(limit));
   } catch (error) {
     check.failed.push(`${name}: ${error.message}`);
     await tv?.picture(`failed-${name}`).catch(() => {});
