@@ -1,0 +1,61 @@
+# An experiment on the branch "android": does Nuvio's app build here, and does AnkiDroid work on an Android TV?
+# Nothing in it fails the run, so nobody gets an email. The answers are in the files that it leaves.
+name: Android
+
+on:
+  push:
+    branches: [android]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plain:
+    name: ${{ matrix.app }} as it is
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: NuvioTV, tag: 1.1.1, task: ":app:assembleFullDebug" }
+          - { app: NuvioMobile, tag: 1.0.1, task: ":androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: NuvioMedia/${{ matrix.app }}
+          ref: ${{ matrix.tag }}
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+      - continue-on-error: true
+        run: |
+          set -o pipefail
+          touch local.properties local.dev.properties
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -alias test -keypass android -dname CN=Test -keyalg RSA -keysize 2048 -validity 100
+          export NUVIO_RELEASE_STORE_FILE="$RUNNER_TEMP/test.jks" NUVIO_RELEASE_KEY_ALIAS=test NUVIO_RELEASE_KEY_PASSWORD=android NUVIO_RELEASE_STORE_PASSWORD=android
+          [ ! -f native/usenet/scripts/fetch_prebuilts.py ] || python3 native/usenet/scripts/fetch_prebuilts.py
+          free -m; time ./gradlew ${{ matrix.task }} --stacktrace 2>&1 | tail -80 | tee result.txt
+          find . -name '*.apk' -size +1M | xargs ls -la | tee -a result.txt
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: "plain-${{ matrix.app }}", path: result.txt, retention-days: 7 }
+
+  anki:
+    name: AnkiDroid on an Android TV
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash tests/android/anki.sh
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: anki, path: out, retention-days: 7 }
