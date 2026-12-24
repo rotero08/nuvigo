@@ -62,11 +62,11 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 
 ## The TV version
 
-`tv/` makes Nuvigo for Samsung TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, a short dictionary in the package.
+`tv/` makes Nuvigo for Samsung TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, short dictionaries in the package.
 
 - `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools.
 - `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
-- `tv/dictionaries.py` makes the dictionary from those that Nuvigo has on this computer. Some of them are not free to share, so releases for others are built without.
+- `tv/dictionaries.py` shortens the dictionaries that Nuvigo has on this computer. JMdict says which words there are, and the others explain them when they are chosen on the TV. Some of them are not free to share, so releases for others are built without.
 
 ```sh
 python3 tv/dictionaries.py target/tv/dict    # after a change in it
@@ -88,6 +88,7 @@ What a TV does and the stand-in may not show:
 - Subtitles from inside a file come once, with their time and a zero at the end, and that time goes on during a pause.
 - An app that runs already gets a new link without an `appcontrol` event.
 - Class names without `nuvigo-` meet Nuvio's own styles.
+- Styled subtitles draw two lines as two texts more often than not, each on a layer of its own and in any order.
 
 ## Rules
 

@@ -1,6 +1,7 @@
 // Choosing words of a subtitle with the remote, and the popup with their meanings.
 //
-// Up pauses the video and marks the first word, left and right go through the line, OK or Back goes on.
+// Up marks the first word, left and right go through the line, OK or Back goes on. The video waits, unless the
+// user wants it to go on: then the marked line makes room for the next ones.
 // The line that is marked is a copy of the one that Nuvio has drawn, so it looks the same and stays there
 // for as long as it is needed. Lines are split and looked up when they appear, not when a key is pressed.
 (() => {
@@ -37,11 +38,27 @@
   const boxes = () => ["playerHtmlSubtitles", "playerAssSubtitles"].map((id) => document.getElementById(id)).filter(Boolean);
   const shown = (box) => !box.classList.contains("hidden");
 
+  /** The groups from top to bottom, where two of them are lines of one subtitle: files list either one first. */
+  function groups(box) {
+    const all = [...box.querySelectorAll(GROUPS)];
+    if (all.length < 2 || all.length > 8) return all;
+    const at = new Map(all.map((g) => [g, g.getBoundingClientRect()]));
+    for (let i = 1; i < all.length; i++) {
+      for (let k = i; k > 0; k--) {
+        const [upper, lower] = [at.get(all[k]), at.get(all[k - 1])];
+        const gap = lower.top - upper.bottom;
+        if (upper.top >= lower.top || Math.abs(gap) > Math.min(upper.height, lower.height) * 0.6 || upper.left > lower.right || upper.right < lower.left) break;
+        [all[k - 1], all[k]] = [all[k], all[k - 1]];
+      }
+    }
+    return all;
+  }
+
   /** The text of a drawn subtitle, and where each piece of it is. */
   function read(box) {
     const pieces = [];
     let text = "";
-    for (const group of box.querySelectorAll(GROUPS)) {
+    for (const group of groups(box)) {
       if (text) text += "\n";
       const walker = document.createTreeWalker(group, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -112,6 +129,7 @@
           const last = lines[lines.length - 1];
           if (last?.box === box && !shown(box)) last.gone ??= seconds();
           remember(box);
+          arrange();
         });
       });
       observer.observe(box, { childList: true, subtree: true });
@@ -139,7 +157,7 @@
 
   // ---- Choosing ----
 
-  const state = { open: false, line: null, at: 0, layer: null, popup: null, scroll: 0, paused: false, returning: false };
+  const state = { open: false, line: null, at: 0, layer: null, popup: null, scroll: 0, paused: false, returning: false, lift: 0 };
   study.state = state;
   study.lines = lines;
 
@@ -205,7 +223,7 @@
     requestAnimationFrame(() =>
       setTimeout(() => {
         if (state.layer !== layer || !inPlayer()) return;
-        if (!state.paused && !paused()) player.togglePause({ focusControls: false });
+        if (study.settings.pause && !state.paused && !paused()) player.togglePause({ focusControls: false });
         settle();
       }),
     );
@@ -226,6 +244,9 @@
     state.popup.classList.add("empty");
     state.copy?.remove();
     state.copy = line.copy.cloneNode(true);
+    state.words = null;
+    state.at = 0;
+    state.lift = 0;
     state.layer.prepend(state.copy);
     if (!line.tokens) await split(line);
     if (!state.open || state.line !== line) return;
@@ -235,6 +256,7 @@
     // A pointer can mean any word, also one that the arrows pass over.
     const index = typeof at === "function" ? at() : at === "rare" ? rarest(line, stops) : at === "last" ? stops[stops.length - 1] : stops[at];
     choose(line.tokens[index] ? index : stops[0]);
+    arrange();
   }
 
   /** The words that left and right stop at. */
@@ -275,8 +297,8 @@
   }
 
   function choose(at) {
-    if (at === undefined) return;
-    for (const word of state.words[state.at] ?? []) word.classList.remove("on");
+    if (at === undefined || !state.words) return;
+    for (const word of state.words?.[state.at] ?? []) word.classList.remove("on");
     state.at = at;
     for (const word of state.words[at]) word.classList.add("on");
     state.popup.innerHTML = `<div class="nuvigo-body">${card(state.line.tokens[at])}</div>`;
@@ -307,10 +329,10 @@
     const before = state.paused;
     Object.assign(state, { open: false, line: null, layer: null, popup: null, copy: null, words: null, at: 0 });
     layer?.remove();
-    document.documentElement.classList.remove("nuvigo-choosing");
+    document.documentElement.classList.remove("nuvigo-choosing", "nuvigo-live");
     if (!inPlayer()) return;
     if (resume) {
-      if (study.settings.again && line) again(line);
+      if (study.settings.pause && study.settings.again && line) again(line);
       else goOn();
     } else if (before) {
       player.setControlsVisible(true, { focus: true });
@@ -381,35 +403,61 @@
     return out.join("; ");
   }
   const LINE = 54; // letters in a line of the popup, which is the same for all of its sizes
+  const ALL = 8;
 
-  const spoken = (view, reading) => (study.settings.pitch && view.pitch.length ? accent(reading, view.pitch[0]) : "");
+  const chip = (text, kind = "") => `<span class="chip ${kind}">${text}</span>`;
+  const spoken = (view, reading) => (view.pitch.length ? accent(reading, view.pitch[0]) : "");
+  /** The dictionaries that explain a word, in the order that the user wants. */
+  const parts = (view) => {
+    const main = view.main ? [{ id: view.main, language: "en", senses: view.senses }] : [];
+    const first = (part) => (part.language === study.settings.first ? 0 : 1);
+    return [...main, ...view.more].sort((a, b) => first(a) - first(b));
+  };
+  const words = (sense) => (typeof sense === "string" ? [sense] : sense.meaning);
+  const gist = (view) => words(parts(view)[0]?.senses[0] ?? "");
+
+  /** What one dictionary says. */
+  function definition(part, view, { alone, top }) {
+    const most = study.settings.meanings;
+    const japanese = part.language === "ja";
+    let senses = part.senses.slice(0, most);
+    if (japanese && most < ALL) {
+      // Two short meanings are better than a long one and a half.
+      let room = alone ? 170 : 84;
+      senses = senses.filter((text, i) => (room -= text.length) >= 0 || !i);
+    }
+    const [main] = view.senses;
+    const kinds = top && main ? [main.kind, main.note].filter(Boolean).map((text) => chip(escape(text))) : [];
+    const trace = top && view.trace.length ? `<span class="trace">${escape(view.trace.join(" « "))}</span>` : "";
+    const list = senses.map((sense, i) => {
+      if (typeof sense === "string") return `<li>${escape(sense)}</li>`;
+      const note = i && sense.note && sense.note !== main.note ? `<em>${escape(sense.note)}</em> ` : "";
+      return `<li>${note}${escape(brief(sense.meaning, (senses.length > 1 ? LINE : LINE * 2) - (note ? sense.note.length : 0)))}</li>`;
+    });
+    return (
+      `<div class="definition"><p>${kinds.join("")}${chip(escape(part.id), "dictionary")}${trace}</p>` +
+      `<ol${japanese ? ' lang="ja"' : ""}${senses.length > 1 ? "" : ' class="one"'}>${list.join("")}</ol></div>`
+    );
+  }
 
   /** The word itself. */
   function entry(view) {
     if (view.names) {
       const names = view.names.map((n) => `<li><span lang="ja">${escape(n.reading)}</span> <em>${escape(n.kind)}</em></li>`).join("");
-      return `<section><header><b lang="ja">${escape(view.word)}</b></header><ul>${names}</ul></section>`;
+      return `<section><header><div><b lang="ja">${escape(view.word)}</b></div></header><div class="definition"><p>${chip("JMnedict", "dictionary")}</p><ol class="one">${names}</ol></div></section>`;
     }
-    const { settings } = study;
     const kana = view.kana && view.reading;
+    const reading = view.reading || view.word;
+    const said = spoken(view, reading);
     // A word in kana is its own reading, so it carries the accent itself.
-    const alone = kana || !view.reading;
-    const said = spoken(view, view.reading || view.word);
-    const reading = alone ? "" : said || escape(view.reading);
-    const head = kana ? view.reading : view.word;
-    const chips = settings.frequency ? view.frequencies.map((f) => `<span>${escape(f.list)} <b>${f.number.toLocaleString("en-US")}</b></span>`).join("") : "";
-    const senses = view.senses.slice(0, settings.meanings);
-    const kinds = [...new Set([senses[0]?.kind, senses[0]?.note, view.trace.join(" ")].filter(Boolean))].join(" · ");
-    const list = senses.map((s, i) => {
-      const note = i && s.note && s.note !== senses[0].note ? `<em>${escape(s.note)}</em> ` : "";
-      return `<li>${note}${escape(brief(s.meaning, (senses.length > 1 ? LINE : LINE * 2) - (note ? s.note.length : 0)))}</li>`;
-    });
+    const above = kana ? escape(view.word) : view.reading ? said || escape(reading) : "";
+    const head = kana || !view.reading ? said || escape(reading) : escape(view.word);
+    const often = view.frequencies.map((f) => chip(`${escape(f.list)} <b>${f.number.toLocaleString("en-US")}</b>`, "frequency")).join("");
+    const listed = parts(view);
     return (
-      `<section><header>${alone && said ? `<b class="reading" lang="ja">${said}</b>` : `<b lang="ja">${escape(head)}</b>`}` +
-      (reading ? `<span class="reading" lang="ja">${reading}</span>` : "") +
-      (kana && view.word !== view.reading ? `<span class="also" lang="ja">${escape(view.word)}</span>` : "") +
-      (chips ? `<span class="chips">${chips}</span>` : "") +
-      `</header>${kinds ? `<p>${escape(kinds)}</p>` : ""}<ol${senses.length > 1 ? "" : ' class="one"'}>${list.join("")}</ol></section>`
+      `<section><header><div>${above ? `<span class="reading" lang="ja">${above}</span>` : ""}<b lang="ja"${kana || !view.reading ? ' class="reading"' : ""}>${head}</b></div>` +
+      `${often ? `<span class="chips">${often}</span>` : ""}</header>` +
+      `${listed.map((part, i) => definition(part, view, { alone: listed.length === 1, top: !i })).join("")}</section>`
     );
   }
 
@@ -421,15 +469,69 @@
     }
     const reading = view.reading || view.word;
     const word = view.word !== main.word && view.word !== reading && !view.kana ? `<b lang="ja">${escape(view.word)}</b> ` : "";
-    return `<div class="other">${word}<span class="reading" lang="ja">${spoken(view, reading) || escape(reading)}</span>${escape(brief(view.senses[0]?.meaning ?? [], 46))}</div>`;
+    return `<div class="other">${word}<span class="reading" lang="ja">${spoken(view, reading) || escape(reading)}</span>${escape(brief(gist(view), 46))}</div>`;
   }
 
   function card(token) {
     if (token.html) return token.html;
     const [main, ...rest] = token.entries;
-    const said = new Set([main.senses[0]?.meaning[0]]);
-    const others = rest.filter((view) => view.names || (!said.has(view.senses[0]?.meaning[0]) && said.add(view.senses[0]?.meaning[0])));
+    const said = new Set(main.names ? [] : [gist(main)[0]]);
+    const others = rest.filter((view) => view.names || (!said.has(gist(view)[0]) && said.add(gist(view)[0])));
     return (token.html = entry(main) + others.slice(0, 3).map((view) => other(view, main)).join(""));
+  }
+
+  /** Where the text of a group is. The element around it can be larger. */
+  function textOf(group) {
+    const range = document.createRange();
+    range.selectNodeContents(group);
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    return { left, right, top, bottom, size: parseFloat(getComputedStyle(group).fontSize) || 40 };
+  }
+
+  /**
+   * The text around the word. Two lines of a subtitle can be drawn as two texts, one above the other, and they
+   * belong together. A sign somewhere else in the picture does not.
+   */
+  function around(word) {
+    const own = word.closest(GROUPS);
+    const area = textOf(own);
+    let rest = [...state.copy.querySelectorAll(GROUPS)].filter((g) => g !== own && g.textContent.trim()).map(textOf);
+    for (let found = true; found; ) {
+      found = false;
+      rest = rest.filter((r) => {
+        if (r.top - area.bottom > area.size * 0.8 || area.top - r.bottom > area.size * 0.8) return true;
+        area.top = Math.min(area.top, r.top);
+        area.bottom = Math.max(area.bottom, r.bottom);
+        found = true;
+        return false;
+      });
+    }
+    return area;
+  }
+
+  /**
+   * While the video goes on, the next line comes. It is drawn where it always is, and the line with the marked
+   * word moves up to make room. It stays up there, so that nothing jumps while somebody reads.
+   */
+  function arrange() {
+    const { line, copy } = state;
+    if (!state.open || !copy || !state.words) return;
+    const next = study.settings.pause
+      ? []
+      : boxes().filter((box) => {
+          if (!shown(box) || (box === line.box && line.gone === undefined)) return false;
+          const { text } = read(box);
+          return text.trim() && !line.text.includes(text) && !text.includes(line.text);
+        });
+    document.documentElement.classList.toggle("nuvigo-live", next.length > 0);
+    const middle = innerHeight / 2;
+    const held = around(state.words[state.at]?.[0] ?? state.words[0][0]);
+    const tops = next.flatMap((box) => [...box.querySelectorAll(GROUPS)].filter((g) => g.textContent.trim()).map(textOf)).filter((r) => (r.top + r.bottom) / 2 > middle);
+    const need = tops.length && (held.top + held.bottom) / 2 + state.lift > middle ? held.bottom + state.lift - Math.min(...tops.map((r) => r.top)) + held.size * 0.4 : 0;
+    if (need <= state.lift) return;
+    state.lift = need;
+    copy.style.translate = `0 ${-need}px`;
+    if (!state.popup.classList.contains("empty")) place();
   }
 
   function place() {
@@ -437,20 +539,17 @@
     const body = popup.firstElementChild;
     const area = popup.parentElement.getBoundingClientRect();
     const word = words[at][0].getBoundingClientRect();
-    // A sign at the top of the picture is part of the line too. The popup only keeps clear of the text around the word.
-    const all = [...words[at][0].closest(GROUPS).querySelectorAll(".nuvigo-word")].map((w) => w.getBoundingClientRect());
-    const top = Math.min(...all.map((r) => r.top));
-    const bottom = Math.max(...all.map((r) => r.bottom));
+    const { top, bottom } = around(words[at][0]);
     const above = top - area.top > area.bottom - bottom;
-    const room = (above ? top - area.top : area.bottom - bottom) - area.height * 0.065;
-    const most = Math.min(room, area.height * 0.46);
+    const room = (above ? top - area.top : area.bottom - bottom) - area.height * 0.05;
+    const most = Math.min(room, area.height * 0.54);
     popup.style.maxHeight = `${most}px`;
     const width = popup.offsetWidth;
     const edge = area.width * 0.03;
     const left = Math.min(Math.max(word.left + word.width / 2 - width / 2 - area.left, edge), area.width - edge - width);
     popup.style.left = `${left}px`;
-    popup.style.top = above ? "auto" : `${bottom - area.top + area.height * 0.022}px`;
-    popup.style.bottom = above ? `${area.bottom - top + area.height * 0.022}px` : "auto";
+    popup.style.top = above ? "auto" : `${bottom - area.top + area.height * 0.014}px`;
+    popup.style.bottom = above ? `${area.bottom - top + area.height * 0.014}px` : "auto";
     state.most = Math.max(0, body.scrollHeight - popup.clientHeight);
     popup.classList.toggle("more", state.most > 4);
   }
@@ -468,7 +567,7 @@
     if (times >= 3) return;
     study.set("hints", times + 1);
     const node = make("div", "nuvigo-hint", state.layer);
-    node.innerHTML = "<b>◀ ▶</b> words <b>▼</b> more <b>OK</b> continue";
+    node.innerHTML = "<b>◀ ▶</b> words <b>▼</b> more <b>OK</b> " + (study.settings.pause ? "continue" : "close");
   }
 
   // ---- The remote ----
@@ -497,6 +596,11 @@
     else if (code === KEY.up || code === KEY.down) scroll(code === KEY.down ? 1 : -1);
     else if (event.repeat) return;
     else if (BACK.has(code)) close();
+    else if (!study.settings.pause && code !== KEY.ok && [KEY.play, KEY.pause, KEY.toggle].includes(code)) {
+      state.paused = false;
+      player.togglePause({ focusControls: false });
+      settle();
+    }
     else if ([KEY.ok, KEY.play, KEY.pause, KEY.toggle].includes(code)) close({ resume: true });
   }
 
@@ -528,6 +632,14 @@
     };
   };
 
+  /** Other dictionaries were chosen: the lines are looked up anew. */
+  study.again = () => {
+    for (const line of lines) Object.assign(line, { tokens: undefined, work: undefined });
+    const { open, line, at } = state;
+    if (open) show(line, () => at);
+    else if (lines.length) split(lines[lines.length - 1]);
+  };
+
   Object.assign(study, { shared, escape, make, open, close, move, choose, scroll, current, free, inPlayer, player: () => player, steps, place });
 
   study.startWords = async () => {
@@ -542,10 +654,16 @@
         close({ resume: false });
         return cleanup.apply(this, arguments);
       };
-      setInterval(() => inPlayer() && watch(), 700);
+      setInterval(() => {
+        if (!inPlayer()) return;
+        watch();
+        // The end of the video can come while its words are still open.
+        if (state.open && !study.settings.pause && BUSY_NOW.some((name) => player[name]?.() === true)) close({ resume: false });
+      }, 700);
     });
     dictionary = await study.openDictionary(study.dictionaryFolder, `${study.folder}/forms.json`);
     study.dictionary = dictionary;
+    await study.dictionaryLoaded();
     for (const { box } of watched.values()) remember(box);
     setTimeout(() => dictionary.warm(), 4000);
   };
