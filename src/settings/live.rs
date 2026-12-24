@@ -383,6 +383,14 @@ async fn only_a_developer_gets_the_prompt() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_a_real_look_counts() {
+    use crate::config::UpdateMode::Off;
+    let home = home("look", DEFAULT);
+    crate::update::look(&home, Off, Off, &|_| {}).await;
+    assert_eq!(item(&home.done(json!({"do": "get"})).await, "updates.check")["note"], "Last time: not yet.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn newer_versions_are_offered() {
     use crate::update::Outcome::{Available, Current, Ready, Waiting};
     let home = home("versions", DEFAULT);
