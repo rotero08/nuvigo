@@ -4,10 +4,6 @@
   const study = globalThis.NuvigoTV;
   study.folder = document.currentScript.src.replace(/\/[^/]*$/, "");
 
-  // An update that Nuvio has fetched itself brings no dictionary, so that is read from the installed package.
-  const installed = globalThis.NuvioUpdateLoader?.packageBase;
-  study.dictionaryFolder = `${installed ? `${installed}study` : study.folder}/dict`;
-
   study.report = (name, error) => {
     (study.problems ??= []).push(`${name}: ${error?.message ?? error}`);
     console.warn("[Nuvigo]", name, error);

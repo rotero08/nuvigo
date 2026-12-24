@@ -1,0 +1,140 @@
+# Nuvigo for Samsung TVs. Every change is built and checked, and once a day so is the newest version of Nuvio's TV
+# app. Whatever is new and passes becomes the release "tv", from which the TVs update themselves. As long as a new
+# Nuvio does not pass, an issue is open and the TVs keep what they have.
+name: TV
+
+on:
+  push:
+    branches: [main]
+    paths: ["tv/**", "tests/tv/**", "assets/brand/**", "assets/deinflect/**", ".github/workflows/tv.yml"]
+  pull_request:
+    paths: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml"]
+  schedule:
+    - cron: "41 5,17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-${{ github.ref }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      nuvio: ${{ steps.look.outputs.nuvio }}
+      source: ${{ steps.look.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      # A release is needed when Nuvio or our part of it is not what the last one was made of.
+      - id: look
+        run: |
+          nuvio=$(gh api repos/NuvioMedia/NuvioTVSmart/releases/latest --jq .tag_name)
+          source=$(git rev-parse HEAD:tv HEAD:assets/brand HEAD:assets/deinflect | sha256sum | cut -c1-16)
+          release=$(gh release view tv --json name,body 2>/dev/null || echo '{"name":"","body":""}')
+          if jq -e --arg made "Nuvio $nuvio, $source" '.body | contains($made)' <<< "$release" > /dev/null; then made=true; else made=false; fi
+          number=$(python3 tv/next.py "$nuvio" "$(jq -r .name <<< "$release")")
+          version=$(PYTHONPATH=tv python3 -c 'import build, sys; print(build.version(sys.argv[1], int(sys.argv[2])))' "$nuvio" "$number")
+          { echo "nuvio=$nuvio"; echo "source=$source"; echo "number=$number"; } >> "$GITHUB_OUTPUT"
+          if [ "$made" = false ]; then echo "version=$version" >> "$GITHUB_OUTPUT"; fi
+          echo "Nuvio $nuvio: $([ "$made" = true ] && echo "released already" || echo "becomes $version")"
+          # The schedule has nothing to do then. A change of the checks alone is still checked.
+          if [ "$made" = true ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.look.outputs.skip != 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # The browser that the TVs have.
+      - if: steps.look.outputs.skip != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q fonts-noto-cjk libnss3
+          mkdir -p target/tv/chrome
+          curl -sSfL https://storage.googleapis.com/chrome-for-testing-public/120.0.6099.109/linux64/chrome-headless-shell-linux64.zip -o chrome.zip
+          unzip -q chrome.zip -d target/tv/chrome
+      - if: steps.look.outputs.skip != 'true'
+        run: |
+          set -o pipefail
+          python3 tv/build.py --nuvio "${{ steps.look.outputs.nuvio }}" --release "${{ steps.look.outputs.number }}" 2>&1 | tee result.txt
+      # A hiccup gets a second try.
+      - if: steps.look.outputs.skip != 'true'
+        run: |
+          set -o pipefail
+          node tests/tv/check.mjs 2>&1 | tee -a result.txt || node tests/tv/check.mjs 2>&1 | tee result.txt
+      - if: always() && steps.look.outputs.skip != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: check
+          path: |
+            result.txt
+            target/tv-check
+      - if: steps.look.outputs.version
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: target/tv/out
+
+  release:
+    name: Release
+    needs: build
+    if: needs.build.outputs.version && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      NUVIO: ${{ needs.build.outputs.nuvio }}
+      SOURCE: ${{ needs.build.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: files
+      # The TVs read the title. It changes last, when the files of that version are there. The newest version of the
+      # computer's Nuvigo stays "latest", as those copies look there.
+      - run: |
+          sed -e "s/@VERSION@/$VERSION/g" -e "s/@NUVIO@/$NUVIO/g" -e "s/@SOURCE@/$SOURCE/g" tv/release.md > notes.md
+          if gh release view tv > /dev/null 2>&1; then
+            gh release upload tv files/* --clobber
+          else
+            gh release create tv files/* --target "$GITHUB_SHA" --latest=false --title "$VERSION" --notes-file notes.md
+          fi
+          gh release edit tv --latest=false --title "$VERSION" --notes-file notes.md
+          # A TV may be fetching the version before, so that one stays until the next.
+          gh release view tv --json assets --jq '.assets | sort_by(.createdAt) | .[:-4] | .[].name' | xargs -rn1 gh release delete-asset tv --yes
+          gh issue list --search 'in:title "TV version:"' --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
+
+  report:
+    name: Tell the result
+    needs: build
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      TITLE: "TV version: an update is needed for Nuvio ${{ needs.build.outputs.nuvio }}"
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: check
+          path: check
+      - run: |
+          if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
+          {
+            echo "The [check]($RUN) with this version of Nuvio's TV app failed. TVs stay with the version before until there is an update for it."
+            printf '\n```\n'
+            tail -40 check/result.txt
+            printf '```\n'
+          } > issue.md
+          gh issue create --title "$TITLE" --body-file issue.md

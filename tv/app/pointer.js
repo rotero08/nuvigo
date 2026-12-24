@@ -37,59 +37,38 @@
 
   // ---- The phone ----
 
-  const PORT = 2711; // Nuvio's own service on the TV, which can show a page to a phone
   const phone = { timer: 0, quick: 0, address: "", dot: null, x: 960, y: 700, seen: 0 };
 
-  function token() {
-    if (!study.settings.phoneKey) {
-      const bytes = crypto.getRandomValues(new Uint8Array(32));
-      study.set("phoneKey", [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""));
-    }
-    return study.settings.phoneKey; // the same one every time, so the page can stay open on the phone
-  }
-
-  async function service(action, more = {}) {
-    const answer = await fetch(`http://127.0.0.1:${PORT}/phone-config`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, token: token(), ...more }),
-    });
-    if (!answer.ok) throw new Error(`the TV's service answers ${answer.status}`);
-    return answer.json();
-  }
-
   async function connect() {
-    await study.shared("platform/pluginServiceClient")?.PluginServiceClient?.ensureReady?.();
-    const { port, address } = await service("start", { html: study.phonePage });
-    let host = address;
-    try {
-      host ||= globalThis.webapis?.network?.getIp?.();
-    } catch (_) {}
-    phone.address = `http://${host}:${port}/${token()}/`;
-    clearTimeout(phone.timer);
-    phone.timer = setTimeout(poll, 50);
+    if (study.adding?.()) return; // that page has the phone for now
+    const { long } = await study.showPage({
+      html: study.phonePage,
+      answer(body) {
+        phone.seen = Date.now();
+        if (body.dx || body.dy || body.tap) phone.quick = Date.now();
+        hideCode();
+        return take(body);
+      },
+      wait() {
+        if (study.settings.pointer !== "phone") return null;
+        const now = Date.now();
+        return now - phone.seen < 4000 ? (now - phone.quick < 3000 ? 40 : 200) : 900;
+      },
+      lost() {
+        phone.address = "";
+        retry();
+      },
+    });
+    phone.address = long;
   }
 
-  async function poll() {
-    if (study.settings.pointer !== "phone") return void service("stop").catch(() => {});
-    let wait = 900;
-    try {
-      const { requests = [] } = await service("read");
-      for (const request of requests) {
-        phone.seen = Date.now();
-        const body = request.body ? JSON.parse(request.body) : {};
-        await service("respond", { id: request.id, status: 200, body: JSON.stringify(take(body)) });
-        if (body.dx || body.dy || body.tap) phone.quick = Date.now();
-      }
-      const now = Date.now();
-      if (now - phone.seen < 4000) wait = now - phone.quick < 3000 ? 40 : 200;
-      if (requests.length && phone.shown) hideCode();
-    } catch (_) {
-      // The service was restarted, or another page of Nuvio took its place.
-      phone.address = "";
-    }
-    if (phone.address) phone.timer = setTimeout(poll, wait);
-    else if (study.inPlayer()) phone.timer = setTimeout(() => connect().catch(() => {}), 5000);
+  function retry() {
+    clearTimeout(phone.timer);
+    phone.timer = setTimeout(() => {
+      if (study.settings.pointer !== "phone" || phone.address) return;
+      if (study.inPlayer()) connect().catch(() => {}).then(retry);
+      else retry();
+    }, 5000);
   }
 
   /** One message from the phone, and what it shows next. */
@@ -145,7 +124,7 @@
       if (!phone.address) await connect();
       if (!phone.shown) return;
       phone.shown.innerHTML = `<div><canvas></canvas><p>Scan this with your phone. It has to be in the same network as the TV.</p><small>${phone.address}</small></div>`;
-      await study.shared("core/qr/qrCodeGenerator").QrCodeGenerator.generate(phone.shown.querySelector("canvas"), phone.address, 460);
+      await study.drawCode(phone.shown.querySelector("canvas"), phone.address);
     } catch (error) {
       if (phone.shown) phone.shown.innerHTML = `<div><p>The TV cannot show a page to the phone right now.</p><small>${study.escape(error?.message)}</small></div>`;
     }
@@ -154,8 +133,8 @@
   study.pointerChanged = () => {
     clearTimeout(phone.timer);
     phone.address = "";
-    if (study.settings.pointer === "phone") connect().catch(() => {});
-    else if (study.settings.phoneKey) service("stop").catch(() => {});
+    if (study.settings.pointer === "phone") connect().catch(() => {}).then(retry);
+    else study.endPage();
   };
 
   study.startPointer = () => {

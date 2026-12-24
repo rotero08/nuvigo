@@ -1,7 +1,8 @@
-// Finds the words of a subtitle line in the small dictionary, on the TV itself.
+// Finds the words of a subtitle line in the dictionaries on the TV.
 //
-// The dictionary is made by tv/dictionaries.py: sorted lines in small packed blocks. A line of subtitles is
-// split into words as soon as it is on the screen, so the popup is ready before a key is pressed.
+// They are made by convert.js: sorted lines in small packed blocks. A line of subtitles is split into words as soon
+// as it is on the screen, so the popup is ready before a key is pressed. One dictionary says which words there are,
+// at best JMdict, as it knows what kind of word each one is. All that are switched on explain them.
 (() => {
   "use strict";
   const study = (globalThis.NuvigoTV ??= {});
@@ -34,7 +35,7 @@
         }
       }
       const all = (names) => names.reduce((sum, name) => sum | flags.get(name), 0);
-      // The classes as tv/dictionaries.py writes them.
+      // The classes as convert.js writes them.
       this.classes = ["v1", "v5", "vk", "vs", "vz", "adj-i"].map((name) => flags.get(name) || 0);
       this.names = raw.transforms.map((t) => t.name);
       this.known = new Map();
@@ -152,15 +153,7 @@
     }
 
     has(key) {
-      let a = 0x811c9dc5;
-      let b = 0x9747b28c;
-      for (let i = 0; i < key.length; i++) {
-        const unit = key.charCodeAt(i);
-        a = Math.imul(a ^ unit, 0x01000193);
-        b = Math.imul(b ^ unit, 0x5bd1e995);
-      }
-      a = (a ^ (a >>> 15)) >>> 0;
-      b = ((b ^ (b >>> 13)) | 1) >>> 0;
+      const [a, b] = globalThis.NuvigoConvert.hash(key);
       for (let i = 0; i < 4; i++) {
         const bit = (a + i * b) % this.size;
         if (!(this.bits[bit >> 3] & (1 << (bit & 7)))) return false;
@@ -169,95 +162,121 @@
     }
   }
 
-  /** Reads files that belong to the app and unpacks parts of them. */
+  /** Reads the files of one dictionary and unpacks parts of them. */
   class Files {
-    constructor(folder, ask) {
-      Object.assign(this, { folder, ask, recent: new Map() });
+    constructor(ask) {
+      Object.assign(this, { ask, recent: new Map() });
     }
 
     async read(name, at, size) {
       let whole = this.recent.get(name);
       if (!whole) {
-        whole = this.ask(`${this.folder}/${name}.bin`);
+        whole = this.ask(name);
         this.recent.set(name, whole);
         whole.catch(() => this.recent.delete(name));
-        if (this.recent.size > 12) this.recent.delete(this.recent.keys().next().value);
+        if (this.recent.size > 10) this.recent.delete(this.recent.keys().next().value);
       }
       const packed = new Uint8Array(await whole, at, size);
       return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
     }
   }
 
+  /** One dictionary, opened. */
+  async function load(record, read) {
+    const index = await read(record.key, "index");
+    const files = new Files((name) => read(record.key, name));
+    const d = { key: record.key, id: record.id, kind: index.kind, language: index.language, index };
+    if (index.kind === "words" || index.kind === "names") d.known = new Known(await read(record.key, "known"));
+    if (index.kind === "words") {
+      d.keys = new Blocks("k", index.k, files, 120);
+      d.texts = new Blocks("d", index.d.blocks, files, 120);
+      d.each = index.d.each;
+    } else if (index.kind === "names") d.lines = new Blocks("n", index.n, files, 24);
+    else if (index.kind === "pitch") d.lines = new Blocks("p", index.p, files, 40);
+    else {
+      d.lines = new Blocks("f", index.f, files, 40);
+      d.common = new Blocks("c", index.c, files, 1);
+      await d.common.load(0);
+    }
+    return d;
+  }
+
   // ---- Words ----
 
   const isName = (piece) => piece.length > 1 && (KANJI.test(piece[0]) || /^[ァ-ヺー]+$/.test(piece));
 
+  /**
+   * The item of a line that is about this reading. The first field is a reading, or empty when it is the spelling.
+   * Some lists have words in kanji without a reading, and those count for each one.
+   */
+  const about = (line, expression, reading) => {
+    const wanted = hiragana(reading);
+    const items = (line?.split("\t") ?? []).map((item) => item.split("|"));
+    return items.find((fields) => (fields[0] || hiragana(expression)) === wanted) ?? (KANJI.test(expression) ? items.find((fields) => !fields[0]) : null) ?? null;
+  };
+
   class Dictionary {
-    constructor(index, rules, ask, folder, known, names) {
-      const files = new Files(folder, ask);
-      this.known = new Known(known);
-      this.knownNames = names ? new Known(names) : null;
-      this.forms = new Forms(rules);
-      this.keys = new Blocks("k", index.k, files, 160);
-      this.names = index.n ? new Blocks("n", index.n, files, 24) : null;
-      this.texts = new Blocks("d", index.d.blocks, files, 120);
-      this.each = index.d.each;
-      this.lists = index.lists;
-      this.usual = index.lists.filter((list) => list.on).length; // these say how common a word is, whatever is shown
-      this.about = { main: index.main, names: index.names, more: index.more, lists: index.lists, pitch: index.pitch };
-      this.more = index.more.map((about, i) => ({ ...about, name: `m${i}`, texts: new Blocks(`m${i}-`, about.k, files, 30), own: null }));
-      this.ask = (name) => ask(`${folder}/${name}.bin`);
-      this.lines = new Map();
-      this.using = { main: true, names: true, more: [], lists: index.lists.map(() => true), pitch: 0 };
+    constructor(rules, read) {
+      Object.assign(this, { read, forms: new Forms(rules), open: new Map(), lines: new Map(), turn: 0 });
+      this.using = { main: null, words: [], names: null, frequency: [], pitch: [] };
     }
 
-    /** What the user has chosen: `on(id)` says it for a dictionary or a frequency list, `pitch` is the name of one. */
-    async use(on, pitch) {
-      const turn = (this.turn = (this.turn ?? 0) + 1);
-      const more = this.more.filter((d) => on(d.id));
-      await Promise.all(more.map(async (d) => (d.own ??= new Known(await this.ask(`${d.name}own`)))));
+    /** Uses the dictionaries of this list that are switched on, in its order. */
+    async use(list) {
+      const turn = ++this.turn;
+      // JMdict knows best where a word ends, so it also does that when its meanings are switched off.
+      const guide = list.some((d) => d.on && d.kind === "words") && !list.some((d) => d.on && d.tagged) ? list.find((d) => d.tagged) : null;
+      const wanted = list.filter((d) => d.on || d === guide);
+      const loaded = await Promise.all(
+        wanted.map(async (record) => {
+          try {
+            if (!this.open.has(record.key)) this.open.set(record.key, load(record, this.read));
+            return await this.open.get(record.key);
+          } catch (error) {
+            this.open.delete(record.key);
+            study.report?.(record.id, error);
+            return null;
+          }
+        }),
+      );
       if (turn !== this.turn) return; // something else was chosen while the files came
-      const { main, names, lists } = this.about;
-      this.using = { main: on(main.id), names: Boolean(names) && on(names.id), more, lists: lists.map((l) => on(l.id)), pitch: this.about.pitch.indexOf(pitch) };
+      for (const key of [...this.open.keys()]) if (!wanted.some((d) => d.key === key)) this.open.delete(key);
+      const of = (kind) => loaded.filter((d) => d?.kind === kind);
+      const all = of("words");
+      const main = all.find((d) => d.index.tagged) ?? all.find((d) => d.index.rules) ?? all[0] ?? null;
+      const words = all.filter((d) => d.key !== guide?.key);
+      this.using = { main, words, names: of("names")[0] ?? null, frequency: of("frequency"), pitch: of("pitch") };
+      // The lists that say how common a word is when a line is split.
+      this.usual = this.using.frequency.filter((d) => !d.index.highest).slice(0, 3);
       this.lines.clear();
     }
 
     /** Loads the meanings of the most common words, a little at a time. */
     async warm(blocks = 24) {
-      for (let i = 0; i < blocks; i++) await this.texts.load(i);
+      const { main } = this.using;
+      for (let i = 0; main && i < blocks; i++) await main.texts.load(i);
     }
 
     static parse(item, key) {
-      const [expression, reading, entry, classes, grade, pairs, pitch] = item.split("|");
-      return {
-        expression: expression || key,
-        reading: reading || key,
-        entry: Number(entry),
-        classes: Number(classes || 0),
-        grade: Number(grade || 0),
-        numbers: pairs ? pairs.split(",").map((pair) => pair.split("/").map((n) => Number(n) || null)) : [],
-        pitch: pitch ? pitch.split("/").map((list) => (list ? list.split(" ").map(Number) : [])) : [],
-      };
+      const [expression, reading, entry, classes, grade] = item.split("|");
+      return { expression: expression || key, reading: reading || key, entry: Number(entry), classes: Number(classes || 0), grade: Number(grade || 0) };
     }
 
     /** How common a word is as it is written here. A small number is a common word. */
     rank(word, kana) {
       const own = !KANJI.test(word.expression);
       let best = 0;
-      for (const [plain, inKana] of word.numbers.slice(0, this.usual)) {
+      for (const list of this.usual) {
+        const found = about(list.common.find(word.expression, 0), word.expression, word.reading);
+        if (!found) continue;
+        const [plain, inKana] = [Number(found[1] || 0), Number(found[2] || 0)];
         const number = kana ? inKana || (own ? plain : 0) : plain;
         if (number && (!best || number < best)) best = number;
       }
       if (best) return best;
       if (kana && !own) return 400000;
-      return word.grade > 1 ? 40000 : word.grade ? 150000 : 600000;
-    }
-
-    /** It is in kana in the line, and that is also how it is usually written. */
-    mostlyKana(word) {
-      if (!word.kana || !KANJI.test(word.expression)) return false;
-      const both = word.numbers.slice(0, this.usual).filter(([, inKana]) => inKana);
-      return both.length > 0 && both.every(([plain, inKana]) => !plain || inKana < plain);
+      const [none, some, usual, common] = this.usual.length ? [600000, 150000, 60000, 60000] : [600000, 150000, 30000, 4000];
+      return [none, some, usual, common][word.grade] ?? none;
     }
 
     /** The words that a line consists of: [{text, start, words}] with gaps between them left out. */
@@ -273,12 +292,14 @@
     }
 
     async work(line) {
+      const { main, words, names } = this.using;
+      if (!main) return [];
+      const others = words.filter((d) => d !== main);
       const text = line.normalize("NFKC").length === line.length ? line.normalize("NFKC") : line;
       const size = text.length;
       const stops = Array.from({ length: size }, (_, i) => GAP.test(line[i]) || GAP.test(text[i]));
       const starts = [];
       const wanted = new Set();
-      const names = new Set();
       const named = new Set();
       const owned = new Map();
       const loads = [];
@@ -296,21 +317,22 @@
           for (const variant of written) {
             for (const form of this.forms.of(variant)) {
               let there = tried.get(form.text);
-              if (there === undefined) tried.set(form.text, (there = this.known.has(form.text)));
+              if (there === undefined) tried.set(form.text, (there = main.known.has(form.text)));
               if (!there) continue;
               pieces.push({ length: end - start, form, plain: own === 0 });
-              wanted.add(this.keys.where(form.text));
+              wanted.add(main.keys.where(form.text));
             }
             own++;
           }
-          if (this.using.names && isName(piece) && this.knownNames?.has(piece)) {
+          if (names && isName(piece) && !named.has(piece) && names.known.has(piece)) {
             named.add(piece);
-            names.add(this.names.where(piece));
+            loads.push(names.lines.load(names.lines.where(piece)));
           }
-          if (ALONE.test(piece) && !owned.has(piece)) {
-            const there = this.using.more.filter((d) => d.own.has(piece));
+          // Words that only another dictionary has are found when they are written in kanji or katakana only.
+          if (others.length && ALONE.test(piece) && !owned.has(piece)) {
+            const there = main.known.has(piece) ? [] : others.filter((d) => d.known.has(piece));
             owned.set(piece, there);
-            for (const d of there) loads.push(d.texts.load(d.texts.where(piece)));
+            for (const d of there) loads.push(d.keys.load(d.keys.where(piece)));
           }
         }
         starts.push([start, pieces]);
@@ -320,12 +342,12 @@
           since = performance.now();
         }
       }
-      await Promise.all([...[...wanted].map((n) => this.keys.load(n)), ...[...names].map((n) => this.names.load(n)), ...loads]);
+      await Promise.all([...[...wanted].map((n) => main.keys.load(n)), ...loads]);
 
       const options = new Map();
       since = performance.now();
       for (const [start, pieces] of starts) {
-        options.set(start, this.match(text, start, pieces, named, owned));
+        options.set(start, this.match(text, start, pieces, { main, names, named, owned }));
         if (performance.now() - since > 8) {
           await new Promise((go) => setTimeout(go));
           since = performance.now();
@@ -335,22 +357,23 @@
     }
 
     /** Every word that can begin at `start`, by its length. */
-    match(text, start, pieces, named, owned) {
+    match(text, start, pieces, { main, names, named, owned }) {
       const byLength = new Map();
       const seen = new Map();
       const exact = new Set();
       for (const { length, form, plain } of pieces) {
         let found = seen.get(form.text);
         if (found === undefined) {
-          const line = this.keys.find(form.text);
+          const line = main.keys.find(form.text);
           found = line === null ? null : line.split("\t").map((item) => Dictionary.parse(item, form.text));
           seen.set(form.text, found);
         }
         if (!found) continue;
         const kana = !KANJI.test(form.text);
         for (const word of found) {
-          if (form.conditions && !(form.conditions & this.forms.conditions(word.classes))) continue;
-          const rank = this.rank(word, kana);
+          // A dictionary that does not say how its words are conjugated gets the benefit of the doubt.
+          if (form.conditions && main.index.rules && !(form.conditions & this.forms.conditions(word.classes))) continue;
+          const rank = (word.rank ??= this.rank(word, kana));
           const steps = form.trace.length;
           // A bare stem is hardly ever what was said, and neither is a rare word that only sounds like this.
           let cost = Math.log(rank + 20) + 2.4 + steps * 0.45 + (plain ? 0 : 1.2);
@@ -363,20 +386,23 @@
         }
       }
       for (const length of exact) for (const word of byLength.get(length).values()) if (word.steps) word.cost += 3;
-      if (named.size) {
-        for (let length = Math.min(LONGEST, text.length - start); length > 1; length--) {
-          const piece = text.slice(start, start + length);
-          const line = !byLength.has(length) && named.has(piece) ? this.names.find(piece) : null;
-          if (!line) continue;
-          const names = line.split("\t").map((item) => item.split("|"));
-          byLength.set(length, new Map([["name", { name: names, expression: piece, reading: "", cost: 17 - length, steps: 0, trace: [], numbers: [], pitch: [], classes: 0 }]]));
+      // ケタケタ stands in the dictionary as it is, so it is not shown as けたけた, and it is as common as that.
+      for (const all of byLength.values()) {
+        for (const word of all.values()) {
+          if (word.plain || word.steps) continue;
+          const same = [...all.values()].find((other) => other.plain && !other.steps && other.entry === word.entry);
+          if (!same) continue;
+          same.cost = Math.min(same.cost, word.cost);
+          word.cost = same.cost + 0.1;
         }
       }
-      // Words that only the other dictionaries have.
+      const alone = (length, word) => byLength.set(length, new Map([["alone", { reading: "", cost: 17 - length, steps: 0, trace: [], classes: 0, ...word }]]));
       for (let length = Math.min(LONGEST, text.length - start); length > 1; length--) {
+        if (byLength.has(length)) continue;
         const piece = text.slice(start, start + length);
-        if (byLength.has(length) || !owned.get(piece)?.some((d) => d.texts.find(piece))) continue;
-        byLength.set(length, new Map([["own", { own: true, expression: piece, reading: piece, cost: 17 - length, steps: 0, trace: [], numbers: [], pitch: [], classes: 0 }]]));
+        const line = named.has(piece) ? names.lines.find(piece) : null;
+        if (line) alone(length, { name: line.split("\t").map((item) => item.split("|")), expression: piece });
+        else if (owned.get(piece)?.some((d) => d.keys.find(piece))) alone(length, { own: true, expression: piece });
       }
       return byLength;
     }
@@ -422,23 +448,80 @@
       return !first.name && Boolean(first.classes & SMALL) && text.length <= 3;
     }
 
-    /** What one of the other dictionaries says about a word. */
-    async explained(d, word) {
-      const line = async (key) => {
-        await d.texts.load(d.texts.where(key));
-        return d.texts.find(key);
+    /** An entry of a dictionary: the spellings that it has, and its meanings. */
+    async entry(d, number) {
+      const block = Math.floor(number / d.each);
+      await d.texts.load(block);
+      const [spellings = "", ...senses] = (d.texts.kept.get(block) ?? "").split("\n")[number % d.each]?.split("\t") ?? [];
+      return {
+        spellings: spellings.split(","),
+        senses: senses.map((sense) => {
+          const [kind, note, meaning] = sense.split("|");
+          return { kind, note, meaning: d.language === "ja" ? [meaning] : meaning.split("; ") };
+        }),
       };
-      let found = await line(word.expression);
-      let { expression } = word;
-      if (found?.startsWith("=")) found = await line((expression = found.slice(1)));
-      if (!found) return [];
-      const wanted = hiragana(word.reading);
-      const out = [];
-      for (const item of found.split("\t")) {
-        const [reading, ...senses] = item.split("|");
-        if (word.own || (reading || hiragana(expression)).includes(wanted)) out.push(...senses);
+    }
+
+    /** What a dictionary says about a word that was found in another one. */
+    async explained(d, word, spellings) {
+      const same = spellings.map((s) => s.split("/")).filter(([expression, reading = expression]) => expression !== word.expression && reading === word.reading);
+      for (const expression of [word.expression, ...same.slice(0, 5).map(([other]) => other)]) {
+        if (!d.known.has(expression)) continue;
+        await d.keys.load(d.keys.where(expression));
+        const items = (d.keys.find(expression) ?? "").split("\t").filter(Boolean).map((item) => Dictionary.parse(item, expression));
+        // Words without a reading of their own were found by their spelling alone.
+        const right = items.filter((item) => (word.own ? item.expression === expression : item.expression === expression && hiragana(item.reading) === hiragana(word.reading)));
+        if (!right.length) continue;
+        const entries = await Promise.all([...new Set(right.map((item) => item.entry))].slice(0, 3).map((n) => this.entry(d, n)));
+        return { reading: right[0].reading, senses: entries.flatMap((e) => e.senses).slice(0, 8) };
       }
-      return [...new Set(out)].slice(0, 8);
+      return null;
+    }
+
+    async numbers(word) {
+      return Promise.all(
+        this.using.frequency.map(async (d) => {
+          await d.lines.load(d.lines.where(word.expression));
+          const found = about(d.lines.find(word.expression), word.expression, word.reading);
+          return { list: d.id, plain: Number(found?.[1] || 0), kana: Number(found?.[2] || 0), highest: d.index.highest };
+        }),
+      );
+    }
+
+    async accent(word) {
+      for (const d of this.using.pitch) {
+        await d.lines.load(d.lines.where(word.expression));
+        const found = about(d.lines.find(word.expression), word.expression, word.reading);
+        if (found) return found[1].split(" ").map(Number);
+      }
+      return [];
+    }
+
+    async view(word) {
+      if (word.name) return { word: word.expression, reading: "", from: this.using.names?.id, names: word.name.map(([reading, kind]) => ({ reading, kind })), parts: [], frequencies: [], pitch: [], trace: [] };
+      const { main, words } = this.using;
+      const own = word.own || !main ? { spellings: [], senses: [] } : await this.entry(main, word.entry);
+      const found = await Promise.all(words.map((d) => (d === main ? own : this.explained(d, word, own.spellings))));
+      const parts = words.map((d, i) => ({ id: d.id, language: d.language, senses: found[i]?.senses ?? [] })).filter((part) => part.senses.length);
+      if (word.own) {
+        const reading = found.find((f) => f?.reading)?.reading ?? "";
+        word = { ...word, reading: reading || word.expression };
+      }
+      const [numbers, pitch] = await Promise.all([this.numbers(word), this.accent(word)]);
+      // It is in kana in the line, and that is also how it is usually written.
+      const both = numbers.filter((n) => n.kana && !n.highest);
+      const kana = Boolean(word.kana) && KANJI.test(word.expression) && both.length > 0 && both.every((n) => !n.plain || n.kana < n.plain);
+      return {
+        word: word.expression,
+        reading: word.reading === word.expression ? "" : word.reading,
+        kana,
+        kind: own.senses[0]?.kind ?? "",
+        note: own.senses[0]?.note ?? "",
+        parts,
+        frequencies: numbers.map((n) => ({ list: n.list, number: (word.kana && n.kana) || n.plain || n.kana })).filter((f) => f.number),
+        pitch,
+        trace: word.trace.map((t) => this.forms.names[t]),
+      };
     }
 
     /** What the popup shows for a word of the line: the likely words first, each entry once. */
@@ -447,64 +530,12 @@
       const words = token.words.filter((w) => w.name || w.own || (!seen.has(w.entry) && seen.add(w.entry)));
       // Words that only sound the same are not listed after one that is written like this.
       const same = words.filter((w) => w.name || !words[0] || (w.cost < words[0].cost + 7 && (w.plain || !words[0].plain)));
-      const listed = same.slice(0, 6);
-      const { using } = this;
-      const more = new Map();
-      const own = async (word) => {
-        const parts = await Promise.all(using.more.map(async (d) => ({ id: d.id, language: d.language, senses: await this.explained(d, word) })));
-        more.set(word, parts.filter((part) => part.senses.length));
-      };
-      await Promise.all(listed.flatMap((w) => (w.name ? [] : w.own ? [own(w)] : [own(w), this.texts.load(Math.floor(w.entry / this.each))])));
-      return listed.map((word) => {
-        if (word.own) return { word: word.expression, reading: "", senses: [], more: more.get(word), frequencies: [], pitch: [], trace: [] };
-        if (word.name) return { word: word.expression, reading: "", names: word.name.map(([reading, kind]) => ({ reading, kind })), senses: [], frequencies: [], pitch: [], trace: [] };
-        const block = this.texts.kept.get(Math.floor(word.entry / this.each)) ?? "";
-        const line = block.split("\n")[word.entry % this.each] ?? "";
-        const senses = line.split("\t").filter(Boolean).map((sense) => {
-          const [kind, note, meaning] = sense.split("|");
-          return { kind, note, meaning: meaning.split("; ") };
-        });
-        const frequencies = word.numbers
-          .map(([plain, inKana], i) => ({ list: this.lists[i].id, number: using.lists[i] && ((word.kana && inKana) || plain || inKana) }))
-          .filter((f) => f.number);
-        return {
-          word: word.expression,
-          reading: word.reading === word.expression ? "" : word.reading,
-          kana: this.mostlyKana(word),
-          senses,
-          // What none of the chosen dictionaries has is still explained.
-          main: using.main || !more.get(word).length ? this.about.main.id : "",
-          more: more.get(word),
-          frequencies,
-          pitch: word.pitch[using.pitch] ?? [],
-          trace: word.trace.map((t) => this.forms.names[t]),
-        };
-      });
+      const views = await Promise.all(same.slice(0, 6).map((word) => this.view(word)));
+      return views.filter((view) => view.names || view.parts.length);
     }
   }
-
-  const ask = (kind) => (address) =>
-    new Promise((resolve, reject) => {
-      // fetch() refuses file:// addresses, where the app lives on the TV.
-      const request = new XMLHttpRequest();
-      request.open("GET", address);
-      request.responseType = kind;
-      request.onload = () => (request.response ? resolve(request.response) : reject(new Error(`cannot read ${address}`)));
-      request.onerror = () => reject(new Error(`cannot read ${address}`));
-      request.send();
-    });
 
   study.isJapanese = (text) => JAPANESE.test(text);
   study.hasKanji = (text) => KANJI.test(text);
   study.Dictionary = Dictionary;
-  study.openDictionary = async (folder, forms) => {
-    const raw = ask("arraybuffer");
-    const [index, rules, known, names] = await Promise.all([
-      ask("json")(`${folder}/index.json`),
-      ask("json")(forms),
-      raw(`${folder}/known.bin`),
-      raw(`${folder}/names.bin`).catch(() => null),
-    ]);
-    return new Dictionary(index, rules, raw, folder, known, names);
-  };
 })();

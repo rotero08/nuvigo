@@ -62,9 +62,19 @@ curl -fLo nuvigo https://github.com/rotero08/nuvigo/releases/latest/download/nuv
 chmod +x nuvigo && ./nuvigo install
 ```
 
-Then start **Nuvigo** from the menu, open a video with Japanese subtitles and point at a word. The first time, you are offered the dictionaries JMdict and KANJIDIC. Updates come from here and install themselves.
+Then start **Nuvigo** from the menu, open a video with Japanese subtitles and point at a word. It comes without dictionaries. The first time, you are offered JMdict and KANJIDIC, which are free, and you can add your own in the settings. Updates come from here and install themselves.
 
 `./nuvigo doctor` checks the setup, Anki included, and `./nuvigo uninstall` removes it. On Windows and macOS, only automatic checks have used it so far. If something is off there, please open an [issue](https://github.com/rotero08/nuvigo/issues).
+
+## On a Samsung TV
+
+There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a Japanese subtitle is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. There are no Anki cards on the TV.
+
+1. Switch on [developer mode](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) on the TV, with the address of your computer.
+2. Download the file that ends in `.wgt` from the [TV release](https://github.com/rotero08/nuvigo/releases/tag/tv), and install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung). It takes the place of Nuvio's own app, so if that is on the TV, remove it first.
+3. Open *Study tools > Dictionaries* in the app's settings. JMdict is a download there, and *Add dictionaries* shows an address where a phone or a computer sends your own Yomitan files to the TV.
+
+After that it updates itself from here. It has been tried on one TV so far, an S90F from 2025.
 
 ## Settings
 
@@ -75,7 +85,7 @@ Open them with the gear in the player or `Ctrl+,`, where the picture shows each 
   <img src=".github/assets/settings.jpg" width="49%" alt="Study tools as the last entry in the app's settings, with their pages: looking words up, popup, subtitles, dictionaries, cards and more">
 </p>
 
-- **Dictionaries**: add your own Yomitan dictionaries, choose their order, and switch off the ones you do not need.
+- **Dictionaries**: add your own Yomitan dictionaries, choose their order, and switch off or delete the ones you do not need.
 - **Cards**: with Anki open, switch on *Make cards with Anki*, and choose the deck, the note type and what goes in each field.
 - **Word audio**: choose where recordings come from, and try each source.
 

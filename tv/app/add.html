@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nuvigo: add dictionaries</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 620px; padding: 28px 18px 40px; background: #111113; color: #f2f2f4; font: 16px/1.5 system-ui, sans-serif; }
+h1 { margin: 0 0 6px; font-size: 24px; }
+p { margin: 0 0 18px; color: #a9a9b0; }
+a { color: #8ab4ff; }
+label { display: grid; place-items: center; min-height: 150px; padding: 20px; border: 2px dashed #3a3a41; border-radius: 20px; background: #1b1b1f; font-weight: 600; text-align: center; cursor: pointer; }
+label.on { border-color: #f5f5f5; }
+label small { display: block; font-weight: 400; color: #a9a9b0; }
+input { position: absolute; opacity: 0; pointer-events: none; }
+ul { margin: 18px 0; padding: 0; list-style: none; }
+li { padding: 12px 16px; margin-bottom: 8px; border-radius: 14px; background: #1b1b1f; overflow-wrap: anywhere; }
+li small { display: block; color: #a9a9b0; }
+li.wrong small { color: #ff9b8f; }
+progress { width: 100%; height: 6px; accent-color: #f5f5f5; }
+h2 { margin: 26px 0 8px; font-size: 17px; }
+</style>
+</head>
+<body>
+<h1>Add dictionaries to the TV</h1>
+<p>Choose dictionaries for Yomitan, as .zip files. There is a list at <a href="https://yomitan.wiki/dictionaries/" target="_blank" rel="noreferrer">yomitan.wiki</a>. Keep this page open until they are on the TV.</p>
+<label id="drop"><span>Choose .zip files<small>or drop them here</small></span><input id="files" type="file" accept=".zip,application/zip" multiple></label>
+<ul id="jobs"></ul>
+<h2>On the TV</h2>
+<ul id="list"><li>…</li></ul>
+<script>/* convert.js */</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const PIECE = 480000; // the TV's service takes messages of up to 1 MB
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function ask(message, tries = 4) {
+  for (let i = 1; ; i++) {
+    let said;
+    try {
+      const answer = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message) });
+      if (answer.ok) said = await answer.json();
+    } catch (_) {}
+    if (said?.ok) return said;
+    if (said?.error) throw new Error(said.error);
+    if (said || i >= tries) throw new Error("The TV does not answer. Open “Add dictionaries” there again.");
+    await pause(700 * i);
+  }
+}
+
+function show(list) {
+  $("list").textContent = "";
+  for (const text of list.length ? list.map((d) => d.id) : ["No dictionaries yet"]) $("list").append(Object.assign(document.createElement("li"), { textContent: text }));
+}
+
+function encode(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  return btoa(text);
+}
+
+async function send(file) {
+  const row = document.createElement("li");
+  const note = document.createElement("small");
+  const bar = Object.assign(document.createElement("progress"), { max: 1, value: 0 });
+  row.append(file.name, note, bar);
+  $("jobs").prepend(row);
+  let key, told = -10;
+  try {
+    note.textContent = "Making it smaller…";
+    const files = [];
+    const index = await NuvigoConvert.convert(file, (name, bytes) => { files.push([name, bytes]); }, (share) => {
+      bar.value = share / 2;
+      const percent = Math.round(share * 100);
+      if (percent >= told + 10) { told = percent; ask({ do: "say", title: file.name.replace(/\.zip$/i, "") + ", making it smaller", share: percent }, 1).catch(() => {}); }
+    });
+    note.textContent = "Sending it to the TV…";
+    ({ key } = await ask({ do: "begin", title: index.id, bytes: index.bytes }));
+    let waiting = [], size = 0, sent = 0;
+    const flush = async () => {
+      if (!waiting.length) return;
+      await ask({ do: "files", key, files: waiting });
+      sent += size;
+      bar.value = 0.5 + sent / index.bytes / 2;
+      waiting = [];
+      size = 0;
+    };
+    for (const [name, bytes] of files) {
+      for (let at = 0; at < bytes.length; at += PIECE) {
+        const piece = bytes.subarray(at, at + PIECE);
+        if (size + piece.length > PIECE) await flush();
+        waiting.push([name, at, bytes.length, encode(piece)]);
+        size += piece.length;
+      }
+    }
+    await flush();
+    const { list } = await ask({ do: "finish", key, index });
+    show(list);
+    note.textContent = `${index.id} is on the TV`;
+    bar.remove();
+  } catch (error) {
+    if (key) ask({ do: "cancel", key }, 1).catch(() => {});
+    row.className = "wrong";
+    note.textContent = typeof DecompressionStream === "undefined" ? "This browser is too old for it. Try another one." : error.message;
+    bar.remove();
+  }
+}
+
+let queue = Promise.resolve();
+const add = (files) => { for (const file of files) queue = queue.then(() => send(file)); };
+$("files").onchange = () => { add([...$("files").files]); $("files").value = ""; };
+for (const type of ["dragover", "dragleave", "drop"]) addEventListener(type, (e) => {
+  e.preventDefault();
+  $("drop").className = type === "dragover" ? "on" : "";
+  if (type === "drop") add([...e.dataTransfer.files]);
+});
+addEventListener("beforeunload", (e) => { if (document.querySelector("progress")) e.preventDefault(); });
+ask({ do: "hello" }).then(({ list }) => show(list), (error) => show([{ id: error.message }]));
+</script>
+</body>
+</html>

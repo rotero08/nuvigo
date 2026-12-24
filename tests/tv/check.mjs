@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Tv, sleep } from "./tv.mjs";
+import { DICTIONARIES } from "./dictionaries.mjs";
 import { CHROMIUM, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
 
 const say = console.log.bind(console);
@@ -82,7 +83,7 @@ const parts = {
 
     await check.keys("up");
     const first = await check.see("up pauses and shows the first word", (s) => s.open && s.tv === "PAUSED" && !s.controls && s.word === "困っている" && s.popup.includes("困る"));
-    check.ok("the popup has the meaning and how common the word is", /to be troubled/.test(first.popup) && /Jiten\s*377/.test(first.popup), first.popup);
+    check.ok("the popup has the meaning and how common the word is", /to be troubled/.test(first.popup) && /Everyday\s*400/.test(first.popup), first.popup);
     check.ok("the popup is above the line and fits", above(first) && !first.scrolls, first);
     const pitch = await tv.js(`[...document.querySelectorAll(".nuvigo-popup .reading i")].map((n) => n.textContent + (n.classList.contains("high") ? "+" : "") + (n.classList.contains("drop") ? "!" : "")).join(" ")`);
     check.ok("the reading shows its accent", pitch === "こ ま+! る", pitch);
@@ -315,39 +316,40 @@ const parts = {
     }
     check.ok("size: each is larger than the one before", sizes[0] < sizes[1] && sizes[1] < sizes[2], sizes);
     // The dictionaries.
-    const shown = () => tv.js(`[...document.querySelectorAll(".nuvigo-popup .chip.dictionary")].map((n) => n.textContent)`);
-    const { more, lists, pitch } = await tv.js("NuvigoTV.dictionary.about");
-    const [main, ...others] = more.filter((d) => d.language === "ja").map((d) => d.id);
-    const second = others.find((id) => /大辞|新明解/.test(id)) ?? others[0];
+    const shown = () => tv.js(`[...document.querySelectorAll(".nuvigo-popup .chip.dictionary")].map((n) => n.textContent).join()`);
+    const use = async (...ids) => {
+      await tv.js(`NuvigoTV.changeDictionaries((all) => all.map((d) => ({ ...d, on: ${JSON.stringify(ids)}.includes(d.id) }))).then(() => 0)`);
+      await sleep(150);
+    };
+    const every = await tv.js("NuvigoTV.dictionaries.map((d) => d.id)");
     await with_({}, "up");
-    check.ok("one dictionary in English and one in Japanese", (await shown()).join() === `JMdict,${main}`, await shown());
-    await check.set({ [`use.${main}`]: false });
-    await sleep(150);
-    check.ok("a popup that is open follows", (await shown()).join() === "JMdict" && (await check.look()).word === "困っている", await shown());
-    await with_({ first: "ja", [`use.${main}`]: true }, "up");
-    check.ok("first: the Japanese one", (await shown()).join() === `${main},JMdict`, await shown());
-    await with_({ first: "en", "use.JMdict": false }, "up");
-    check.ok("without JMdict", (await shown()).join() === main, await shown());
+    check.ok("both dictionaries explain the word, in their order", (await shown()) === "JMdict,見本国語辞典", await shown());
+    await use("JMdict", "Everyday", "Accents");
+    check.ok("a popup that is open follows", (await shown()) === "JMdict" && (await check.look()).word === "困っている", await shown());
+    await use("見本国語辞典", "Everyday", "Accents");
+    await with_({}, "up");
     const alone = await check.look();
-    check.ok("its text is Japanese and the reading is still there", !/troubled/.test(alone.popup) && alone.popup.startsWith("こまる") && above(alone), alone);
-    await with_({ [`use.${main}`]: false }, "up");
-    check.ok("without any the words are still explained", (await shown()).join() === "JMdict", await shown());
-    await with_({ "use.JMdict": true, [`use.${second}`]: true }, "up");
-    check.ok("another one instead", (await shown()).join() === `JMdict,${second}`, await shown());
-    for (const { id } of more) await check.set({ [`use.${id}`]: true });
+    check.ok("without JMdict the Japanese one finds the words", (await shown()) === "見本国語辞典" && !/troubled/.test(alone.popup) && alone.popup.startsWith("こまる") && above(alone), alone);
+    await tv.js(`NuvigoTV.changeDictionaries((all) => { window.kept = all[0]; return all.slice(1); }).then(() => 0)`);
+    await with_({}, "up right");
+    check.ok("it also does when it is the only one", (await shown()) === "見本国語辞典" && (await check.look()).word !== "", await check.look());
+    const bare = await tv.js("NuvigoTV.lines.at(-1).tokens.map((t) => t.text).join()");
+    check.ok("and finds conjugated words", bare.startsWith("困っている,人") && bare.includes("見る"), bare);
+    await tv.js(`NuvigoTV.download({ id: "JMdict", url: location.origin + "/dictionaries/JMdict.zip", bytes: 1e6 }).then(() => NuvigoTV.changeDictionaries((all) => [all.at(-1), ...all.slice(0, -1)])).then(() => 0)`);
+    await use(...every);
     await with_({}, "up");
-    const many = await check.see("all of them at once", (s) => s.open && s.word === "困っている");
-    check.ok("then it scrolls, and stays clear of the line", many.scrolls && above(many) && (await shown()).length > 2, many);
-    for (const { id, on } of more) await check.set({ [`use.${id}`]: on });
-    await with_({ accent: pitch[1] }, "up");
-    check.ok("another dictionary for the accent", (await tv.js(`document.querySelectorAll(".nuvigo-popup .high").length`)) > 0);
-    await with_({ "use.Narou": false, "use.BCCWJ": true }, "up");
-    const often = await tv.js(`[...document.querySelectorAll(".nuvigo-popup .chip.frequency")].map((n) => n.textContent.split(" ")[0]).join()`);
-    check.ok("other frequency lists", often === "Jiten,JPDB,BCCWJ", often);
-    const off = Object.fromEntries(lists.map((d) => [`use.${d.id}`, false]));
-    await with_({ meanings: 1, accent: "off", ...off, [`use.${main}`]: false }, "up");
+    const often = () => tv.js(`[...document.querySelectorAll(".nuvigo-popup .chip.frequency")].map((n) => n.textContent.split(" ")[0]).join()`);
+    check.ok("two frequency lists", (await often()) === "Everyday,Novels", await often());
+    await use(...every.filter((id) => id !== "Accents" && id !== "Everyday"));
+    await with_({}, "up");
+    const other = await tv.js(`[...document.querySelectorAll(".nuvigo-popup .reading i")].map((n) => n.className).join("|")`);
+    check.ok("the next one for the accent when the first is off", other.startsWith("high drop"), other);
+    check.ok("and one frequency list", (await often()) === "Novels", await often());
+    await use("JMdict");
+    await with_({ meanings: 1 }, "up");
     const less = await tv.js(`["li", ".high", ".chips"].map((n) => document.querySelectorAll(".nuvigo-popup section " + n).length)`);
     check.ok("meanings, pitch and frequency can be left out", less.join() === "1,0,0", less);
+    await use(...every);
 
     // The panel next to the video.
     await with_({}, "ok");
@@ -355,13 +357,26 @@ const parts = {
     for (let i = 0; i < 9 && (await tv.js(`document.activeElement?.dataset?.action`)) !== "nuvigoSettings"; i++) await check.keys("right");
     await check.keys("ok");
     await check.see("the button in the player opens the settings", (s) => s.panel && !s.controls);
-    await check.keys("down down ok");
+    await check.keys("down down down ok");
     const kept = await tv.js(`JSON.parse(localStorage.getItem("nuvigo.study")).skip`);
     check.ok("OK changes a setting, which is kept", kept === false, kept);
     await check.keys("right");
     check.ok("right does as well", (await tv.js(`NuvigoTV.settings.skip`)) === true);
     if (PICTURES) await tv.picture("panel");
+    await check.keys("up up up ok");
+    const title = () => tv.js(`document.querySelector(".nuvigo-panel h2")?.textContent`);
+    check.ok("the dictionaries have their own page", (await title()) === "Dictionaries", await title());
+    await tv.picture("panel-dictionaries");
+    await check.keys("down ok down down ok");
+    await sleep(200);
+    check.ok("one is moved down", (await tv.js("NuvigoTV.dictionaries[0].id")) === "見本国語辞典" || (await tv.js(`NuvigoTV.dictionaries.filter((d) => d.kind === "words").map((d) => d.id).join()`)) === "見本国語辞典,JMdict", await tv.js("NuvigoTV.dictionaries.map((d) => d.id)"));
+    await tv.picture("panel-one");
+    await check.keys("up ok");
+    await sleep(200);
+    check.ok("and up again", (await tv.js(`NuvigoTV.dictionaries.filter((d) => d.kind === "words")[0].id`)) === "JMdict");
     await check.keys("back");
+    check.ok("Back goes to the page before", (await title()) === "Dictionaries", await title());
+    await check.keys("back back");
     await sleep(200);
     await check.see("Back closes only the settings", (s) => !s.panel && s.route === "player" && s.tv === "PAUSED");
   },
@@ -375,7 +390,7 @@ const parts = {
     const sections = await tv.js(`[...document.querySelectorAll("[data-section]")].map((n) => n.dataset.section)`);
     check.ok("it is the one before About", sections.at(-2) === "nuvigo" && sections.length > 8, sections);
     for (let i = 0; i < 25 && (await tv.js(`document.activeElement?.dataset?.section`)) !== "nuvigo"; i++) await check.keys("down");
-    await check.keys("right down down");
+    await check.keys("right down down down");
     const focus = () => tv.js(`document.activeElement?.innerText.replace(/\\s+/g, " ") ?? ""`);
     check.ok("the remote gets to a switch", (await focus()).startsWith("Skip particles"), await focus());
     await check.keys("ok");
@@ -389,9 +404,40 @@ const parts = {
     check.ok("a list has the choices", (await tv.js(`NuvigoTV.settings.button`)) === "down", await tv.js(`NuvigoTV.settings`));
     check.ok("the row shows the new value", /Down/.test(await focus()), await focus());
     await tv.picture("page");
+    await check.keys("up ok");
+    await sleep(300);
     const text = await tv.js(`document.body.innerText`);
-    const { more, lists, pitch } = await tv.js("NuvigoTV.dictionary.about");
-    check.ok("it lists every dictionary", ["JMdict", "JMnedict", ...more.map((d) => d.id), ...lists.map((d) => d.id), pitch[0]].every((name) => text.includes(name)), text);
+    check.ok("the page of the dictionaries lists all of them", DICTIONARIES.every(({ id }) => text.includes(id)), text);
+    await tv.picture("page-dictionaries");
+    const order = (kind) => tv.js(`NuvigoTV.dictionaries.filter((d) => d.kind === "${kind}").map((d) => (d.on ? "" : "-") + d.id).join()`);
+    const to = async (name) => {
+      for (let i = 0; i < 20 && !(await focus()).startsWith(name); i++) await check.keys("down");
+      check.ok(`the remote gets to ${name}`, (await focus()).startsWith(name), await focus());
+    };
+    await to("Novels");
+    await check.keys("ok");
+    await sleep(300);
+    await tv.picture("page-one");
+    await to("Move up");
+    await check.keys("ok");
+    await sleep(400);
+    check.ok("Move up changes the order", (await order("frequency")) === "Novels,Everyday", await order("frequency"));
+    check.ok("and stays there", (await focus()).startsWith("Move up"), await focus());
+    await check.keys("up ok");
+    await sleep(400);
+    check.ok("a switch turns it off", (await order("frequency")) === "-Novels,Everyday", await order("frequency"));
+    await to("Delete");
+    await check.keys("ok");
+    await sleep(300);
+    check.ok("Delete asks first", (await focus()).startsWith("Press OK again") && (await order("frequency")).includes("Novels"), await focus());
+    await check.keys("ok");
+    await sleep(500);
+    check.ok("then it is gone", (await order("frequency")) === "Everyday" && !(await tv.js("document.body.innerText")).includes("Novels"), await order("frequency"));
+    const left = await tv.js(`new Promise((done) => { const o = indexedDB.open("nuvigo_dictionaries"); o.onsuccess = () => { const r = o.result.transaction("files").objectStore("files").getAllKeys(); r.onsuccess = () => done([...new Set(r.result.map((k) => k.split("/")[0]))].length - 1); }; })`);
+    check.ok("with its files", left === DICTIONARIES.length - 1, left);
+    await check.keys("back");
+    await sleep(300);
+    check.ok("Back goes to the first page", /Choosing words/i.test(await tv.js("document.body.innerText")) && (await focus()).startsWith("Dictionaries"), await focus());
     await check.keys("left up");
     await sleep(300);
     check.ok("the section above is Nuvio's again", /Advanced/.test(await tv.js(`document.querySelector(".settings-content, .settings-panel, main, body").innerText`)));
@@ -469,6 +515,88 @@ const parts = {
     }
   },
 
+  /** Nuvigo comes without dictionaries. */
+  async adding(check) {
+    const { tv } = check;
+    const quiet = ["log", "info", "warn"].map((name) => [name, console[name]]);
+    for (const [name] of quiet) console[name] = () => {};
+    const service = createRequire(import.meta.url)(path.join(folder, "services/tizen/plugin-service.js"));
+    service.onStart();
+    const list = () => tv.js("NuvigoTV.dictionaries.map((d) => d.id).join()");
+    try {
+      await tv.until(`fetch("http://127.0.0.1:2711/health").then((r) => r.ok)`, 8, "Nuvio's service");
+      const line = () => tv.js(`NuvigoTV.player().setControlsVisible(false); __tv.speed = 0.04; __tv.at = 1300; __tv.since = Date.now(); if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); 0`).then(() => sleep(300));
+      await line();
+      check.ok("there are none", (await list()) === "", await list());
+      await check.keys("up");
+      const text = () => tv.js(`document.querySelector(".nuvigo-panel")?.innerText ?? ""`);
+      await check.see("up opens the page for them, and the video waits", (s) => s.panel && s.tv === "PAUSED" && !s.controls);
+      check.ok("it says what to do", /no dictionaries yet/.test(await text()) && /JMdict/.test(await text()), await text());
+      await tv.picture("none");
+      await check.keys("back");
+      await sleep(200);
+      const main = await text();
+      await check.keys("back");
+      await check.see("Back leaves it, and the video goes on", (s) => !s.panel && s.tv === "PLAYING");
+      check.ok("by way of the first page", /Study tools/.test(main), main);
+
+      // One that the TV downloads.
+      await tv.js(`Object.assign(NuvigoTV.freeDictionaries[0], { url: location.origin + "/missing.zip" }); 0`);
+      await line();
+      await check.keys("up down ok");
+      await tv.until(`/the download failed/.test(document.querySelector(".nuvigo-panel").innerText)`, 5, "the reason why a download failed");
+      await tv.js(`Object.assign(NuvigoTV.freeDictionaries[0], { url: location.origin + "/dictionaries/JMdict.zip" }); 0`);
+      await check.keys("ok");
+      await tv.until(`NuvigoTV.dictionaries.length === 1 && !/Download/.test(document.querySelector(".nuvigo-panel").innerText.split("JMnedict")[0].split("Free")[1] ?? "")`, 8, "the download");
+      check.ok("a free one is downloaded", (await list()) === "JMdict", await list());
+      await check.keys("back back");
+      await line();
+      await check.keys("up");
+      await check.see("and explains the words at once", (s) => s.open && s.word === "困っている" && /to be troubled/.test(s.popup));
+      await check.keys("ok");
+
+      // One from a phone or a computer.
+      await tv.js("NuvigoTV.showAdd(); 0");
+      const typed = await tv.until(`(document.querySelector(".nuvigo-address")?.textContent.includes(":")) && document.querySelector(".nuvigo-address").textContent`, 8, "the address");
+      check.ok("the address is short enough to type", /^[\d.]+:\d+\/[a-z]{5}$/.test(typed), typed);
+      await sleep(200);
+      await tv.picture("add");
+      const page = await tv.page(`http://${typed.replace(/^[^:]+/, "127.0.0.1")}`);
+      await page.until(`document.querySelector("#list")?.innerText === "JMdict"`, 6, "the page to say what the TV has");
+      const choose = (items) => page.js(`(() => {
+        const all = new DataTransfer();
+        for (const [name, text] of ${JSON.stringify(items)}) all.items.add(new File([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], name));
+        const input = document.getElementById("files");
+        input.files = all.files;
+        input.dispatchEvent(new Event("change"));
+      })()`);
+      const rest = DICTIONARIES.filter(({ id }) => id !== "JMdict");
+      await choose([...rest.map(({ id, zip }) => [`${id}.zip`, zip.toString("base64")]), ["holiday.zip", Buffer.from("nothing of use").toString("base64")]]);
+      const notes = await page.until(`!document.querySelector("progress") && document.querySelectorAll("#jobs li").length === ${rest.length + 1} && document.getElementById("jobs").innerText`, 15, "all files to be sent");
+      check.ok("the page says which ones are on the TV", rest.every(({ id }) => notes.includes(`${id} is on the TV`)), notes);
+      check.ok("and what is wrong with a file", /not a \.zip/.test(notes), notes);
+      check.ok("the TV has them in this order", (await list()) === DICTIONARIES.map(({ id }) => id).join(), await list());
+      await choose([[`again.zip`, rest[0].zip.toString("base64")]]);
+      await page.until(`document.querySelectorAll("#jobs li").length === ${rest.length + 2} && !document.querySelector("progress")`, 8, "the same file again");
+      check.ok("a newer edition takes the place of the old one", (await list()) === DICTIONARIES.map(({ id }) => id).join(), await list());
+      await page.leave();
+      await check.keys("ok");
+      check.ok("OK closes the instructions", !(await tv.js(`Boolean(document.querySelector(".nuvigo-add"))`)));
+
+      // Half of a file, as if the phone was gone.
+      await tv.js(`NuvigoTV.store.receive(5).then((r) => r.put("k0", new Uint8Array(5))).then(() => 0)`);
+      await tv.js("location.reload(); 0");
+      await sleep(300);
+      await tv.until("globalThis.NuvigoTV?.ready", 15, "the app to start again");
+      check.ok("they are there after a restart", (await list()) === DICTIONARIES.map(({ id }) => id).join(), await list());
+      const lost = await tv.js(`NuvigoTV.store.tidy().then(() => new Promise((done) => { const o = indexedDB.open("nuvigo_dictionaries"); o.onsuccess = () => { const r = o.result.transaction("files").objectStore("files").getAllKeys(); r.onsuccess = () => done(new Set(r.result.map((k) => k.split("/")[0])).size - 1); }; }))`);
+      check.ok("what did not arrive completely is cleared away", lost === DICTIONARIES.length, lost);
+    } finally {
+      service.onStop();
+      for (const [name, own] of quiet) console[name] = own;
+    }
+  },
+
   /** Links from another app, such as a home screen that shows what was watched last. */
   async links(check) {
     const { tv } = check;
@@ -536,6 +664,8 @@ const parts = {
   },
 };
 
+const archives = Object.fromEntries(DICTIONARIES.map(({ id, zip }) => [`/dictionaries/${id}.zip`, zip]));
+
 /** What each part starts with. */
 const starts = {
   ass: { subtitles: "lines.ass" },
@@ -543,21 +673,28 @@ const starts = {
   inside: { subtitles: null, before: INSIDE },
   page: { video: false },
   links: { video: false },
-  trouble: { files: { "/study/dict/index.json": "broken" }, dictionary: false },
+  adding: { load: [] },
+  trouble: { before: `{ const { open } = IDBFactory.prototype; IDBFactory.prototype.open = function (name) { if (name.startsWith("nuvigo")) throw new Error("no storage"); return open.apply(this, arguments); }; }`, dictionary: false },
 };
 
 async function run(name) {
-  const { subtitles, video = true, files: extra = {}, dictionary = true, before = "" } = starts[name] ?? {};
+  const { subtitles, video = true, files: extra = {}, dictionary = true, before = "", load = DICTIONARIES } = starts[name] ?? {};
   const pictures = mkdtempSync(path.join(tmpdir(), "nuvigo-check-"));
   const began = Date.now();
   let check = { name, passed: 0, failed: [] };
   let tv;
   try {
-    tv = await Tv.open({ folder, chromium: CHROMIUM, files: { ...files, ...extra }, pictures, before });
+    tv = await Tv.open({ folder, chromium: CHROMIUM, files: { ...files, ...archives, ...extra }, pictures, before });
     check = new Check(name, tv);
     if (video) await play(tv, { subtitles });
     else await tv.until(`Boolean(globalThis.__NUVIO_SHARED_MODULES__?.["js/ui/navigation/routerState.js"]) && !document.getElementById("nuvio-startup-splash")`, 20, "Nuvio to start");
-    if (dictionary) await tv.until("NuvigoTV.dictionary", 10, "the dictionary");
+    if (dictionary) {
+      await tv.until("NuvigoTV.ready", 10, "the study tools");
+      // The same way as the free ones: the page downloads them and makes them small.
+      const problems = await tv.js(`(async () => { const out = []; for (const { id } of ${JSON.stringify(load)}) { const item = { id, url: location.origin + "/dictionaries/" + encodeURIComponent(id) + ".zip", bytes: 1e6 }; await NuvigoTV.download(item); if (item.problem) out.push(id + ": " + item.problem); } return out; })()`);
+      if (problems.length) throw new Error(problems.join("; "));
+      await tv.js("NuvigoTV.set('hints', 3)");
+    }
     tv.pictures = PICTURES;
     await parts[name](check);
   } catch (error) {
@@ -579,12 +716,16 @@ const wanted = process.argv.slice(2);
 for (const name of wanted) if (!parts[name]) throw new Error(`there is no part ${name}: ${Object.keys(parts).join(", ")}`);
 const names = wanted.length ? wanted : Object.keys(parts);
 // Two at a time, and the one that measures time alone.
-const queue = names.filter((n) => n !== "speed");
+const queue = names.filter((n) => !["speed", "phone", "adding"].includes(n));
 let right = true;
 const work = async () => {
   for (let name = queue.shift(); name; name = queue.shift()) right = (await run(name)) && right;
 };
-await Promise.all([work(), work()]);
+// These two need the TV's service, and there is one port for it.
+const service = async () => {
+  for (const name of ["phone", "adding"]) if (names.includes(name)) right = (await run(name)) && right;
+};
+await Promise.all([work(), service().then(work)]);
 if (names.includes("speed")) right = (await run("speed")) && right;
 say(right ? "Everything passed." : "Something is wrong.");
 process.exit(right ? 0 : 1);
