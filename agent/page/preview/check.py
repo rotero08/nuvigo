@@ -361,6 +361,37 @@ def commands(page):
 
 
 @check
+def files(page):
+    """Paths are chosen with the dialog of the system, which gets the keyboard here because nothing else would give it."""
+    first, second = page.program.home / "first.lua", page.program.home / "second.lua"
+    for file in first, second:
+        file.write_text("-- made up\n")
+    page.start("Dictionaries")
+    page.click("Add a dictionary")
+    page.click("Browse")
+    report("the dialog of the system opens", page.hands.front())
+    report("the page goes on behind it", bool(page.tree()))
+    page.hands.key("Escape")
+    report("Escape closes it", until(lambda: not page.hands.front(wait=0)))
+    page.hands.fill()
+    page.shows("and nothing was chosen", "JMdict_english.zip", exact=False)
+    page.click("Cancel")
+    page.start("Player")
+    page.click("Scripts")
+    for file, now in (first, str(first)), (second, f"{first}\n{second}"):
+        page.click("Browse")
+        page.hands.front()
+        page.write(str(file))
+        page.hands.key("Return")
+        gone = until(lambda: not page.hands.front(wait=0))
+        page.hands.fill()
+        report("a chosen file is in the field, as one more line", gone and until(lambda: page.focus == now), page.focus)
+    report("and nothing is saved yet", not page.program.saved("mpv", "scripts"))
+    page.click("Save")
+    page.saved("until it is", "mpv.scripts", [str(first), str(second)])
+
+
+@check
 def profiles(page):
     """Actions that ask for a text or for a confirmation first."""
     page.start("Cards")
