@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.LocalNuvioListItemSpacing
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
 import com.nuvio.app.core.ui.NuvioDragHandle
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
@@ -141,11 +142,12 @@ private fun levelAt(described: Described, path: List<String>): Level? {
 
 /**
  * The whole area next to Nuvio's sidebar, or the whole screen when [narrow]. The header begins at [top], and [bottom] is
- * covered by Nuvio's navigation. [onLeave] leads back from the first level.
+ * covered by Nuvio's navigation. [onLeave] leads back from the first level. [guard] runs what goes on in the background,
+ * where a mistake would close Nuvio's window.
  */
 @Composable
-fun StudyToolsPane(top: Dp, bottom: Dp, narrow: Boolean, onLeave: (() -> Unit)?) {
-    ScreenActivityEffect { visible -> if (visible) Settings.follow() }
+fun StudyToolsPane(top: Dp, bottom: Dp, narrow: Boolean, onLeave: (() -> Unit)?, guard: suspend (suspend () -> Unit) -> Unit = { it() }) {
+    ScreenActivityEffect { visible -> if (visible) guard { Settings.follow() } }
     var path by rememberSaveable(stateSaver = listSaver<List<String>, String>({ it }, { it })) { mutableStateOf(emptyList()) }
     var left by remember { mutableStateOf<String?>(null) }
     var opened by remember { mutableStateOf(false) }
@@ -157,7 +159,7 @@ fun StudyToolsPane(top: Dp, bottom: Dp, narrow: Boolean, onLeave: (() -> Unit)?)
         left = level.row
         path = level.path.dropLast(if (level.record == null) 1 else 2)
     })
-    PlatformBackHandler(enabled = back != null) { back?.invoke() }
+    PlatformBackHandler(enabled = back != null && LocalScreenActive.current) { back?.invoke() }
     levels.SaveableStateProvider(level?.name.orEmpty()) {
         LevelList(
             level, top, bottom, wide = !narrow, back,
