@@ -288,8 +288,10 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
             jobs::import_memento(app, found, r["dictionaries"] == true)?;
         }
         "start-over" => {
-            let kept = updates::start_over(app)?;
-            return Ok(Some(format!("Everything is back to the default. Your settings from before are in {kept}")));
+            return Ok(Some(match updates::start_over(app)? {
+                Some(kept) => format!("Everything is back to the default. Your settings from before are in {kept}"),
+                None => "Everything is as at the start already".into(),
+            }));
         }
         "repair" => {
             updates::copy_prompt(app)?;

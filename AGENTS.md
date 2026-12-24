@@ -1,10 +1,11 @@
 # Working on nuvio-memento
 
-Japanese study tools inside the player of Nuvio Desktop, in three parts that talk over 127.0.0.1:
+Japanese study tools inside the player of Nuvio Desktop, in four parts that talk over 127.0.0.1:
 
-- **Program** (`src/`, Rust): starts Nuvio, looks words up, makes cards, updates Nuvio and itself.
-- **Agent** (`agent/`, Java): loaded into Nuvio with `-javaagent`. It wraps the player bridge in memory, swaps the player page for a copy that has our script, and opens mpv's JSON IPC.
-- **Page script** (`assets/web/`): draws subtitles, popup, list and menus inside the player page, and asks the program for the rest over a WebSocket.
+- **Program** (`src/`, Rust): starts Nuvio, looks words up, makes cards, keeps the settings, updates Nuvio and itself.
+- **Agent** (`agent/src/`, Java): loaded into Nuvio with `-javaagent`. It wraps the player bridge in memory, swaps the player page for a copy that has our script, and opens mpv's JSON IPC.
+- **Page script** (`assets/web/`): draws subtitles, popup, list, menus and the settings panel inside the player page, and asks the program for the rest over a WebSocket.
+- **Settings pages** (`agent/page/`, Kotlin): "Study tools" in Nuvio's own settings, made of Nuvio's own rows and dialogs. `agent/door/` and `SettingsTransformer.java` let them in.
 
 Every source file starts with what it is for.
 
@@ -14,9 +15,12 @@ Every source file starts with what it is for.
 agent/build.sh && cargo build                   # JDK 24 or newer, or one unpacked in .toolchain/jdk
 cargo test
 python3 tests/player/check.py                   # the newest Nuvio, or --version 0.1.45-beta, or --nuvio PATH
+python3 tests/settings/check.py                 # the pages in Nuvio's own settings, with the same options
 ```
 
-The **player check** is the proof for anything that touches Nuvio. It plays a test video in the real Nuvio, with a home, a display and an Anki of its own, so the user's Nuvio account, settings and cards stay out of it. It takes about 45 seconds, or half of that as `--part 1/2` and `--part 2/2` side by side, and fails with an exit code. Add a check for whatever you repair.
+`agent/build.sh` downloads the Kotlin compiler and the Nuvio that the settings pages are compiled against into `.toolchain`, about 300 MB. `KOTLIN` in `agent/build.py` has to be the version that Nuvio was built with.
+
+The **player check** is the proof for anything that touches Nuvio. It plays a test video in the real Nuvio, with a home, a display and an Anki of its own, so the user's Nuvio account, settings and cards stay out of it. It takes about two minutes, or 45 seconds as `--part 1/3`, `2/3` and `3/3` side by side, and fails with an exit code. The **settings check** does the same for our pages in Nuvio's settings. Add a check for whatever you repair.
 
 To look around: `--keep` leaves Nuvio open, and `--js 'popup.open'` in a second terminal runs code in its page, with every name of `memento.js` in reach. Pictures, Nuvio's output and the log are in `target/player-check`.
 
@@ -54,7 +58,8 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 - Nuvio's files stay as they are. Changes happen in memory or in copies.
 - Nuvio always plays. The agent's hooks catch everything, and whatever fails in them leaves Nuvio's own behaviour.
 - A change in Nuvio gets a repair in the source, started by a person. While Nuvio runs, the mod raises the flag and steps aside.
-- `assets/default-config.toml` is the documentation of the settings. A new setting is a line there and a field in `src/config.rs`.
+- `assets/default-config.toml` is the documentation of the settings. A new setting is a line there, a field in `src/config.rs` and an item in `src/settings/pages.rs`. `cargo test` fails when one of the three is missing.
+- The panel in the player and the pages in Nuvio's settings draw what `src/settings/pages.rs` describes, and know no setting by name. When they have to know more about one, that is a new property of `Item` in `src/settings/item.rs`.
 - Memento is the model for behaviour, option names and card markers. Its code is GPL-2.0-only and this is GPL-3.0-or-later, so write your own.
 - Tests, pictures and examples use JMdict, KANJIDIC or made-up entries. Other dictionaries are not free to share.
 
