@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT: &str = include_str!("../assets/default-config.toml");
@@ -362,6 +363,20 @@ pub fn set_in(text: &str, setting: &str, value: toml_edit::Value) -> Result<Stri
     let mut edit = Edit::new(text)?;
     edit.set(&crate::edit::parts(setting)?, value)?;
     Ok(edit.text())
+}
+
+/// Keeps the settings from before next to the file, each time under a name of its own.
+pub fn keep(file: &Path, reason: &str, settings: &[u8]) -> std::io::Result<PathBuf> {
+    let mut number = 1;
+    loop {
+        let kept = file.with_extension(if number == 1 { format!("{reason}.toml") } else { format!("{reason}-{number}.toml") });
+        match std::fs::File::create_new(&kept) {
+            Ok(mut new) => return new.write_all(settings).map(|()| kept),
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
+            Err(_) if std::fs::read(&kept).is_ok_and(|old| old == settings) => return Ok(kept),
+            Err(_) => number += 1,
+        }
+    }
 }
 
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {

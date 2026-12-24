@@ -758,7 +758,7 @@ impl Describe<'_> {
                 title: command.into(),
                 note: if key.is_empty() { "No key yet".into() } else { key.into() },
                 items: vec![
-                    Item { form: Form::Name, value: Some(pressed), ..Item::new(Kind::Key, format!("name:{id}"), "Key") },
+                    Item { form: Form::Name, value: Some(pressed), single: true, ..Item::new(Kind::Key, format!("name:{id}"), "Key") },
                     self.text(&id, "Command").code().note("As in mpv's input.conf.").checked(something),
                 ],
                 removable: true,
