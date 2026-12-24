@@ -54,6 +54,10 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         nuvio.set(&mut command, "JAVA_TOOL_OPTIONS", options.join(" ").trim());
         nuvio.set(&mut command, "NUVIO_MEMENTO_URL", &base);
         nuvio.set(&mut command, "NUVIO_MEMENTO_IPC", &ipc);
+        if State::load(paths).flags.get(&nuvio.version.to_string()).is_some_and(|flags| flags.iter().any(|f| f.name == "settings")) {
+            // Our pages in Nuvio's settings do not work in this version.
+            nuvio.set(&mut command, "NUVIO_MEMENTO_SETTINGS", "off");
+        }
     }
     if app.config().updates.nuvio != config::UpdateMode::Off {
         // Updates come from here, so Nuvio does not need to ask.
