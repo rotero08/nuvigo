@@ -60,6 +60,8 @@ class Installed:
         return said.read_text(), self.run("--version")
 
     def uninstall(self):
+        # That removes the downloaded Nuvio too, and the one of the checks is still needed.
+        self.environment = self.environment | {"STUDY_TOOLS_HOME": str(self.home / "uninstalled")}
         if not WINDOWS:
             return self.run("uninstall")
         # The list of programs in Windows' settings has no terminal, so a window opens and waits for Enter.

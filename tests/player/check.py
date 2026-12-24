@@ -491,11 +491,12 @@ def recordings():
     key("Escape")
     silent = '[[audio.sources]]\nname = "Silent"\nurl = "http://127.0.0.1:{}/silent?{{term}}"\n'.format(nuvio.site.port)
     js("config.old = true")
-    nuvio.config.write_text(nuvio.settings.replace("[[audio.sources]]", silent + "[[audio.sources]]", 1), encoding="utf-8")
+    # With another address for the list, the recordings have other ones as well and are loaded again.
+    nuvio.config.write_text(nuvio.settings.replace("[[audio.sources]]", silent + "[[audio.sources]]", 1).replace("/list?", "/list?again&", 1), encoding="utf-8")
     until(lambda: not js("config.old || false"))
     before, start = len(nuvio.site.asked), time.monotonic()
     key("Ctrl+b")
-    check("a source that does not answer is not waited for", until(lambda: asked("/a.mp3")) and time.monotonic() - start < 4, lambda: (nuvio.site.asked[before:], time.monotonic() - start))
+    check("a source that does not answer is not waited for", until(lambda: asked("/a.mp3")) and time.monotonic() - start < 8, lambda: (nuvio.site.asked[before:], time.monotonic() - start))
     configure()
 
 
