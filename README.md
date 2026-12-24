@@ -78,7 +78,10 @@ The file you downloaded has a few more commands, which you type in a terminal:
 
 Open them where you are: under **Study tools** in Nuvio's own settings, or with `Ctrl+,` during a video, where the picture shows each change at once.
 
-<img src=".github/assets/settings.jpg" alt="The settings next to the video, with the page about the popup open and a popup that shows how it looks">
+<p>
+  <img src=".github/assets/settings.jpg" width="49%" alt="Study tools as the last entry in Nuvio's settings, with their pages: looking words up, popup, subtitles, dictionaries, cards and more">
+  <img src=".github/assets/panel.jpg" width="49%" alt="The same settings next to the video, with the page about the popup open and a popup that shows how it looks">
+</p>
 
 - **Dictionaries**: add your own Yomitan dictionaries, choose their order, and switch off the ones you do not need.
 - **Cards**: with Anki open, switch on *Make cards with Anki*, and choose the deck, the note type and what goes in each field.
