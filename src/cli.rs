@@ -535,6 +535,7 @@ fn doctor(paths: &Paths) -> Result<()> {
             let found = audio.list(std::slice::from_ref(source), "食べる", "たべる").await;
             let works = match found.first() {
                 Some(recording) => audio.fetch(recording).await.map(|_| "works".to_string()).unwrap_or_else(|e| format!("{e:#}")),
+                None if audio.kind(&source.url).await == config::SourceType::Json => "answers, but has no recording of 食べる".into(),
                 None => "no answer".into(),
             };
             if i == 0 {
