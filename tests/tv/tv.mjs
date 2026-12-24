@@ -119,11 +119,13 @@ export class Tv {
       "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "--user-agent=Mozilla/5.0 (SMART-TV; LINUX; Tizen 9.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.5 TV Safari/537.36", "about:blank",
     ]);
     const debug = await new Promise((done, fail) => {
+      let said = "";
       tv.browser.stderr.on("data", (text) => {
+        said += text;
         const found = String(text).match(/ws:\/\/\S+/);
         if (found) done(found[0]);
       });
-      tv.browser.on("exit", (code) => fail(new Error(`Chromium ended with ${code}`)));
+      tv.browser.on("exit", (code) => fail(new Error(`Chromium ended with ${code}: ${said.trim().split("\n").slice(-3).join(" ").slice(0, 400)}`)));
       setTimeout(() => fail(new Error("Chromium does not answer")), 15000).unref();
     });
     tv.port = new URL(debug).port;
