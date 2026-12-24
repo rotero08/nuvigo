@@ -28,6 +28,8 @@ To look around: `--keep` leaves Nuvio open, and `--js 'popup.open'` in a second 
 
 On Linux the check uses a real mouse and keyboard on a hidden display, which needs Xvfb, or KWin with Xwayland. Elsewhere it plays the input inside the page, so it cannot tell whether real keys reach it.
 
+A check that fails only on GitHub, most often on the Intel Mac, can show a real mistake that needs a slow computer. `systemd-run --user --scope -p CPUQuota=20% python3 tests/player/check.py --part 1/3` makes this one as slow.
+
 ## Repairing after a change in Nuvio
 
 Everything the mod needs from Nuvio is an entry in `NEEDS` in `src/flags.rs`, with the code that uses it and the place in Nuvio's source. A missing one raises its flag.

@@ -31,6 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "player"))
 import driver  # noqa: E402
+from driver import until  # noqa: E402
 
 OUT = ROOT / "target" / "settings-check"
 WINDOWS, LINUX = os.name == "nt", sys.platform.startswith("linux")
@@ -257,14 +258,6 @@ class Nuvio:
 
 nuvio: Nuvio
 passed, failed, raised = [], [], []
-
-
-def until(test, seconds=4.0):
-    """Waits for something to become true, and gives the last answer."""
-    end = time.time() + seconds
-    while not (value := test()) and time.time() < end:
-        time.sleep(0.07)
-    return value
 
 
 def check(what, value, seen=None):
@@ -498,7 +491,7 @@ def session(path, name, tests, chosen):
             check(f"Nuvio starts ({name})", False, nuvio.flags)
             return
         nuvio.hands.fill()
-        print(f"Nuvio is open after {time.time() - started:.0f} seconds ({name}), with {'real' if nuvio.hands.real else 'played'} input", flush=True)
+        print(f"Nuvio is open after {driver.started_in(time.time() - started)} ({name}), with {'real' if nuvio.hands.real else 'played'} input", flush=True)
         nuvio.start()
         if not nuvio.wide:
             check("the window is too small for the categories", nuvio.size()[0] < 1100, nuvio.size)

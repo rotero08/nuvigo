@@ -24,6 +24,25 @@ def end(process):
             time.sleep(0.1)
 
 
+# How many times as long as on a quick computer everything may take here.
+patience = 1.0
+
+
+def started_in(seconds):
+    """The start of Nuvio shows how slow a computer is. A quick one needs about four seconds."""
+    global patience
+    patience = min(max(seconds / 6, 1.0), 8.0)
+    return f"{seconds:.0f} seconds" + (f" (so everything may take {patience:.1f} times as long)" if patience > 1 else "")
+
+
+def until(test, seconds=4.0):
+    """Waits for something to become true, and gives the last answer."""
+    end = time.time() + seconds * patience
+    while not (value := test()) and time.time() < end:
+        time.sleep(0.07)
+    return value
+
+
 class Display:
     """An X server that nobody sees: Xvfb, or Xwayland inside a KWin without a screen."""
 
