@@ -12,6 +12,8 @@ final class Backend {
     static String base;
     static String ipcPrefix;
     static final boolean HIDE_NUVIO_UPDATER = "1".equals(System.getenv("NUVIO_MEMENTO_HIDE_UPDATER"));
+    /** Off after our pages in Nuvio's settings failed in this version of Nuvio. */
+    static final boolean SETTINGS = !"off".equals(System.getenv("NUVIO_MEMENTO_SETTINGS"));
 
     private Backend() {}
 
