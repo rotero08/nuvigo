@@ -26,7 +26,7 @@ choice!(GlossaryStyle { Bullets, Lines, Pipes });
 choice!(Visibility { Always, Hover, Paused, PausedOrHover, Hidden });
 choice!(Edge { Top, Bottom });
 choice!(Side { Left, Right });
-choice!(SourceType { File, Json });
+choice!(SourceType { File, Json, Commons });
 choice!(Duplicates { Deny, AllowOtherDeck, Allow });
 choice!(ImageFormat { Jpg, Webp, Png });
 choice!(AudioFormat { Mp3, Opus, Ogg, M4a, Flac, Wav });
@@ -140,7 +140,7 @@ pub struct SecondarySubtitle {
 
 section!(SubtitleList { side: Side, width: f64, text_size: f64, timestamps: bool, ignore_whitespace: bool, search_seeks: bool });
 
-section!(Player { hide_pause_screen: bool, button: bool });
+section!(Player { hide_pause_screen: bool, button: bool, settings_button: bool });
 
 /// One key, several keys, or the table of keys that run mpv commands, in the order of the file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -151,7 +151,7 @@ pub enum KeyValue {
     Commands(IndexMap<String, String>),
 }
 
-section!(Audio { volume: f64, sources: Vec<AudioSource> });
+section!(Audio { volume: f64, website: String, sources: Vec<AudioSource> });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -410,7 +410,7 @@ mod tests {
         let c = parse("[popup]\nwidth = 700\n[subtitle.secondary]\nlanguages = [\"es\"]").unwrap().config;
         assert_eq!((c.popup.width, c.popup.height), (700, 400));
         assert_eq!(c.subtitle.secondary.languages, ["es"]);
-        assert_eq!(c.audio.sources.len(), 1);
+        assert_eq!(c.audio.sources.len(), 3);
     }
 
     #[test]

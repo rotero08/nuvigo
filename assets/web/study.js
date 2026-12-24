@@ -53,6 +53,7 @@ const ICONS = {
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.9 10h.01M17.5 10h.01M8 14h8"/>',
   list: '<path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20M4.2 6.5h.01M4.2 12h.01M4.2 17.5h.01"/>',
   player: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10.2 9.2 4.6 2.8-4.6 2.8z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M10.3 4.6a1.8 1.8 0 0 1 3.4 0 1.8 1.8 0 0 0 2.6 1.1 1.8 1.8 0 0 1 2.4 2.4 1.8 1.8 0 0 0 1.1 2.6 1.8 1.8 0 0 1 0 3.4 1.8 1.8 0 0 0-1.1 2.6 1.8 1.8 0 0 1-2.4 2.4 1.8 1.8 0 0 0-2.6 1.1 1.8 1.8 0 0 1-3.4 0 1.8 1.8 0 0 0-2.6-1.1 1.8 1.8 0 0 1-2.4-2.4 1.8 1.8 0 0 0-1.1-2.6 1.8 1.8 0 0 1 0-3.4 1.8 1.8 0 0 0 1.1-2.6 1.8 1.8 0 0 1 2.4-2.4 1.8 1.8 0 0 0 2.6-1.1Z"/>',
   update: '<path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.7 3.8v4h-4"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.list}</svg>`;
@@ -256,7 +257,7 @@ const applyConfig = next => {
     node.style.fontWeight = s.bold ? 700 : 400;
     draw(subs[slot]);
   }
-  placeButton();
+  placeButtons();
   sizeDock();
   layout();
   if (popup.open) before === contentOf(config) ? placePopup() : redrawPopup();
@@ -448,7 +449,7 @@ const layout = () => {
   document.documentElement.classList.toggle("study-quiet", covered);
   keepDrawing();
 };
-new MutationObserver(() => { if (config) sizeDock(); layout(); placeButton(); }).observe(nuvio, { attributes: true, attributeFilter: ["class"] });
+new MutationObserver(() => { if (config) sizeDock(); layout(); placeButtons(); }).observe(nuvio, { attributes: true, attributeFilter: ["class"] });
 window.addEventListener("resize", () => { closePopup(); if (config) sizeDock(); layout(); });
 
 // Nuvio on Linux stops drawing the page during playback when its controls are hidden.
@@ -905,20 +906,23 @@ const recordings = async (view, i, x, y, forCard) => {
   const term = termOf(view, i);
   if (!term) return;
   openMenu(x, y, [{ heading: "Looking for recordings…" }]);
-  let found = [];
+  let found = { recordings: [] };
   try {
     found = await ask("recordings", { term: term.expression, reading: term.reading });
   } catch (error) {
     toast(error.message, "error");
   }
   if (!menu.open) return;
-  openMenu(x, y, found.length
-    ? [{ heading: forCard ? "Add with this recording" : "Recordings" }, ...found.map(r => ({
+  const { recordings: all, website: url } = found;
+  openMenu(x, y, [
+    { heading: !all.length ? "No recordings of this word" : forCard ? "Add with this recording" : "Recordings" },
+    ...all.map(r => ({
       label: r.name,
       run: () => (forCard ? addCard(view, i, r) : tell("play", { recording: r })),
       stay: !forCard,
-    }))]
-    : [{ heading: "No recordings of this word" }]);
+    })),
+    ...(url ? [{ line: true }, { label: `Look on ${new URL(url).hostname.replace(/^www\./, "")}`, run: () => tell("link", { url }) }] : []),
+  ]);
 };
 
 // ---- Searching for typed text, and text read from the picture ----
@@ -1105,12 +1109,19 @@ const openSubtitleMenu = (x, y) => {
   ]);
 };
 
-const button = el("button", { type: "button", className: "action", ariaLabel: "Second subtitle and word tools", title: "Second subtitle and word tools", html: `${icon("menu")}<span>Words</span>` });
-const placeButton = () => {
-  const next = nuvio.querySelector('.action-pill [data-command="subtitles"]');
-  if (!config?.player.button || !next) return button.remove();
-  if (next.nextElementSibling !== button) next.after(button);
+const barButton = (name, label, title) => el("button", { type: "button", className: "action", ariaLabel: title, title, html: `${icon(name)}<span>${label}</span>` });
+const button = barButton("menu", "Words", "Second subtitle and word tools");
+const gear = barButton("gear", "Settings", "Settings of the study tools");
+/** Next to Nuvio's button for the subtitles. */
+const placeButtons = () => {
+  let next = nuvio.querySelector('.action-pill [data-command="subtitles"]');
+  for (const [node, wanted] of [[button, config?.player.button], [gear, config?.player["settings-button"]]]) {
+    if (!wanted || !next) { node.remove(); continue; }
+    if (next.nextElementSibling !== node) next.after(node);
+    next = node;
+  }
 };
+const onOurs = event => [button, gear].find(node => event.composedPath().includes(node));
 
 // ---- The place at the side ----
 
@@ -2576,7 +2587,7 @@ window.addEventListener("pointerdown", event => {
     if (event.composedPath()[0].closest?.("button")) event.preventDefault();
     return;
   }
-  if (event.composedPath().includes(button)) return;
+  if (onOurs(event)) return;
   if (menu.open) {
     closeMenu();
     swallow(event);
@@ -2599,7 +2610,7 @@ const swallow = event => {
 
 // Some systems move the focus with this one.
 window.addEventListener("mousedown", event => {
-  if (inPanel(event) && !isField(event.composedPath()[0]) && !event.composedPath()[0].closest(".fact .said")) event.preventDefault();
+  if (onOurs(event) || (inPanel(event) && !isField(event.composedPath()[0]) && !event.composedPath()[0].closest(".fact .said"))) event.preventDefault();
 }, true);
 
 window.addEventListener("pointerup", event => {
@@ -2617,11 +2628,14 @@ window.addEventListener("pointerup", event => {
 }, true);
 
 window.addEventListener("click", event => {
-  if (event.composedPath().includes(button)) {
+  const ours = onOurs(event);
+  if (ours) {
     event.stopImmediatePropagation();
-    if (menu.open) return closeMenu();
-    const r = button.getBoundingClientRect();
-    return openSubtitleMenu(r.left, r.top);
+    const wasOpen = menu.open;
+    closeMenu();
+    if (ours === gear) run["open-config"]();
+    else if (!wasOpen) openSubtitleMenu(button.getBoundingClientRect().left, button.getBoundingClientRect().top);
+    return;
   }
   if (panel.dragged) return event.stopImmediatePropagation();
   if (inWindows(event)) {
@@ -2685,7 +2699,7 @@ window.addEventListener("auxclick", event => {
 }, true);
 
 window.addEventListener("contextmenu", event => {
-  if (event.composedPath().includes(button)) event.preventDefault();
+  if (onOurs(event)) event.preventDefault();
   if (!inWindows(event)) return;
   event.stopImmediatePropagation();
   event.preventDefault();

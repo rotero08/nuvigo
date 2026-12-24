@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn a_whole_is_brought_in_first() {
         let c = parse(&set_in("", "audio.sources.0.name", "Mine".into()).unwrap()).unwrap().config;
-        assert_eq!((c.audio.sources.len(), c.audio.sources[0].name.as_str()), (1, "Mine"));
+        assert_eq!((c.audio.sources.len(), c.audio.sources[0].name.as_str()), (3, "Mine"));
         assert!(c.audio.sources[0].url.starts_with("https://"));
         let text = set_in("[popup]\nwidth = 610\n", "anki.profiles.default.newline", "<br/>".into()).unwrap();
         let c = parse(&text).unwrap().config;
@@ -354,7 +354,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(names(&edit.text()), ["Second", "JapanesePod101"]);
+        assert_eq!(names(&edit.text()), ["Second", "JapanesePod101", "WaniKani", "Wikimedia Commons"]);
         // They stay where they were, above the cards.
         let text = edit.text();
         assert!(text.find("Second").unwrap() < text.find("JapanesePod101").unwrap());
@@ -372,10 +372,10 @@ mod tests {
         .unwrap();
         let mut edit = Edit::new("").unwrap();
         edit.list(&place, |all| {
-            assert_eq!(all.len(), 1);
+            assert_eq!(all.len(), 3);
             Ok(())
         })
         .unwrap();
-        assert_eq!(names(&edit.text()), ["JapanesePod101"]);
+        assert_eq!(names(&edit.text()), ["JapanesePod101", "WaniKani", "Wikimedia Commons"]);
     }
 }
