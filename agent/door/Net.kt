@@ -13,6 +13,7 @@ import java.awt.EventQueue
 import java.awt.Window
 import java.awt.event.MouseEvent
 import javax.swing.Timer
+import kotlinx.coroutines.CancellationException
 import nuviomemento.agent.Settings
 
 /**
@@ -21,7 +22,8 @@ import nuviomemento.agent.Settings
  *
  * Compose has a mode for tools that change a running program, in which it holds back what was thrown while composing.
  * It is internal, so it is called by name, and without it only clicks and keys are covered. After an exception while
- * measuring or drawing the window cannot be used any more, so that stays with Compose.
+ * measuring or drawing, or in a coroutine without [guard], the window cannot be used any more, so that stays with
+ * Compose, and the next start is without our pages.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 internal object Net {
@@ -46,6 +48,17 @@ internal object Net {
         override fun onRemembered() = Unit
         override fun onForgotten() { pages -= this }
         override fun onAbandoned() { pages -= this }
+    }
+
+    /** What a coroutine of our pages does, like the one of a LaunchedEffect. An exception in it closes them. */
+    suspend fun guard(work: suspend () -> Unit) {
+        try {
+            work()
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            Settings.failed(t)
+            torn = true
+        }
     }
 
     private fun spread() {

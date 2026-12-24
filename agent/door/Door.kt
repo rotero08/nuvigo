@@ -161,13 +161,15 @@ private fun Open(door: Door, chrome: Dp?, toTop: Flow<*>?, narrow: Boolean) {
     // Like Nuvio does it for a page of its own that opens.
     val focus = LocalFocusManager.current
     LaunchedEffect(Unit) {
-        if (leave == null || ControllerFocusEngine.hasInteractiveContent || !ControllerManager.isNavigationActive.value) return@LaunchedEffect
-        delay(200)
-        focus.clearFocus(force = true)
-        if (!ContentEntry.request()) focus.moveFocus(FocusDirection.Next)
+        if (leave != null) Net.guard {
+            if (ControllerFocusEngine.hasInteractiveContent || !ControllerManager.isNavigationActive.value) return@guard
+            delay(200)
+            focus.clearFocus(force = true)
+            if (!ContentEntry.request()) focus.moveFocus(FocusDirection.Next)
+        }
     }
     LaunchedEffect(toTop) {
-        toTop?.collect { if (narrow) door.leave() else door.enter() }
+        Net.guard { toTop?.collect { if (narrow) door.leave() else door.enter() } }
     }
     val top = chrome ?: if (narrow) spacing.screenTop + insets + nuvioPlatformExtraTopPadding else max(insets + 24.dp, 48.dp) + 64.dp
     val bottom = if (narrow) nuvioSafeBottomPadding() else LocalNuvioBottomNavigationOverlayPadding.current
