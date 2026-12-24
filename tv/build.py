@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Builds Nuvigo for Samsung TVs: a release of Nuvio's TV app, our changes to its source, and the study tools.
+
+    python3 tv/build.py                     the newest Nuvio, for this TV: with the dictionaries of this computer
+    python3 tv/build.py --nuvio 1.8.1       another one
+    python3 tv/build.py --release 1         for everybody: no dictionaries, and a version number of its own
+
+The package is in target/tv/out. It is not signed: the installer does that.
+
+Needs git and the version of Node.js that Nuvio asks for. The keys of Nuvio's services are not part of its
+source, so they come from the official package of the same release.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+WORK = ROOT / "target/tv"
+UPSTREAM = "NuvioMedia/NuvioTVSmart"
+WRITTEN_FOR = "1.8.1"  # the release that the patches were made with
+APP = "NuvioTV001.NuvioTV"  # launchers know the app by this
+PARTS = ["dictionary.js", "words.js", "settings.js", "pointer.js", "start.js"]
+NOBODY = ["-c", "user.name=build", "-c", "user.email=build@localhost", "-c", "commit.gpgsign=false"]
+
+
+class Problem(Exception):
+    """Something that a person has to look at."""
+
+
+class Changed(Problem):
+    """Nuvio has changed so much that our part has to follow."""
+
+    def __init__(self, tag, what):
+        super().__init__(what if os.environ.get("CI") else f"""{what}
+
+A prompt for an AI agent:
+
+    Nuvigo for the TV does not fit Nuvio {tag} any more. The project is {ROOT}. Read "The TV version" in
+    AGENTS.md first. {what.replace(chr(10), chr(10) + "    ")}
+    Follow Nuvio's change so that everything in tv/patches and tv/app still does what its comments and tests
+    say, without giving up a behaviour. You are done when tv/build.py and tests/tv/check.mjs pass.""")
+
+
+def run(*command, cwd, quiet=True, **more):
+    done = subprocess.run([str(c) for c in command], cwd=cwd, text=True, stdout=subprocess.PIPE if quiet else None, stderr=subprocess.STDOUT if quiet else None, **more)
+    if done.returncode:
+        tail = "\n".join((done.stdout or "").strip().splitlines()[-25:])
+        raise Problem(f"{' '.join(map(str, command[:4]))} ended with {done.returncode}\n{tail}")
+    return done.stdout or ""
+
+
+def get(url):
+    head = {"User-Agent": "nuvigo-build", "Accept": "application/vnd.github+json" if "api.github" in url else "*/*"}
+    if "api.github" in url and os.environ.get("GH_TOKEN"):
+        head["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=head), timeout=60) as answer:
+        return answer.read()
+
+
+def release(tag):
+    path = f"tags/{tag}" if tag else "latest"
+    return json.loads(get(f"https://api.github.com/repos/{UPSTREAM}/releases/{path}"))
+
+
+# ---- Nuvio's source with our changes ----
+
+
+def source(tag):
+    folder = WORK / "nuvio"
+    if not (folder / ".git").exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        run("git", "init", "-q", cwd=folder)
+        run("git", "remote", "add", "origin", f"https://github.com/{UPSTREAM}.git", cwd=folder)
+    # The release that the patches were made with is what a merge starts from.
+    for wanted in {tag, WRITTEN_FOR}:
+        run("git", "fetch", "-q", "--depth", "1", "origin", f"+refs/tags/{wanted}:refs/tags/{wanted}", cwd=folder)
+    subprocess.run(["git", "am", "--abort"], cwd=folder, capture_output=True)
+    run("git", "checkout", "-qf", "--detach", f"refs/tags/{tag}", cwd=folder)
+    run("git", "clean", "-fdqx", "-e", "node_modules", cwd=folder)
+    for patch in sorted((HERE / "patches").glob("*.patch")):
+        done = subprocess.run(["git", *NOBODY, "am", "--3way", "--quiet", str(patch)], cwd=folder, text=True, capture_output=True)
+        if done.returncode:
+            clash = run("git", "diff", "--name-only", "--diff-filter=U", cwd=folder).split()
+            raise Changed(tag, f"{patch.relative_to(ROOT)} clashes in {', '.join(clash) or done.stderr.strip()[:600]}.\nThe merge is open in {folder}.")
+        print(f"{patch.name}: fits", flush=True)
+    return folder
+
+
+def install_tools(folder):
+    lock = hashlib.sha256((folder / "package-lock.json").read_bytes()).hexdigest()
+    mark = folder / "node_modules/.nuvigo"
+    if mark.exists() and mark.read_text() == lock:
+        return
+    run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", cwd=folder)
+    mark.write_text(lock)
+
+
+def official_keys(tag):
+    """nuvio.env.js of the official package."""
+    folder = WORK / "official"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"NuvioTV-Tizen-{tag}.wgt"
+    package = folder / name
+    asset = next((a for a in release(tag)["assets"] if a["name"] == name), None)
+    if not asset:
+        raise Problem(f"The release {tag} of Nuvio has no {name}")
+    digest = asset["digest"].removeprefix("sha256:")
+    if not package.exists() or hashlib.sha256(package.read_bytes()).hexdigest() != digest:
+        package.write_bytes(get(asset["browser_download_url"]))
+    if hashlib.sha256(package.read_bytes()).hexdigest() != digest:
+        raise Problem(f"{name} is not what GitHub says it is")
+    with zipfile.ZipFile(package) as files:
+        keys = files.read("nuvio.env.js").decode()
+    if not re.search(r'"NUVIO_SUPABASE_URL": "https://[^"]+"', keys):
+        raise Problem("The official package has no address of Nuvio's server in nuvio.env.js")
+    return keys
+
+
+# ---- Our own part ----
+
+
+def study(folder, dictionaries):
+    """The study tools, as the folder `study` of the package."""
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    page = (HERE / "app/phone.html").read_text()
+    head = f"(globalThis.NuvigoTV ??= {{}}).phonePage = {json.dumps(page, ensure_ascii=False)};\n"
+    # An own scope and an own try for each part: Nuvio always starts.
+    (folder / "study.js").write_text(head + "\n".join((HERE / "app" / part).read_text() for part in PARTS))
+    for name in ["study.css", "words.svg"]:
+        shutil.copy(HERE / "app" / name, folder)
+    shutil.copy(ROOT / "assets/deinflect/japanese.json", folder / "forms.json")
+    if dictionaries:
+        shutil.copytree(dictionaries, folder / "dict")
+
+
+def brand(folder):
+    pictures = ROOT / "assets/brand"
+    for name in (folder / "assets/brand").glob("app_logo_wordmark*.png"):
+        shutil.copy(pictures / "wordmark.png", name)
+    for name, places in {"tv-icon.png": ["images/tizenIcon.png"], "tv-splash.webp": ["brand/splash.webp"], "tv-splash-first.webp": ["brand/ic_splash_logo.webp"]}.items():
+        for place in places:
+            if not (folder / "assets" / place).exists():
+                raise Problem(f"Nuvio has no assets/{place} any more")
+            shutil.copy(pictures / name, folder / "assets" / place)
+
+
+def version(tag, number):
+    """Nuvio's version, or for a release one that is higher than that of the release before.
+
+    1.8.1 and 2 become 1.8.102, so there is room for 99 of ours before 1.8.2."""
+    plain = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", tag)
+    if not plain:
+        raise Problem(f"Nuvio's version {tag} looks different from what we know")
+    major, minor, patch = map(int, plain.groups())
+    return f"{major}.{minor}.{patch}" if number is None else f"{major}.{minor}.{patch * 100 + number}"
+
+
+# ---- The package ----
+
+
+def tests(folder, tag):
+    """Nuvio's own tests, with those that our patches bring."""
+    groups = {"js": ["js/**/*.test.mjs"], "scripts": ["scripts/test-*.{mjs,cjs}"]}
+    running = {
+        name: subprocess.Popen(["node", "--test", "--test-reporter=tap", *what], cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for name, what in groups.items()
+    }
+    failed = []
+    for name, process in running.items():
+        out = process.communicate()[0]
+        passed = re.search(r"^# pass (\d+)", out, re.M)
+        print(f"Nuvio's tests in {name}: {passed[1] if passed else 'none'} passed", flush=True)
+        if process.returncode or not passed or not int(passed[1]):
+            failed += re.findall(r"^\s*not ok \d+ - (.*)", out, re.M) or [f"{name} ended with {process.returncode}"]
+    if failed:
+        raise Changed(tag, "These tests fail: " + "; ".join(dict.fromkeys(failed)) + ".")
+
+
+def package(folder, out):
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    run("node", "scripts/package-tizen.mjs", "--outdir", out, cwd=folder)
+    made = next(out.glob("*.wgt"))
+    with zipfile.ZipFile(made) as files:
+        names, config = set(files.namelist()), files.read("config.xml").decode()
+        manifest = files.read("update.json")
+    have = json.loads(manifest)["files"]
+    wrong = [n for n in ["study/study.js", "study/forms.json", "services/tizen/plugin-service.js", "services/tizen/enginefs-service.js"] if n not in names]
+    wrong += [n for n in have if n.startswith("study/dict/")][:1]
+    if wrong or f'id="{APP}"' not in config:
+        raise Problem(f"The package is not as it should be: {wrong}")
+    name = f"NuvioTV-Tizen-{json.loads(manifest)['version']}.wgt"  # the name that the updater looks for
+    made.rename(out / name)
+    (out / f"{name}.json").write_bytes(manifest)
+    return out / name
+
+
+def main():
+    ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ask.add_argument("--nuvio", metavar="TAG", help="a release of Nuvio's TV app instead of the newest")
+    ask.add_argument("--release", type=int, metavar="N", help="for everybody: the Nth of ours with this Nuvio")
+    ask.add_argument("--skip-tests", action="store_true")
+    options = ask.parse_args()
+    tag = options.nuvio or release(None)["tag_name"]
+    number = version(tag, options.release)
+    print(f"Nuvio {tag} becomes Nuvigo {number}", flush=True)
+
+    folder = source(tag)
+    install_tools(folder)
+    keys = official_keys(tag)
+    dictionaries = None
+    if options.release is None:
+        dictionaries = WORK / "dict"
+        if not (dictionaries / "index.json").exists():
+            run(sys.executable, HERE / "dictionaries.py", dictionaries, cwd=ROOT)
+    study(folder / "study", dictionaries)
+    brand(folder)
+    about = json.loads((folder / "package.json").read_text())
+    (folder / "package.json").write_text(json.dumps({**about, "version": number}, indent=2) + "\n")
+    run("npm", "run", "build", cwd=folder)
+    if not options.skip_tests:
+        tests(folder, tag)
+    (folder / "dist/nuvio.env.js").write_text(keys)
+    made = package(folder, WORK / "out")
+    print(f"{made.relative_to(ROOT)}: {made.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Problem, urllib.error.URLError) as problem:
+        sys.exit(f"\n{problem}")

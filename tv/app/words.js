@@ -1,0 +1,552 @@
+// Choosing words of a subtitle with the remote, and the popup with their meanings.
+//
+// Up pauses the video and marks the first word, left and right go through the line, OK or Back goes on.
+// The line that is marked is a copy of the one that Nuvio has drawn, so it looks the same and stays there
+// for as long as it is needed. Lines are split and looked up when they appear, not when a key is pressed.
+(() => {
+  "use strict";
+  const study = (globalThis.NuvigoTV ??= {});
+  const KEY = { left: 37, up: 38, right: 39, down: 40, ok: 13, play: 415, pause: 19, toggle: 10252 };
+  const BACK = new Set([10009, 461, 27, 8]);
+  const RECENT = 20; // for so many seconds of the video a line that is gone can still be opened
+  const KEPT = 40;
+  const BUSY = [
+    "controlsVisible", "subtitleDialogVisible", "audioDialogVisible", "speedDialogVisible", "sourcesPanelVisible", "episodePanelVisible",
+    "chaptersPanelVisible", "partyPanelVisible", "streamInfoVisible", "subtitleSyncPanelVisible", "subtitleDelayOverlayVisible", "subtitleTimingDialogVisible",
+    "episodeOptionsDialogVisible", "moreActionsVisible",
+  ];
+  const BUSY_NOW = ["isStartupLoadingVisible", "isPostPlayVisible", "isStartupErrorVisible", "isNextEpisodeCardVisible", "isExternalFrameMode"];
+
+  const shared = (path) => globalThis.__NUVIO_SHARED_MODULES__?.[`js/${path}.js`];
+  const escape = (text) => String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const make = (name, className, parent) => {
+    const node = document.createElement(name);
+    node.className = className;
+    parent?.append(node);
+    return node;
+  };
+
+  // ---- What is said ----
+
+  let player = null;
+  let dictionary = null;
+  const lines = []; // the last lines, the newest at the end
+  const watched = new Map();
+
+  const GROUPS = ".ASS-dialogue, .player-html-subtitle-glyphs"; // what is drawn as one text
+  const boxes = () => ["playerHtmlSubtitles", "playerAssSubtitles"].map((id) => document.getElementById(id)).filter(Boolean);
+  const shown = (box) => !box.classList.contains("hidden");
+
+  /** The text of a drawn subtitle, and where each piece of it is. */
+  function read(box) {
+    const pieces = [];
+    let text = "";
+    for (const group of box.querySelectorAll(GROUPS)) {
+      if (text) text += "\n";
+      const walker = document.createTreeWalker(group, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.nodeType === 1) {
+          if ((node.tagName === "BR" || node.dataset.is === "br") && !text.endsWith("\n")) text += "\n";
+          continue;
+        }
+        pieces.push({ node, at: text.length });
+        text += node.data;
+      }
+    }
+    return { text, pieces };
+  }
+
+  function split(line) {
+    line.work ??= dictionary
+      .split(line.text)
+      .then(async (tokens) => {
+        const words = tokens.filter((t) => t.words.length);
+        await Promise.all(words.map(async (t) => (t.entries = await dictionary.entries(t))));
+        line.tokens = words.filter((t) => t.entries.length);
+      })
+      .catch((error) => {
+        study.problem = String(error);
+        line.tokens = [];
+      });
+    return line.work;
+  }
+
+  function copyOf(box) {
+    const copy = box.cloneNode(true);
+    copy.removeAttribute("id");
+    copy.classList.add("nuvigo-line");
+    return copy;
+  }
+
+  const seconds = () => Number(player?.getPlaybackCurrentSeconds?.()) || 0;
+
+  /** Keeps a line that has just been drawn, and looks its words up. */
+  function remember(box) {
+    if (!shown(box) || !dictionary) return;
+    const { text } = read(box);
+    const last = lines[lines.length - 1];
+    const now = seconds();
+    if (last?.box === box && last.text === text) {
+      if (last.gone !== undefined) Object.assign(last, { gone: undefined, start: now }); // said again
+      return;
+    }
+    if (last) last.gone ??= now;
+    if (!study.isJapanese(text)) return;
+    const line = { text, copy: copyOf(box), box, start: now };
+    lines.push(line);
+    if (lines.length > KEPT) lines.shift();
+    // Songs and moving signs change many times a second. Only what stays is looked up ahead.
+    setTimeout(() => lines[lines.length - 1] === line && split(line), 150);
+  }
+
+  function watch() {
+    for (const box of boxes()) {
+      if (watched.get(box.id)?.box === box) continue;
+      watched.get(box.id)?.observer.disconnect();
+      let waiting = false;
+      const observer = new MutationObserver(() => {
+        if (waiting) return;
+        waiting = true;
+        queueMicrotask(() => {
+          waiting = false;
+          const last = lines[lines.length - 1];
+          if (last?.box === box && !shown(box)) last.gone ??= seconds();
+          remember(box);
+        });
+      });
+      observer.observe(box, { childList: true, subtree: true });
+      watched.set(box.id, { box, observer });
+      lines.length = 0; // another video
+      remember(box);
+    }
+  }
+
+  /**
+   * Nuvio leaves a track to the TV when it could not look into the file, as it may be made of pictures.
+   * When the TV says that it is text, we ask for the text, as there are no words in what the TV draws.
+   */
+  function askForText() {
+    const controller = shared("core/player/playerController")?.PlayerController;
+    const { setAvPlaySubtitleTrack } = controller ?? {};
+    if (typeof setAvPlaySubtitleTrack !== "function") return;
+    controller.setAvPlaySubtitleTrack = function (index, options = {}) {
+      const track = this.avplaySubtitleTracks?.find((t) => Number(t.avplayTrackIndex) === Number(index));
+      const unknown = track && options.renderMode !== "html" && !player.getEmbeddedSubtitleTrackForAvPlayTrack?.(track, index);
+      const text = unknown && /^text\//i.test(track.codec ?? "");
+      return setAvPlaySubtitleTrack.call(this, index, text ? { ...options, renderMode: "html" } : options);
+    };
+  }
+
+  // ---- Choosing ----
+
+  const state = { open: false, line: null, at: 0, layer: null, popup: null, scroll: 0, paused: false, returning: false };
+  study.state = state;
+  study.lines = lines;
+
+  const screen = () => shared("ui/navigation/routerState")?.Router?.getCurrentScreen?.();
+  const inPlayer = () => Boolean(player) && screen() === player;
+
+  function free() {
+    if (!inPlayer() || document.body.classList.contains("nuvio-modal-open")) return false;
+    return !BUSY.some((name) => player[name]) && !BUSY_NOW.some((name) => player[name]?.() === true);
+  }
+
+  /** The line on the screen, or the one that was there just now. */
+  function current() {
+    const last = lines[lines.length - 1];
+    if (!last || (last.tokens && !last.tokens.length)) return null;
+    return last.gone === undefined || Math.abs(seconds() - last.gone) < RECENT ? last : null;
+  }
+
+  /**
+   * Subtitles inside of the file come from the TV's player, with the time that they stay. Nuvio counts that on a
+   * clock, which goes on while the video waits. Here they stay until the video is past them.
+   */
+  function keepWhilePaused() {
+    const { renderAvPlaySubtitleChange } = player;
+    if (typeof renderAvPlaySubtitleChange !== "function") return;
+    player.renderAvPlaySubtitleChange = function (detail) {
+      // The text ends with a zero, which would be drawn as a line of its own.
+      const subtitles = String(detail?.subtitles ?? "").replace(/[\s\0]+$/, "");
+      const out = renderAvPlaySubtitleChange.call(this, { ...detail, subtitles });
+      if (!this.avPlaySubtitleOverlayTimer) return out;
+      const start = seconds();
+      const end = start + (Number(detail.duration) > 0 ? Math.min(Math.max(detail.duration, 250), 12000) : 2500) / 1000;
+      const look = () => {
+        const left = end - seconds();
+        const away = left > end - start + 1; // the video has jumped back
+        if (left > 0.02 && !away) return void (this.avPlaySubtitleOverlayTimer = setTimeout(look, Math.min(left * 1000, 250)));
+        this.avPlaySubtitleOverlayTimer = null;
+        this.renderHtmlSubtitleOverlayCue([]);
+      };
+      clearTimeout(this.avPlaySubtitleOverlayTimer);
+      look();
+      return out;
+    };
+  }
+
+  function open(line = current(), { at = study.settings.start === "rare" ? "rare" : 0 } = {}) {
+    if (!line || state.open) return false;
+    state.open = true;
+    state.paused = paused() && !state.returning;
+    // It is drawn higher while the controls are there, so the copy is taken anew when it still can be.
+    if (line.gone === undefined && shown(line.box) && read(line.box).text === line.text) line.copy = copyOf(line.box);
+    const parent = line.box.parentElement ?? document.body;
+    state.layer = make("div", "nuvigo-words", parent);
+    state.popup = make("div", "nuvigo-popup", state.layer);
+    state.popup.dataset.size = study.settings.size;
+    document.documentElement.classList.add("nuvigo-choosing");
+    // The subtitle is higher while the controls are there.
+    if (player.controlsVisible) settle();
+    show(line, at);
+    hint();
+    // The word is on the screen first. The TV's player can take a moment to pause.
+    const { layer } = state;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (state.layer !== layer || !inPlayer()) return;
+        if (!state.paused && !paused()) player.togglePause({ focusControls: false });
+        settle();
+      }),
+    );
+    return true;
+  }
+
+  const paused = () => Boolean(player.getPlaybackControlPaused?.() ?? player.paused);
+
+  /** Nuvio shows its controls when it pauses or goes on. They would cover the words. */
+  function settle() {
+    player.clearPauseOverlayTimer?.();
+    player.dismissPauseOverlay?.();
+    player.setControlsVisible(false);
+  }
+
+  async function show(line, at) {
+    state.line = line;
+    state.popup.classList.add("empty");
+    state.copy?.remove();
+    state.copy = line.copy.cloneNode(true);
+    state.layer.prepend(state.copy);
+    if (!line.tokens) await split(line);
+    if (!state.open || state.line !== line) return;
+    if (!line.tokens.length) return void close();
+    mark(line);
+    const stops = steps(line);
+    // A pointer can mean any word, also one that the arrows pass over.
+    const index = typeof at === "function" ? at() : at === "rare" ? rarest(line, stops) : at === "last" ? stops[stops.length - 1] : stops[at];
+    choose(line.tokens[index] ? index : stops[0]);
+  }
+
+  /** The words that left and right stop at. */
+  function steps(line) {
+    const all = line.tokens.map((_, i) => i);
+    const main = study.settings.skip ? all.filter((i) => !line.tokens[i].small) : all;
+    return main.length ? main : all;
+  }
+
+  function rarest(line, stops) {
+    const rank = (i) => line.tokens[i].words[0].rank ?? 0;
+    return stops.reduce((best, i) => (rank(i) > rank(best) ? i : best), stops[0]);
+  }
+
+  /** Puts every word of the copy into an element of its own. */
+  function mark(line) {
+    state.words = line.tokens.map(() => []);
+    const { pieces } = read(state.copy);
+    for (const { node, at } of pieces) {
+      const parts = [];
+      let done = 0;
+      line.tokens.forEach((token, i) => {
+        const from = Math.max(token.start - at, done);
+        const to = Math.min(token.end - at, node.data.length);
+        if (to <= from) return;
+        if (from > done) parts.push(node.data.slice(done, from));
+        const word = make("span", "nuvigo-word");
+        word.textContent = node.data.slice(from, to);
+        word.dataset.at = i;
+        state.words[i].push(word);
+        parts.push(word);
+        done = to;
+      });
+      if (!parts.length) continue;
+      if (done < node.data.length) parts.push(node.data.slice(done));
+      node.replaceWith(...parts);
+    }
+  }
+
+  function choose(at) {
+    if (at === undefined) return;
+    for (const word of state.words[state.at] ?? []) word.classList.remove("on");
+    state.at = at;
+    for (const word of state.words[at]) word.classList.add("on");
+    state.popup.innerHTML = `<div class="nuvigo-body">${card(state.line.tokens[at])}</div>`;
+    state.popup.classList.remove("empty");
+    state.scroll = 0;
+    place();
+  }
+
+  function move(step, held) {
+    const { line } = state;
+    if (!line.tokens) return;
+    const stops = steps(line);
+    const here = stops.indexOf(state.at);
+    const next = here < 0 ? stops.find((i) => (step > 0 ? i > state.at : i < state.at)) ?? stops[0] : stops[here + step];
+    if (next !== undefined) return choose(next);
+    // Left of the first word is the line before. After the last word the line starts again.
+    if (held) return;
+    const index = lines.indexOf(line) + step;
+    const other = step < 0 ? lines.slice(0, index + 1).reverse().find(hasWords) : lines.slice(index).find(hasWords);
+    if (other) show(other, step < 0 ? "last" : 0);
+    else if (step > 0) choose(stops[0]);
+  }
+  const hasWords = (line) => !line.tokens || line.tokens.length > 0;
+
+  function close({ resume = !state.paused } = {}) {
+    if (!state.open) return;
+    const { line, layer } = state;
+    const before = state.paused;
+    Object.assign(state, { open: false, line: null, layer: null, popup: null, copy: null, words: null, at: 0 });
+    layer?.remove();
+    document.documentElement.classList.remove("nuvigo-choosing");
+    if (!inPlayer()) return;
+    if (resume) {
+      if (study.settings.again && line) again(line);
+      else goOn();
+    } else if (before) {
+      player.setControlsVisible(true, { focus: true });
+    }
+  }
+
+  function goOn() {
+    if (paused()) player.togglePause({ focusControls: false });
+    settle();
+  }
+
+  const jumping = () => {
+    const { avplaySeekInFlight, video } = shared("core/player/playerController")?.PlayerController ?? {};
+    return Boolean(avplaySeekInFlight || video?.seeking);
+  };
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  /**
+   * Plays the line again. The TV only starts at a key picture, the next one after the place that it is asked for.
+   * When that is past the start of the line, it is asked for a place further back.
+   */
+  async function again(line) {
+    const { start } = line;
+    state.returning = true;
+    settle();
+    for (const back of [1, 4, 11]) {
+      player.suppressControlsForHiddenSeek?.(3000);
+      if (player.seekPlaybackSeconds?.(Math.max(0, start - back)) === false) break;
+      const end = Date.now() + 5000;
+      do await wait(120);
+      while (jumping() && Date.now() < end);
+      if (state.open || !inPlayer() || seconds() < start + 0.3) break;
+    }
+    state.returning = false;
+    if (!state.open && inPlayer()) goOn();
+  }
+
+  // ---- The popup ----
+
+  const SMALL_KANA = /[ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ]/;
+
+  /** The reading with its accent: a line over the high part, and a step where the voice falls. */
+  function accent(reading, position) {
+    const mora = [];
+    for (const c of reading) {
+      if (SMALL_KANA.test(c) && mora.length) mora[mora.length - 1] += c;
+      else mora.push(c);
+    }
+    const high = (i) => (position === 0 ? i > 0 : position === 1 ? i === 0 : i > 0 && i < position);
+    const drop = (i) => position > 0 && i === position - 1;
+    return mora
+      .map((m, i) => {
+        const names = [high(i) || (mora.length === 1 && position === 0) ? "high" : "", drop(i) ? "drop" : "", i && high(i) && !high(i - 1) ? "rise" : ""].filter(Boolean).join(" ");
+        return `<i${names ? ` class="${names}"` : ""}>${escape(m)}</i>`;
+      })
+      .join("");
+  }
+
+  /** As many translations as fit into a line. */
+  function brief(meaning, most) {
+    const out = [];
+    let size = 0;
+    for (const part of meaning) {
+      if (out.length && size + part.length > most) break;
+      out.push(part);
+      size += part.length + 2;
+    }
+    return out.join("; ");
+  }
+  const LINE = 54; // letters in a line of the popup, which is the same for all of its sizes
+
+  const spoken = (view, reading) => (study.settings.pitch && view.pitch.length ? accent(reading, view.pitch[0]) : "");
+
+  /** The word itself. */
+  function entry(view) {
+    if (view.names) {
+      const names = view.names.map((n) => `<li><span lang="ja">${escape(n.reading)}</span> <em>${escape(n.kind)}</em></li>`).join("");
+      return `<section><header><b lang="ja">${escape(view.word)}</b></header><ul>${names}</ul></section>`;
+    }
+    const { settings } = study;
+    const kana = view.kana && view.reading;
+    // A word in kana is its own reading, so it carries the accent itself.
+    const alone = kana || !view.reading;
+    const said = spoken(view, view.reading || view.word);
+    const reading = alone ? "" : said || escape(view.reading);
+    const head = kana ? view.reading : view.word;
+    const chips = settings.frequency ? view.frequencies.map((f) => `<span>${escape(f.list)} <b>${f.number.toLocaleString("en-US")}</b></span>`).join("") : "";
+    const senses = view.senses.slice(0, settings.meanings);
+    const kinds = [...new Set([senses[0]?.kind, senses[0]?.note, view.trace.join(" ")].filter(Boolean))].join(" · ");
+    const list = senses.map((s, i) => {
+      const note = i && s.note && s.note !== senses[0].note ? `<em>${escape(s.note)}</em> ` : "";
+      return `<li>${note}${escape(brief(s.meaning, (senses.length > 1 ? LINE : LINE * 2) - (note ? s.note.length : 0)))}</li>`;
+    });
+    return (
+      `<section><header>${alone && said ? `<b class="reading" lang="ja">${said}</b>` : `<b lang="ja">${escape(head)}</b>`}` +
+      (reading ? `<span class="reading" lang="ja">${reading}</span>` : "") +
+      (kana && view.word !== view.reading ? `<span class="also" lang="ja">${escape(view.word)}</span>` : "") +
+      (chips ? `<span class="chips">${chips}</span>` : "") +
+      `</header>${kinds ? `<p>${escape(kinds)}</p>` : ""}<ol${senses.length > 1 ? "" : ' class="one"'}>${list.join("")}</ol></section>`
+    );
+  }
+
+  /** What it can be instead, each in a line. */
+  function other(view, main) {
+    if (view.names) {
+      const [first] = view.names;
+      return `<div class="other"><b lang="ja">${escape(first.reading)}</b> ${escape(first.kind)}</div>`;
+    }
+    const reading = view.reading || view.word;
+    const word = view.word !== main.word && view.word !== reading && !view.kana ? `<b lang="ja">${escape(view.word)}</b> ` : "";
+    return `<div class="other">${word}<span class="reading" lang="ja">${spoken(view, reading) || escape(reading)}</span>${escape(brief(view.senses[0]?.meaning ?? [], 46))}</div>`;
+  }
+
+  function card(token) {
+    if (token.html) return token.html;
+    const [main, ...rest] = token.entries;
+    const said = new Set([main.senses[0]?.meaning[0]]);
+    const others = rest.filter((view) => view.names || (!said.has(view.senses[0]?.meaning[0]) && said.add(view.senses[0]?.meaning[0])));
+    return (token.html = entry(main) + others.slice(0, 3).map((view) => other(view, main)).join(""));
+  }
+
+  function place() {
+    const { popup, words, at } = state;
+    const body = popup.firstElementChild;
+    const area = popup.parentElement.getBoundingClientRect();
+    const word = words[at][0].getBoundingClientRect();
+    // A sign at the top of the picture is part of the line too. The popup only keeps clear of the text around the word.
+    const all = [...words[at][0].closest(GROUPS).querySelectorAll(".nuvigo-word")].map((w) => w.getBoundingClientRect());
+    const top = Math.min(...all.map((r) => r.top));
+    const bottom = Math.max(...all.map((r) => r.bottom));
+    const above = top - area.top > area.bottom - bottom;
+    const room = (above ? top - area.top : area.bottom - bottom) - area.height * 0.065;
+    const most = Math.min(room, area.height * 0.46);
+    popup.style.maxHeight = `${most}px`;
+    const width = popup.offsetWidth;
+    const edge = area.width * 0.03;
+    const left = Math.min(Math.max(word.left + word.width / 2 - width / 2 - area.left, edge), area.width - edge - width);
+    popup.style.left = `${left}px`;
+    popup.style.top = above ? "auto" : `${bottom - area.top + area.height * 0.022}px`;
+    popup.style.bottom = above ? `${area.bottom - top + area.height * 0.022}px` : "auto";
+    state.most = Math.max(0, body.scrollHeight - popup.clientHeight);
+    popup.classList.toggle("more", state.most > 4);
+  }
+
+  function scroll(step) {
+    const page = state.popup.clientHeight * 0.75;
+    state.scroll = Math.min(Math.max(state.scroll + step * page, 0), state.most);
+    state.popup.firstElementChild.style.transform = `translateY(${-state.scroll}px)`;
+    state.popup.classList.toggle("more", state.scroll < state.most - 4);
+  }
+
+  /** The keys, shown the first few times. */
+  function hint() {
+    const times = Number(study.settings.hints ?? 0);
+    if (times >= 3) return;
+    study.set("hints", times + 1);
+    const node = make("div", "nuvigo-hint", state.layer);
+    node.innerHTML = "<b>◀ ▶</b> words <b>▼</b> more <b>OK</b> continue";
+  }
+
+  // ---- The remote ----
+
+  const held = new Set();
+
+  function keydown(event) {
+    const code = event.keyCode;
+    const take = () => {
+      held.add(code);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    if (study.panel?.key(event)) return take();
+    if (!state.open) {
+      if (code !== KEY[study.settings.button] || event.repeat || !current()) return;
+      const above = code === KEY.up && inPlayer() && player.controlsVisible && player.controlFocusZone === "progress" && player.seekPreviewSeconds == null;
+      if (!above && !free()) return;
+      take();
+      open();
+      return;
+    }
+    if (!inPlayer()) return close();
+    take();
+    if (code === KEY.left || code === KEY.right) move(code === KEY.right ? 1 : -1, event.repeat);
+    else if (code === KEY.up || code === KEY.down) scroll(code === KEY.down ? 1 : -1);
+    else if (event.repeat) return;
+    else if (BACK.has(code)) close();
+    else if ([KEY.ok, KEY.play, KEY.pause, KEY.toggle].includes(code)) close({ resume: true });
+  }
+
+  function keyup(event) {
+    if (!held.delete(event.keyCode)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  // ---- Start ----
+
+  /** Runs `then` with a screen of Nuvio as soon as its script is there. The screen works without it. */
+  study.whenLoaded = (route, then) => {
+    const chunks = globalThis.NuvioRouteChunks;
+    const careful = (exports) => {
+      try {
+        then(exports);
+      } catch (error) {
+        study.report(route, error);
+      }
+    };
+    const known = chunks.getRegistered?.(route);
+    if (known) return careful(known);
+    const { register } = chunks;
+    chunks.register = function (name, exports) {
+      const out = register.apply(this, arguments);
+      if (name === route) careful(exports);
+      return out;
+    };
+  };
+
+  Object.assign(study, { shared, escape, make, open, close, move, choose, scroll, current, free, inPlayer, player: () => player, steps, place });
+
+  study.startWords = async () => {
+    addEventListener("keydown", keydown, true);
+    addEventListener("keyup", keyup, true);
+    study.whenLoaded("player", ({ PlayerScreen }) => {
+      player = PlayerScreen;
+      keepWhilePaused();
+      askForText();
+      const { cleanup } = player;
+      player.cleanup = function () {
+        close({ resume: false });
+        return cleanup.apply(this, arguments);
+      };
+      setInterval(() => inPlayer() && watch(), 700);
+    });
+    dictionary = await study.openDictionary(study.dictionaryFolder, `${study.folder}/forms.json`);
+    study.dictionary = dictionary;
+    for (const { box } of watched.values()) remember(box);
+    setTimeout(() => dictionary.warm(), 4000);
+  };
+})();

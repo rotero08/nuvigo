@@ -1,0 +1,166 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+rotero08@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 04:14:11 -0500
+Subject: [PATCH 2/2] Nuvigo: name, updates from its own release, and the study
+ tools
+
+---
+ js/core/update/appUpdateService.js      |  9 ++++++---
+ js/core/update/tizenSelfUpdate.test.mjs | 25 ++++++++++++++++++++++---
+ scripts/package-tizen.mjs               | 10 ++++++++--
+ 3 files changed, 36 insertions(+), 8 deletions(-)
+
+diff --git a/js/core/update/appUpdateService.js b/js/core/update/appUpdateService.js
+index c4d3524..b72b71e 100644
+--- a/js/core/update/appUpdateService.js
++++ b/js/core/update/appUpdateService.js
+@@ -1,6 +1,7 @@
+ import { withRequestTimeout } from "../network/requestTimeout.js";
+ 
+-const LATEST_RELEASE_URL = "https://api.github.com/repos/NuvioMedia/NuvioTVSmart/releases/latest";
++// Nuvigo for TVs has one release of its own that always holds the newest version. Its title is the version.
++const LATEST_RELEASE_URL = "https://api.github.com/repos/rotero08/nuvigo/releases/tags/tv";
+ const DEFAULT_TIMEOUT_MS = 8000;
+ const DEFAULT_RETRY_DELAY_MS = 2000;
+ const DEFAULT_MAX_ATTEMPTS = 2;
+@@ -51,7 +52,7 @@ export function isRemoteAppVersionNewer(remote, local) {
+ }
+ 
+ function releaseTag(release) {
+-  return String(release?.tag_name || release?.name || "").trim();
++  return String(release?.name || release?.tag_name || "").trim();
+ }
+ 
+ // The release's webOS package, only when GitHub lists a checksum for it. Full HD
+@@ -91,7 +92,7 @@ export function parseTizenPackage(release, tag) {
+   const assets = Array.isArray(release?.assets) ? release.assets : [];
+   const asset = assets.find((item) => names.has(item?.name));
+   if (!asset || !/^v?\d+\.\d+\.\d+$/i.test(tag)) return null;
+-  const base = "https://github.com/NuvioMedia/NuvioTVSmart/releases/download/" + tag + "/";
++  const base = "https://github.com/rotero08/nuvigo/releases/download/tv/";
+   function verifiedAsset(item, limit) {
+     const size = Number(item?.size);
+     const digest = /^sha256:([a-f0-9]{64})$/i.exec(item?.digest || "");
+@@ -171,6 +172,8 @@ export async function getLatestAppUpdate({
+         ...(signal ? { signal } : {})
+       });
+ 
++      // Nothing has been released for TVs yet.
++      if (response?.status === 404) return null;
+       if (!response?.ok) {
+         const error = new Error(`GitHub release check failed: HTTP ${response?.status || 0}`);
+         error.status = Number(response?.status || 0);
+diff --git a/js/core/update/tizenSelfUpdate.test.mjs b/js/core/update/tizenSelfUpdate.test.mjs
+index 8d6d4de..cc11c88 100644
+--- a/js/core/update/tizenSelfUpdate.test.mjs
++++ b/js/core/update/tizenSelfUpdate.test.mjs
+@@ -5,7 +5,7 @@ import vm from "node:vm";
+ import JSZip from "jszip";
+ import pako from "pako";
+ import { findEndOfCentralDirectory, parseCentralDirectory, planUpdate } from "./tizenSelfUpdate.js";
+-import { parseLatestRelease } from "./appUpdateService.js";
++import { getLatestAppUpdate, parseLatestRelease } from "./appUpdateService.js";
+ 
+ const loaderSource = readFileSync(
+   new URL("../../../scripts/tizen-update-loader.js", import.meta.url),
+@@ -99,7 +99,7 @@ test("reads the Tizen WGT of a release", () => {
+         size: 1234,
+         digest: "sha256:" + "a".repeat(64),
+         browser_download_url:
+-          "https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.7.1/NuvioTV-Tizen-1.7.1.wgt"
++          "https://github.com/rotero08/nuvigo/releases/download/tv/NuvioTV-Tizen-1.7.1.wgt"
+       }
+     ]
+   });
+@@ -107,8 +107,16 @@ test("reads the Tizen WGT of a release", () => {
+   assert.equal(parseLatestRelease({ tag_name: "1.7.1", assets: [] }).tizenPackage, null);
+ });
+ 
++test("a missing release for TVs means that there is no update", async () => {
++  const fetchImpl = async (url) => {
++    assert.equal(url, "https://api.github.com/repos/rotero08/nuvigo/releases/tags/tv");
++    return { ok: false, status: 404 };
++  };
++  assert.equal(await getLatestAppUpdate({ currentVersion: "1.7.1", fetchImpl }), null);
++});
++
+ test("accepts a Tizen package only with the official GitHub digest and sidecar manifest", () => {
+-  const base = "https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.7.1/";
++  const base = "https://github.com/rotero08/nuvigo/releases/download/tv/";
+   const asset = {
+     name: "NuvioTV-Tizen-1.7.1.wgt",
+     size: 1234,
+@@ -125,6 +133,17 @@ test("accepts a Tizen package only with the official GitHub digest and sidecar m
+   assert.equal(release.tizenPackage.sha256, "a".repeat(64));
+   assert.equal(release.tizenPackage.manifest.url, sidecar.browser_download_url);
+   assert.equal(release.tizenPackage.manifest.sha256, "b".repeat(64));
++  const rolling = parseLatestRelease({ tag_name: "tv", name: "1.7.1", assets: [asset, sidecar] });
++  assert.equal(rolling.tag, "1.7.1");
++  assert.deepEqual(rolling.tizenPackage, release.tizenPackage);
++  const official = "https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.7.1/";
++  assert.equal(
++    parseLatestRelease({
++      tag_name: "1.7.1",
++      assets: [{ ...asset, browser_download_url: official + asset.name }, sidecar]
++    }).tizenPackage,
++    null
++  );
+   assert.equal(
+     parseLatestRelease({ tag_name: "1.7.1", assets: [{ ...asset, digest: null }] }).tizenPackage,
+     null
+diff --git a/scripts/package-tizen.mjs b/scripts/package-tizen.mjs
+index f22d609..1565564 100644
+--- a/scripts/package-tizen.mjs
++++ b/scripts/package-tizen.mjs
+@@ -23,7 +23,7 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
+ );
+ const requireFromRoot = createRequire(import.meta.url);
+ 
+-const appName = "Nuvio";
++const appName = "Nuvigo";
+ const defaultTizenPackageId = "NuvioTV001";
+ const defaultTizenAppId = "NuvioTV001.NuvioTV";
+ const defaultWidgetUri = "https://nuvio.tv";
+@@ -39,6 +39,8 @@ const tizenEngineFsServicePort = 2710;
+ const selfUpdateLoaderRelativePath = "update-loader.js";
+ const selfUpdateManifestRelativePath = "update.json";
+ const selfUpdateShellPaths = ["index.html", "config.xml", "icon.png", selfUpdateLoaderRelativePath];
++// The dictionary stays in the installed package. The TV does not download it again.
++const installedOnly = (file) => file.startsWith("study/dict/");
+ // Raise when a release can no longer run behind an older installed shell
+ // (index.html, update-loader.js, config.xml): those TVs then keep the installer prompt.
+ const selfUpdateMinShell = 2;
+@@ -153,7 +155,7 @@ ${serviceFeature}  <icon src="icon.png"/>
+ ${filesystemPrivileges}${applicationLaunchPrivilege}  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+ ${engineFsService}${pluginService}  <tizen:profile name="tv-samsung"/>
+-  <tizen:setting screen-orientation="landscape" context-menu="enable" background-support="disable" encryption="disable" install-location="auto"/>
++  <tizen:setting screen-orientation="landscape" context-menu="enable" background-support="disable" pointing-device-support="enable" encryption="disable" install-location="auto"/>
+ </widget>
+ `;
+ }
+@@ -211,6 +213,8 @@ function buildIndexHtml({
+   <script src="$WEBAPIS/webapis/webapis.js"></script>
+ ${selfUpdate ? `  <script src="${selfUpdateLoaderRelativePath}"></script>\n` : ""}  <script src="assets/runtime/legacy-features.js"></script>
+ ${pluginServiceBridge}  <link rel="stylesheet" href="css/bundle.css" />
++  <link rel="stylesheet" href="study/study.css" />
++  <script defer src="study/study.js"></script>
+ </head>
+ <body>
+   <script src="boot-guard.js"></script>
+@@ -440,6 +444,7 @@ async function stagePackage({
+     copyDistFolder("chunks"),
+     copyDistFolder("css"),
+     copyDistFolder("res"),
++    cp(path.join(rootDir, "study"), path.join(stagingDir, "study"), { recursive: true }),
+     cp(path.join(distDir, "app.bundle.js"), path.join(stagingDir, "app.bundle.js")),
+     cp(path.join(distDir, "app.bundle.legacy.js"), path.join(stagingDir, "app.bundle.legacy.js")),
+     cp(path.join(distDir, "core-js.bundle.js"), path.join(stagingDir, "core-js.bundle.js")),
+@@ -563,6 +568,7 @@ async function writeSelfUpdateManifest(directory, version) {
+   const files = {};
+   const shell = [];
+   for (const relativePath of await listFiles(directory)) {
++    if (installedOnly(relativePath)) continue;
+     let data = await readFile(path.join(directory, relativePath));
+     const isShell =
+       selfUpdateShellPaths.includes(relativePath) ||

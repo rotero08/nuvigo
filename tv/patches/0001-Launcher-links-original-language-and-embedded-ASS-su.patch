@@ -1,0 +1,579 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+rotero08@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 04:14:11 -0500
+Subject: [PATCH 1/2] Launcher links, original language and embedded ASS
+ subtitles
+
+---
+ js/app.js                                     | 16 +++-
+ js/core/deeplink/launchDeepLink.js            | 62 +++++++++++--
+ js/core/player/sourceFallback.js              | 13 +--
+ js/core/streams/continueWatchingPlayback.js   | 17 ++++
+ js/data/local/playerSettingsStore.js          | 24 ++---
+ js/data/local/themeStore.js                   |  2 +-
+ ...02-has-in-progress-simkl-movie-progress.js |  9 +-
+ ...nHelpers-04-format-subtitle-codec-label.js |  7 +-
+ ...ods-19-refresh-loading-overlay-progress.js |  1 +
+ ...tup-preferred-subtitle-language-targets.js |  2 +
+ ...reenMethods-05-maybe-auto-resume-stream.js |  7 +-
+ scripts/test-deeplink-parity.mjs              | 27 ++++++
+ scripts/test-launcher-resume.mjs              | 88 +++++++++++++++++++
+ scripts/test-source-fallback.mjs              |  4 +-
+ 14 files changed, 241 insertions(+), 38 deletions(-)
+ create mode 100644 js/core/streams/continueWatchingPlayback.js
+ create mode 100644 scripts/test-launcher-resume.mjs
+
+diff --git a/js/app.js b/js/app.js
+index f909927..88ad9d1 100644
+--- a/js/app.js
++++ b/js/app.js
+@@ -74,6 +74,7 @@ import { installPartyEffects } from "./ui/screens/party/partyEffects.js";
+ import {
+   hasPendingLaunchDeepLink,
+   openPendingLaunchDeepLink,
++  readTizenLaunchDeepLink,
+   takeTizenLaunchDeepLink,
+   takeWebOsLaunchDeepLink
+ } from "./core/deeplink/launchDeepLink.js";
+@@ -859,11 +860,22 @@ function setupProviderCredentialForegroundLifecycle() {
+ function setupTizenAppControlLifecycle() {
+   if (!Platform.isTizen()) return;
+ 
+-  takeTizenLaunchDeepLink();
+-  window.addEventListener("appcontrol", () => {
++  const openRequestedTitle = () => {
+     if (takeTizenLaunchDeepLink() && appShellRendered) {
+       void openPendingLaunchDeepLink(Router, NON_BACKSTACK_ROUTES);
+     }
++  };
++  takeTizenLaunchDeepLink();
++  window.addEventListener("appcontrol", openRequestedTitle);
++  // Tizen 9 brings a running app to the front with the new request but without an appcontrol event, and the request
++  // can show up shortly after the page does. Only links with a launch id: a plain one would open again on each return.
++  document.addEventListener("visibilitychange", () => {
++    if (document.visibilityState !== "visible") return;
++    [250, 1000].forEach((delay) =>
++      setTimeout(() => {
++        if (readTizenLaunchDeepLink()?.launchId) openRequestedTitle();
++      }, delay)
++    );
+   });
+ }
+ 
+diff --git a/js/core/deeplink/launchDeepLink.js b/js/core/deeplink/launchDeepLink.js
+index 963d258..5820324 100644
+--- a/js/core/deeplink/launchDeepLink.js
++++ b/js/core/deeplink/launchDeepLink.js
+@@ -1,5 +1,7 @@
+ import { parseTitleDeepLink } from "./deepLinkParser.js";
+ 
++const HANDLED_LAUNCH_KEY = "lastHandledLaunchLink";
++
+ /**
+  * Title deep links for the Smart TV apps, the web side of the Android TV app's title links (launchSingleTop).
+  *
+@@ -11,6 +13,54 @@ import { parseTitleDeepLink } from "./deepLinkParser.js";
+ 
+ let pendingLaunchDeepLink = null;
+ 
++function numberParameter(url, key) {
++  const match = new RegExp(`[?&]${key}=(\\d+)(?:&|#|$)`).exec(url);
++  return match ? Number(match[1]) : null;
++}
++
++/**
++ * A title link from a launcher that may also ask to resume at once:
++ *   nuvio://detail/series/tt123?play=1&s=1&e=3&pos=<ms>&dur=<ms>&t=<unique per press>
++ * `play=1` adds the params Home's own Continue Watching row uses. `t` identifies one press, see takeTizenLaunchDeepLink.
++ */
++export function parseLaunchLink(url) {
++  const link = parseTitleDeepLink(url);
++  if (!link) {
++    return null;
++  }
++  const launchId = numberParameter(url, "t");
++  if (launchId) {
++    link.launchId = String(launchId);
++  }
++  if (numberParameter(url, "play") === 1) {
++    link.resume = {
++      autoOpenContinueWatching: true,
++      returnHomeOnBack: true,
++      resumeSeason: numberParameter(url, "s"),
++      resumeEpisode: numberParameter(url, "e"),
++      resumeProgressMs: numberParameter(url, "pos") || 0,
++      resumeDurationMs: numberParameter(url, "dur") || 0
++    };
++  }
++  return link;
++}
++
++/** False when this press was already served, also by an earlier run of the app. Links without an id always pass. */
++function claimLaunch(link) {
++  if (!link?.launchId) {
++    return true;
++  }
++  try {
++    if (globalThis.localStorage?.getItem(HANDLED_LAUNCH_KEY) === link.launchId) {
++      return false;
++    }
++    globalThis.localStorage?.setItem(HANDLED_LAUNCH_KEY, link.launchId);
++  } catch {
++    // Without storage the link still opens.
++  }
++  return true;
++}
++
+ function launchParamsOf(system) {
+   let params = system?.launchParams;
+   if (typeof params === "string") {
+@@ -82,10 +132,8 @@ export function readTizenLaunchDeepLink(appControl = currentTizenAppControl()) {
+   const data = Array.isArray(appControl.data) ? appControl.data : [];
+   const entry = data.find((item) => item?.key === "contentTarget");
+   const target = entry?.value?.[0];
+-  const fromData = typeof target === "string" ? parseTitleDeepLink(target) : null;
+-  return (
+-    fromData || (typeof appControl.uri === "string" ? parseTitleDeepLink(appControl.uri) : null)
+-  );
++  const fromData = typeof target === "string" ? parseLaunchLink(target) : null;
++  return fromData || (typeof appControl.uri === "string" ? parseLaunchLink(appControl.uri) : null);
+ }
+ 
+ /**
+@@ -95,7 +143,8 @@ export function readTizenLaunchDeepLink(appControl = currentTizenAppControl()) {
+  * @returns {{ type: "movie" | "series", id: string } | null} the title carried by this launch
+  */
+ export function takeTizenLaunchDeepLink({ appControl = currentTizenAppControl() } = {}) {
+-  const link = readTizenLaunchDeepLink(appControl);
++  const requested = readTizenLaunchDeepLink(appControl);
++  const link = claimLaunch(requested) ? requested : null;
+   pendingLaunchDeepLink = link || pendingLaunchDeepLink;
+   return link;
+ }
+@@ -125,6 +174,7 @@ export async function openPendingLaunchDeepLink(router, startupRoutes) {
+   const link = pendingLaunchDeepLink;
+   pendingLaunchDeepLink = null;
+   if (
++    !link.resume &&
+     current === "detail" &&
+     router.currentParams?.itemId === link.id &&
+     router.currentParams?.itemType === link.type
+@@ -133,7 +183,7 @@ export async function openPendingLaunchDeepLink(router, startupRoutes) {
+   }
+   await router.navigate(
+     "detail",
+-    { itemId: link.id, itemType: link.type },
++    { itemId: link.id, itemType: link.type, ...link.resume },
+     current === "detail" ? { replaceHistory: true } : undefined
+   );
+   return true;
+diff --git a/js/core/player/sourceFallback.js b/js/core/player/sourceFallback.js
+index 43c2b90..a69b26f 100644
+--- a/js/core/player/sourceFallback.js
++++ b/js/core/player/sourceFallback.js
+@@ -9,12 +9,12 @@ export const SOURCE_STARTUP_TIMEOUT_SECONDS_MIN = 5;
+ export const SOURCE_STARTUP_TIMEOUT_SECONDS_MAX = 45;
+ export const SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 5;
+ 
+-/** Falling back applies only while auto source selection picks the stream. */
++/**
++ * Whether a failed source may give way to the next one. Callers also require autoSelectedSourceKey, so a source the
++ * person picked never falls back; MANUAL mode still has auto-selected ones when Continue Watching resumes.
++ */
+ export function isSourceFallbackActive(settings = {}) {
+-  return (
+-    settings.streamAutoPlayFallbackOnFailure === true &&
+-    String(settings.streamAutoPlayMode || "MANUAL").toUpperCase() !== "MANUAL"
+-  );
++  return settings.streamAutoPlayFallbackOnFailure === true;
+ }
+ 
+ function streamInfoHash(stream = {}) {
+@@ -70,9 +70,10 @@ export function nextSourceFallbackCandidate({
+       !triedKeys.has(sourceFallbackKey(stream)) &&
+       !(failedHash && stream.addonName === failedAddonName && streamInfoHash(stream) === failedHash)
+   );
++  const mode = String(settings.streamAutoPlayMode || "MANUAL").toUpperCase();
+   return (
+     selectAutoPlayStream(untried, {
+-      mode: settings.streamAutoPlayMode,
++      mode: mode === "MANUAL" ? "FIRST_STREAM" : mode,
+       source: settings.streamAutoPlaySource,
+       regexPattern: settings.streamAutoPlayRegex,
+       installedAddonNames,
+diff --git a/js/core/streams/continueWatchingPlayback.js b/js/core/streams/continueWatchingPlayback.js
+new file mode 100644
+index 0000000..7d83826
+--- /dev/null
++++ b/js/core/streams/continueWatchingPlayback.js
+@@ -0,0 +1,17 @@
++const REUSE_SOURCE_HOURS = 720;
++
++/**
++ * The player settings the Stream screen uses for one visit. Resuming from Continue Watching (Home's row or a launcher
++ * link) always plays: the source used last time, else the first one. Every other visit keeps the person's settings.
++ */
++export function streamSettingsForVisit(settings, params) {
++  if (!params?.continueWatchingBackHome || params.manualSelection) {
++    return settings;
++  }
++  return {
++    ...settings,
++    streamAutoPlayMode: settings.streamAutoPlayMode === "REGEX_MATCH" ? "REGEX_MATCH" : "FIRST_STREAM",
++    streamReuseLastLinkEnabled: true,
++    streamReuseLastLinkCacheHours: REUSE_SOURCE_HOURS
++  };
++}
+diff --git a/js/data/local/playerSettingsStore.js b/js/data/local/playerSettingsStore.js
+index a246fcb..eb04f8a 100644
+--- a/js/data/local/playerSettingsStore.js
++++ b/js/data/local/playerSettingsStore.js
+@@ -10,10 +10,8 @@ import {
+   normalizeSubtitleTextOpacity
+ } from "../../core/player/subtitleTextOpacity.js";
+ import {
+-  SOURCE_FALLBACK_MAX_SOURCES_DEFAULT,
+   SOURCE_FALLBACK_MAX_SOURCES_MAX,
+   SOURCE_FALLBACK_MAX_SOURCES_MIN,
+-  SOURCE_STARTUP_TIMEOUT_SECONDS_DEFAULT,
+   SOURCE_STARTUP_TIMEOUT_SECONDS_MAX,
+   SOURCE_STARTUP_TIMEOUT_SECONDS_MIN,
+   SOURCE_STARTUP_TIMEOUT_SECONDS_STEP
+@@ -47,9 +45,9 @@ const DEFAULTS = {
+   // Legacy Web-only switch. Subtitle startup is controlled by the preferred
+   // language ("off" = Android "None") plus useForcedSubtitles.
+   subtitlesEnabled: true,
+-  subtitleLanguage: "en",
++  subtitleLanguage: "ja",
+   secondarySubtitleLanguage: "off",
+-  preferredAudioLanguage: "system",
++  preferredAudioLanguage: "original",
+   secondaryPreferredAudioLanguage: "none",
+   trailerAutoplay: true,
+   trailerDelaySeconds: 7,
+@@ -81,9 +79,9 @@ const DEFAULTS = {
+     backgroundColor: "#00000000",
+     verticalOffset: SUBTITLE_VERTICAL_OFFSET_DEFAULT,
+     verticalOffsetContract: SUBTITLE_VERTICAL_OFFSET_CONTRACT,
+-    preferredLanguage: "en",
++    preferredLanguage: "ja",
+     secondaryPreferredLanguage: "off",
+-    useForcedSubtitles: true,
++    useForcedSubtitles: false,
+     showOnlyPreferredLanguages: false,
+     autoSyncEnabled: true,
+     autoSyncToleranceMs: AUTO_SYNC_DEFAULT_TOLERANCE_MS,
+@@ -110,9 +108,9 @@ const DEFAULTS = {
+   // Android "Fallback to next matching source on failure" (synced like Android).
+   streamAutoPlayNextEpisodeFallbackEnabled: true,
+   preloadNextEpisodeSources: false,
+-  streamAutoPlayFallbackOnFailure: false,
+-  streamAutoPlayFallbackMaxSources: SOURCE_FALLBACK_MAX_SOURCES_DEFAULT,
+-  streamAutoPlayFallbackStartupTimeoutSeconds: SOURCE_STARTUP_TIMEOUT_SECONDS_DEFAULT
++  streamAutoPlayFallbackOnFailure: true,
++  streamAutoPlayFallbackMaxSources: 5,
++  streamAutoPlayFallbackStartupTimeoutSeconds: 20
+ };
+ 
+ // Android keeps the tolerance only once the viewer picks one and otherwise uses its 300 ms
+@@ -408,18 +406,20 @@ export function normalizePlayerSettings(settings = {}) {
+     streamAutoPlayNextEpisodeFallbackEnabled:
+       persistentSettings.streamAutoPlayNextEpisodeFallbackEnabled !== false,
+     preloadNextEpisodeSources: persistentSettings.preloadNextEpisodeSources === true,
+-    streamAutoPlayFallbackOnFailure: persistentSettings.streamAutoPlayFallbackOnFailure === true,
++    streamAutoPlayFallbackOnFailure: Boolean(
++      persistentSettings.streamAutoPlayFallbackOnFailure ?? DEFAULTS.streamAutoPlayFallbackOnFailure
++    ),
+     streamAutoPlayFallbackMaxSources: normalizeIntInRange(
+       persistentSettings.streamAutoPlayFallbackMaxSources,
+       SOURCE_FALLBACK_MAX_SOURCES_MIN,
+       SOURCE_FALLBACK_MAX_SOURCES_MAX,
+-      SOURCE_FALLBACK_MAX_SOURCES_DEFAULT
++      DEFAULTS.streamAutoPlayFallbackMaxSources
+     ),
+     streamAutoPlayFallbackStartupTimeoutSeconds: normalizeIntInRange(
+       persistentSettings.streamAutoPlayFallbackStartupTimeoutSeconds,
+       SOURCE_STARTUP_TIMEOUT_SECONDS_MIN,
+       SOURCE_STARTUP_TIMEOUT_SECONDS_MAX,
+-      SOURCE_STARTUP_TIMEOUT_SECONDS_DEFAULT,
++      DEFAULTS.streamAutoPlayFallbackStartupTimeoutSeconds,
+       SOURCE_STARTUP_TIMEOUT_SECONDS_STEP
+     ),
+     streamAutoPlayTimeoutSeconds: normalizeStreamAutoPlayTimeout(
+diff --git a/js/data/local/themeStore.js b/js/data/local/themeStore.js
+index 9e4c2a4..f66af83 100644
+--- a/js/data/local/themeStore.js
++++ b/js/data/local/themeStore.js
+@@ -8,7 +8,7 @@ const DEFAULT_THEME = {
+   themeName: "WHITE",
+   accentColor: "#ffffff",
+   fontFamily: "INTER",
+-  language: null,
++  language: "en",
+   amoledMode: false,
+   amoledSurfacesMode: false,
+   settingsUiStyle: "CLASSIC",
+diff --git a/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js b/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js
+index 8dce378..d5f4806 100644
+--- a/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js
++++ b/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js
+@@ -217,7 +217,14 @@ export function resolveMetaTraktId(meta = {}, params = {}) {
+ 
+ export function resolveMetaOriginalLanguage(meta = {}, params = {}) {
+   return (
+-    [meta?.originalLanguage, meta?.original_language, params?.contentLanguage, params?.originalLanguage, params?.original_language]
++    [
++      meta?.originalLanguage,
++      meta?.original_language,
++      meta?._originalLanguage,
++      params?.contentLanguage,
++      params?.originalLanguage,
++      params?.original_language
++    ]
+       .map((value) => String(value || "").trim())
+       .find(Boolean) || null
+   );
+diff --git a/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js b/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js
+index cf7f929..2a5e2e6 100644
+--- a/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js
++++ b/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js
+@@ -132,11 +132,8 @@ export function getTx3gSubtitleSupportState(track = {}) {
+   }
+ 
+   const capabilities = TizenCapabilities.get();
+-  if (
+-    (capabilities.tizenVersionKnown && capabilities.tizenMajorVersion < 4) ||
+-    !capabilities.engineFsServicePackaged ||
+-    capabilities.webServiceSupported === false
+-  ) {
++  if ((capabilities.tizenVersionKnown && capabilities.tizenMajorVersion < 4) || !capabilities.engineFsServicePackaged) {
++    // web.service is not checked: some TVs report false and still run the packaged service.
+     return { supported: false, unsupportedReason: "tizen-tx3g" };
+   }
+   return { supported: true, unsupportedReason: null };
+diff --git a/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js b/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
+index 05f0e17..f9d60e7 100644
+--- a/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
++++ b/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
+@@ -262,6 +262,7 @@ export function createPlayerScreenMethods19() {
+       const candidates = [
+         meta?.originalLanguage,
+         meta?.original_language,
++        meta?._originalLanguage,
+         tmdbMeta?.originalLanguage,
+         tmdbMeta?.original_language,
+         meta?.language
+diff --git a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
+index cfd3cdb..7e2e98a 100644
+--- a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
++++ b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
+@@ -26,6 +26,8 @@ export function createPlayerScreenMethods51() {
+       }
+ 
+       const values = [
++        // With "Original language" audio, subtitles try the original language first too.
++        (settings.preferredAudioLanguage === "original" && this.contentLanguage) || "off",
+         settings.subtitleStyle?.preferredLanguage || settings.subtitleLanguage || "off",
+         settings.subtitleStyle?.secondaryPreferredLanguage || settings.secondarySubtitleLanguage || "off"
+       ];
+diff --git a/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js b/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js
+index a82b038..3d62bc1 100644
+--- a/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js
++++ b/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js
+@@ -2,6 +2,7 @@ import { expectedEpisodeFilename } from "../../../core/streams/filenameEpisodeMa
+ import { StreamLinkCacheStore, activeStreamLinkProfile } from "../../../data/local/streamLinkCacheStore.js";
+ import { BuiltInUsenetService } from "../../../core/usenet/builtInUsenetService.js";
+ import { cachedStreamLinkCandidate } from "../../../core/streams/streamLinkReuse.js";
++import { streamSettingsForVisit } from "../../../core/streams/continueWatchingPlayback.js";
+ import * as internals from "./streamScreen.js";
+ 
+ export function createStreamScreenMethods05() {
+@@ -28,7 +29,7 @@ export function createStreamScreenMethods05() {
+ 
+   return {
+     initializeDirectAutoPlayFlow({ returningFromPlayer = false } = {}) {
+-      const settings = PlayerSettingsStore.get();
++      const settings = streamSettingsForVisit(PlayerSettingsStore.get(), this.params);
+       this.directAutoPlayFlowEnabled = false;
+       this.directAutoPlayOverlayActive = false;
+       this.directAutoPlayMessage = "";
+@@ -149,7 +150,7 @@ export function createStreamScreenMethods05() {
+       if (this.autoResumeAttempted || this.params?.manualSelection) {
+         return;
+       }
+-      const settings = PlayerSettingsStore.get();
++      const settings = streamSettingsForVisit(PlayerSettingsStore.get(), this.params);
+       const reusableStream = settings.streamReuseLastLinkEnabled
+         ? StreamPreferencesStore.getValid(
+             this.params?.itemId,
+@@ -209,7 +210,7 @@ export function createStreamScreenMethods05() {
+       if (Router.getCurrent() !== "stream") {
+         return;
+       }
+-      const settings = PlayerSettingsStore.get();
++      const settings = streamSettingsForVisit(PlayerSettingsStore.get(), this.params);
+       if (this.params?.manualSelection) {
+         return;
+       }
+diff --git a/scripts/test-deeplink-parity.mjs b/scripts/test-deeplink-parity.mjs
+index 2d1db9c..e63e50c 100644
+--- a/scripts/test-deeplink-parity.mjs
++++ b/scripts/test-deeplink-parity.mjs
+@@ -346,6 +346,12 @@ async function tizenLifecycle(current, platform = "tizen", appControl = null) {
+     window: {
+       addEventListener: (name, callback) => handlers.set(name, callback)
+     },
++    document: {
++      visibilityState: "visible",
++      addEventListener: (name, callback) => handlers.set(name, callback)
++    },
++    setTimeout: (callback) => callback(),
++    readTizenLaunchDeepLink: () => readTizenLaunchDeepLink(control),
+     takeTizenLaunchDeepLink: () => takeTizenLaunchDeepLink({ appControl: control }),
+     openPendingLaunchDeepLink,
+     console
+@@ -366,6 +372,10 @@ async function tizenLifecycle(current, platform = "tizen", appControl = null) {
+     async appControlEvent() {
+       handlers.get("appcontrol")();
+       await new Promise((resolve) => setImmediate(resolve));
++    },
++    async becomesVisible() {
++      handlers.get("visibilitychange")();
++      await new Promise((resolve) => setImmediate(resolve));
+     }
+   };
+ }
+@@ -395,6 +405,23 @@ test("Tizen startup link waits for startup and the appcontrol event opens a resi
+   assert.equal(resident.router.opened.length, 1);
+ });
+ 
++test("a running Tizen app opens a new link on becoming visible, once per launch id", async () => {
++  const stored = new Map();
++  Object.defineProperty(globalThis, "localStorage", {
++    configurable: true,
++    value: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)) }
++  });
++  const app = await tizenLifecycle("library");
++  app.setAppControl({ uri: "nuvio://tmdb/movie/603" });
++  await app.becomesVisible();
++  assert.equal(app.router.opened.length, 0);
++  app.setAppControl({ uri: `nuvio://tmdb/movie/603?play=1&t=${Date.now()}` });
++  await app.becomesVisible();
++  await app.becomesVisible();
++  assert.equal(app.router.opened.length, 1);
++  assert.equal(app.router.opened[0][1].autoOpenContinueWatching, true);
++});
++
+ test("a Tizen appcontrol event cannot bypass startup routes", async () => {
+   const app = await tizenLifecycle("profileSelection");
+   app.setAppControl({ uri: "nuvio://tmdb/movie/603" });
+diff --git a/scripts/test-launcher-resume.mjs b/scripts/test-launcher-resume.mjs
+new file mode 100644
+index 0000000..490ac8d
+--- /dev/null
++++ b/scripts/test-launcher-resume.mjs
+@@ -0,0 +1,88 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import {
++  openPendingLaunchDeepLink,
++  readTizenLaunchDeepLink,
++  resetLaunchDeepLinkForTests,
++  takeTizenLaunchDeepLink
++} from "../js/core/deeplink/launchDeepLink.js";
++import {
++  isSourceFallbackActive,
++  nextSourceFallbackCandidate
++} from "../js/core/player/sourceFallback.js";
++import { streamSettingsForVisit } from "../js/core/streams/continueWatchingPlayback.js";
++
++const request = (url) => ({ data: [{ key: "contentTarget", value: [url] }] });
++const LINK = "nuvio://detail/series/tt123?play=1&s=1&e=3&pos=60000&dur=1400000&t=1700000000001";
++const storage = new Map();
++
++test.beforeEach(() => {
++  resetLaunchDeepLinkForTests();
++  storage.clear();
++  Object.defineProperty(globalThis, "localStorage", {
++    configurable: true,
++    value: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) }
++  });
++});
++
++test("a play link carries the Continue Watching params", () => {
++  assert.deepEqual(readTizenLaunchDeepLink(request(LINK)), {
++    type: "series",
++    id: "tt123",
++    launchId: "1700000000001",
++    resume: {
++      autoOpenContinueWatching: true,
++      returnHomeOnBack: true,
++      resumeSeason: 1,
++      resumeEpisode: 3,
++      resumeProgressMs: 60000,
++      resumeDurationMs: 1400000
++    }
++  });
++});
++
++test("a plain link is unchanged and can repeat", () => {
++  const plain = request("nuvio://detail/movie/tt1");
++  assert.deepEqual(takeTizenLaunchDeepLink({ appControl: plain }), { type: "movie", id: "tt1" });
++  assert.deepEqual(takeTizenLaunchDeepLink({ appControl: plain }), { type: "movie", id: "tt1" });
++});
++
++test("one press is served once, also after a restart", () => {
++  assert.ok(takeTizenLaunchDeepLink({ appControl: request(LINK) }));
++  resetLaunchDeepLinkForTests();
++  assert.equal(takeTizenLaunchDeepLink({ appControl: request(LINK) }), null);
++  assert.ok(takeTizenLaunchDeepLink({ appControl: request(LINK.replace("0001", "0002")) }));
++});
++
++test("a play link opens over the same title's detail screen", async () => {
++  takeTizenLaunchDeepLink({ appControl: request(LINK) });
++  const opened = [];
++  const router = {
++    currentParams: { itemId: "tt123", itemType: "series" },
++    getCurrent: () => "detail",
++    navigate: async (...args) => opened.push(args)
++  };
++  assert.equal(await openPendingLaunchDeepLink(router, new Set()), true);
++  assert.equal(opened[0][1].autoOpenContinueWatching, true);
++  assert.deepEqual(opened[0][2], { replaceHistory: true });
++});
++
++test("only a Continue Watching visit forces playback", () => {
++  const manual = { streamAutoPlayMode: "MANUAL", streamReuseLastLinkEnabled: false };
++  assert.equal(streamSettingsForVisit(manual, {}), manual);
++  assert.equal(
++    streamSettingsForVisit(manual, { continueWatchingBackHome: true, manualSelection: true }),
++    manual
++  );
++  const resumed = streamSettingsForVisit(manual, { continueWatchingBackHome: true });
++  assert.equal(resumed.streamAutoPlayMode, "FIRST_STREAM");
++  assert.equal(resumed.streamReuseLastLinkEnabled, true);
++  assert.equal(manual.streamAutoPlayMode, "MANUAL");
++});
++
++test("fallback also works in manual mode", () => {
++  const settings = { streamAutoPlayMode: "MANUAL", streamAutoPlayFallbackOnFailure: true };
++  assert.equal(isSourceFallbackActive(settings), true);
++  const next = { id: "b", addonName: "A", url: "https://example.com/b.mkv" };
++  assert.equal(nextSourceFallbackCandidate({ streams: [next], settings })?.id, "b");
++});
+diff --git a/scripts/test-source-fallback.mjs b/scripts/test-source-fallback.mjs
+index ce56fa4..82e69cb 100644
+--- a/scripts/test-source-fallback.mjs
++++ b/scripts/test-source-fallback.mjs
+@@ -67,9 +67,9 @@ test("different links have different keys", () => {
+   );
+ });
+ 
+-test("fallback applies only with auto selection turned on", () => {
++test("fallback follows its own setting, also in manual mode", () => {
+   assert.equal(isSourceFallbackActive(settings), true);
+-  assert.equal(isSourceFallbackActive({ ...settings, streamAutoPlayMode: "MANUAL" }), false);
++  assert.equal(isSourceFallbackActive({ ...settings, streamAutoPlayMode: "MANUAL" }), true);
+   assert.equal(
+     isSourceFallbackActive({ ...settings, streamAutoPlayFallbackOnFailure: false }),
+     false
