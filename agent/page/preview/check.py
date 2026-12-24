@@ -272,7 +272,7 @@ def templates(page):
     page.clear()
     page.write("expression")
     page.hands.key("Return")
-    page.shows("one is chosen", "Search", gone=True)
+    report("the field has the focus again", until(lambda: page.focus == "<b>{expression}"), page.focus)
     page.write("</b>")
     page.shows("a marker is put where the cursor is", "<b>{expression}</b>")
     page.click("Save")
