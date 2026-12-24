@@ -867,6 +867,19 @@ def panel_lists():
     picture("settings-question")
     click(".question .main")
     check("and removed", until(lambda: names() == ["First"]), names)
+    # These have no name of their own in the file, only their place.
+    voices = lambda: [source["name"] for source in setting("audio.sources")]
+    open_page("Word audio")
+    press("audio.back", ".push")
+    check("a source of recordings that was there at the start can come back", until(lambda: names() == ["Test voices", "JapanesePod101"]), names)
+    js(f"above.root.querySelector('{record.format(2)} .grip').focus(), 0")
+    key("Up")
+    check("and move to the front", until(lambda: names() == voices() == ["JapanesePod101", "Test voices"]) and held() == "JapanesePod101", lambda: (names(), voices(), held()))
+    click(f"{record.format(1)} .handle")
+    press("audio.sources", ".record:nth-child(1) .foot .push")
+    until(lambda: js("Boolean(panel.answer)"))
+    click(".question .main")
+    check("and go again", until(lambda: names() == voices() == ["Test voices"]), lambda: (names(), voices()))
     configure()
 
 
