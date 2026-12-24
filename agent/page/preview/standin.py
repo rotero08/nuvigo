@@ -109,6 +109,7 @@ PAGES = [
             item("key", "keys.add-card", "Make a card", ["Ctrl+D"]),
             item("key", "keys.next-word", "Next word", ["Ctrl+Down", "Alt+N"]),
             item("key", "keys.search", "Search for a word", []),
+            item("key", "keys.command", "Make a screenshot", ["F8"], single=True),
         ]),
     ]),
     ("updates", "Updates and files", "Versions, the config file, and Memento's data", "update", [

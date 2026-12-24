@@ -101,6 +101,7 @@ class Page(Preview):
         time.sleep(0.4)
 
     def clear(self):
+        self.ready()
         self.hands.key("Ctrl+a")
         self.hands.key("BackSpace")
 
@@ -345,6 +346,57 @@ def sources(page):
 
 
 @check
+def commands(page):
+    """Keys for commands of mpv, a list that is empty at first."""
+    page.start("Keys")
+    none, add = page.reach("Nothing here yet"), page.reach("Add a command")
+    report("an empty list fills its card", none["right"] - none["left"] > 800, none)
+    gap = page.hands.share((none["left"] - 6, none["y"], none["left"] - 4, add["y"]), (13, 13, 13), away=4)
+    report("which is in one piece", gap == 0, gap)
+    page.click("Add a command")
+    page.write("screenshot")
+    page.hands.key("Return")
+    page.shows("the list makes room", "Add a command", gone=True)
+    page.shows("for the new command", "Remove")
+    page.picture("command")
+    report("and saved without a key", until(lambda: page.program.saved("keys", "mpv") == {"": "screenshot"}), page.program.saved("keys", "mpv"))
+
+
+@check
+def files(page):
+    """Paths are chosen with the dialog of the system, which gets the keyboard here because nothing else would give it."""
+    first, second = page.program.home / "first.lua", page.program.home / "second.lua"
+    for file in first, second:
+        file.write_text("-- made up\n")
+    page.start("Dictionaries")
+    page.click("Add a dictionary")
+    page.click("Browse")
+    report("the dialog of the system opens", page.hands.front())
+    report("the page goes on behind it", bool(page.tree()))
+    page.hands.key("Escape")
+    report("Escape closes it", until(lambda: not page.hands.front(wait=0)))
+    page.hands.fill()
+    page.shows("and nothing was chosen", "JMdict_english.zip", exact=False)
+    page.click("Cancel")
+    page.start("Player")
+    page.click("Scripts")
+    for file, now in (first, str(first)), (second, f"{first}\n{second}"):
+        page.click("Browse")
+        page.hands.front()
+        page.write(str(file))
+        page.hands.key("Return")
+        gone = until(lambda: not page.hands.front(wait=0))
+        page.hands.fill()
+        report("a chosen file is in the field, as one more line", gone and until(lambda: page.focus == now), page.focus)
+        page.write("x")
+        report("which has the keyboard again", until(lambda: page.focus == now + "x"), page.focus)
+        page.hands.key("BackSpace")
+    report("and nothing is saved yet", not page.program.saved("mpv", "scripts"))
+    page.click("Save")
+    page.saved("until it is", "mpv.scripts", [str(first), str(second)])
+
+
+@check
 def profiles(page):
     """Actions that ask for a text or for a confirmation first."""
     page.start("Cards")
@@ -420,7 +472,20 @@ def keyboard(page):
     page.hands.key("Return")
     report("an arrow and Enter choose", until(lambda: page.program.saved("popup", "theme") != before), before)
     report("the row has the focus again", until(lambda: page.focus.startswith("Theme")), page.focus)
-
+    first, second = (page.program.saved("dictionaries", "order") or ["Made-up names", "Made-up verbs"])[:2]
+    off = lambda: first in (page.program.saved("dictionaries", "disabled") or [])
+    before = off()
+    page.start("Dictionaries")
+    report("an opened page has the focus on its first row", until(lambda: page.focus.startswith(first + "\n")), page.focus)
+    page.hands.key("Tab")
+    report("Tab goes to the switch in it", until(lambda: page.focus == first), page.focus)
+    page.picture("switch")
+    page.hands.key("space")
+    report("Space presses it", until(lambda: off() != before))
+    page.hands.key("space")
+    report("and presses it again", until(lambda: off() == before))
+    page.hands.key("Tab")
+    report("the next stop is the next row", until(lambda: page.focus.startswith(second + "\n")), page.focus)
 
 @check
 def searching(page):
@@ -460,11 +525,35 @@ def mistakes(page):
 
 
 @check_standin
+def single(page):
+    """A setting that takes only one combination."""
+    value = lambda: page.program.find("keys.command")["value"]
+    page.start("Keys")
+    page.click("Make a screenshot")
+    page.click("F8", last=True)
+    page.hands.key("Ctrl+j")
+    page.shows("one combination takes the place of the other", "Ctrl + J")
+    page.shows("another one is not offered", "Add keys", gone=True)
+    page.click("Save")
+    report("only the new one is saved", until(lambda: value() == ["Ctrl+J"]), value())
+    page.click("Make a screenshot")
+    page.click("Remove")
+    page.shows("it can be without any", "Off. Choose this to set keys")
+    page.click("Off. Choose this to set keys")
+    page.hands.key("F9")
+    page.shows("and get one again", "Choose it to press other keys")
+    page.shows("still only one", "Add keys", gone=True)
+    page.click("Save")
+    report("which is saved", until(lambda: value() == ["F9"]), value())
+
+
+@check_standin
 def tidings(page):
     page.program.notices = [{"level": "error", "text": "Line 12 of the settings file cannot be read."}, {"level": "info", "text": "JMdict was added."}, {"text": "Without a level."}, {"level": 7}]
     page.program.jobs = [{"id": "a", "title": "Adding JMdict", "progress": 0.4}, {"id": "b", "title": "Downloading", "progress": None}]
     page.program.news()
     page.start()
+    page.hands.click(4, 20)  # the list of pages stays where it was, and they are at its top
     page.shows("notices are on top", "Line 12 of the settings file cannot be read.")
     page.shows("jobs too, with how far they are", "40%")
     page.picture("tidings")

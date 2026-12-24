@@ -105,5 +105,8 @@ private fun nodes(node: SemanticsNode): List<kotlinx.serialization.json.JsonObje
 }
 
 private fun focused(node: SemanticsNode): List<kotlinx.serialization.json.JsonObject> =
-    (if (node.config.getOrNull(SemanticsProperties.Focused) == true) listOf(buildJsonObject { put("focused", JsonPrimitive(node.words().joinToString("\n"))) }) else emptyList()) +
+    (if (node.config.getOrNull(SemanticsProperties.Focused) == true) listOf(buildJsonObject {
+        put("focused", JsonPrimitive(node.words().joinToString("\n")))
+        if (SemanticsProperties.EditableText in node.config) put("typing", true)
+    }) else emptyList()) +
         node.children.flatMap(::focused)
