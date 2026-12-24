@@ -70,8 +70,10 @@ public final class Probe {
                     return out.append("]").toString();
                 };
                 case "size" -> () -> {
-                    window.setSize(Integer.parseInt(words[1]), Integer.parseInt(words[2]));
-                    return "";
+                    if (words.length > 1) window.setSize(Integer.parseInt(words[1]), Integer.parseInt(words[2]));
+                    // What is inside of the window, in the pixels that the boxes are in.
+                    Rect inside = compose.getSemanticsOwners().iterator().next().getRootSemanticsNode().getBoundsInWindow();
+                    return "[" + inside.getRight() + "," + inside.getBottom() + "]";
                 };
                 default -> () -> {
                     play(compose, words);
@@ -85,12 +87,12 @@ public final class Probe {
 
     private static void play(ComposeWindow window, String[] words) throws ReflectiveOperationException {
         long now = System.currentTimeMillis();
+        var events = window.getToolkit().getSystemEventQueue();
         if (words[0].equals("key")) {
             Component focused = window.getMostRecentFocusOwner() == null ? window : window.getMostRecentFocusOwner();
             boolean letter = words[1].length() == 1;
             int code = KeyEvent.class.getField("VK_" + words[1].toUpperCase()).getInt(null);
             char character = letter ? words[1].charAt(0) : KeyEvent.CHAR_UNDEFINED;
-            var events = window.getToolkit().getSystemEventQueue();
             events.postEvent(new KeyEvent(focused, KeyEvent.KEY_PRESSED, now, 0, code, character));
             if (letter) events.postEvent(new KeyEvent(focused, KeyEvent.KEY_TYPED, now, 0, KeyEvent.VK_UNDEFINED, character));
             events.postEvent(new KeyEvent(focused, KeyEvent.KEY_RELEASED, now, 0, code, character));
@@ -104,7 +106,7 @@ public final class Probe {
         Component target = SwingUtilities.getDeepestComponentAt(window.getContentPane(), x, y);
         Point at = SwingUtilities.convertPoint(window.getContentPane(), x, y, target);
         int button = words[0].equals("move") || words[0].equals("wheel") ? 0 : Integer.parseInt(words[1]);
-        target.dispatchEvent(switch (words[0]) {
+        events.postEvent(switch (words[0]) {
             case "move" -> new MouseEvent(target, MouseEvent.MOUSE_MOVED, now, 0, at.x, at.y, 0, false);
             case "press" -> new MouseEvent(target, MouseEvent.MOUSE_PRESSED, now, InputEvent.getMaskForButton(button), at.x, at.y, 1, false, button);
             case "release" -> new MouseEvent(target, MouseEvent.MOUSE_RELEASED, now, 0, at.x, at.y, 1, false, button);
@@ -124,7 +126,8 @@ public final class Probe {
                 ClassFile format = ClassFile.of();
                 ClassDesc exception = ClassDesc.of("java.lang.IllegalStateException");
                 return format.transformClass(format.parse(bytes), (type, element) -> {
-                    if (element instanceof MethodModel m && m.methodName().equalsString(method) && m.code().isPresent()) {
+                    // Kotlin adds a suffix to the names of some functions, for the types of their parameters.
+                    if (element instanceof MethodModel m && m.methodName().stringValue().split("-")[0].equals(method) && m.code().isPresent()) {
                         changed.incrementAndGet();
                         type.withMethodBody(m.methodName(), m.methodType(), m.flags().flagsMask(), code -> code.new_(exception).dup().ldc("made by the check")
                             .invokespecial(exception, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void.insertParameterTypes(0, ConstantDescs.CD_String)).athrow());
