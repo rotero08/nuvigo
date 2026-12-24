@@ -428,6 +428,14 @@ def mistakes():
     check("the log has what was thrown", nuvio.said("at nuviomemento."), nuvio.said_in)
 
 
+def a_mistake_at_the_start():
+    """The same, but nothing of our pages has been drawn yet."""
+    assert nuvio.ask("break nuviomemento.page.StudyToolsKt StudyToolsPane") == "1", "the page has no function StudyToolsPane any more"
+    nuvio.ours()
+    check("a mistake at the first drawing raises the flag", until(lambda: nuvio.flags(), 8), nuvio.flags)
+    check("and Nuvio goes on without our pages", until(lambda: not nuvio.offers_ours()) and works(), seen)
+
+
 def the_next_start():
     check("the next start leaves the settings alone", nuvio.flags() and not nuvio.said("settings prepared"), nuvio.flags)
     check("they open without our entry", works() and not nuvio.offers_ours(), seen)
@@ -526,6 +534,7 @@ def main():
         session(path, "whole", [t for t in FIRST if not chosen.only or t.__name__ in chosen.only], chosen)
         if not chosen.only and not chosen.keep:
             session(path, "whole", [the_next_start], chosen)
+            session(path, "start", [a_mistake_at_the_start], chosen)
             session(renamed(path), "missing", [something_missing], chosen)
         print(f"\n{len(passed)} passed, {len(failed)} failed, {time.time() - started:.0f} seconds. Pictures and logs: {OUT}")
     except KeyboardInterrupt:
