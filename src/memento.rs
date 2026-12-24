@@ -92,13 +92,10 @@ impl Memento {
             text = config::set_in(&text, "dictionaries.disabled", off.into())?;
         }
         config::parse(&text)?;
-        let kept = file.with_extension("before-import.toml");
         let own = before != config::DEFAULT && before != text;
-        if own {
-            std::fs::write(&kept, before)?;
-        }
+        let kept = own.then(|| config::keep(&file, "before-import", before.as_bytes())).transpose()?;
         config::write_atomic(&file, text.as_bytes())?;
-        Ok(Taken { kept: own.then_some(kept), notes })
+        Ok(Taken { kept, notes })
     }
 }
 
