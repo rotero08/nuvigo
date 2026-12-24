@@ -48,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -188,30 +189,33 @@ private fun LevelList(
         begun()
     }
     Box(Modifier.fillMaxSize().then(if (wide) Modifier.nuvioContentEntry() else Modifier.background(tokens.colors.background))) {
-        NuvioReorderableLazyColumn(
-            state = state,
-            onReorder = if (level?.groups.orEmpty().any { group -> group.items.any { it.movable } }) cards::reorder else null,
-            itemSpacing = gap,
-            modifier = Modifier.fillMaxSize().nuvioDesktopDragScroll(state, Orientation.Vertical),
-            contentPadding = PaddingValues(side, if (wide) top else 0.dp, side, bottom + if (wide) 40.dp else tokens.spacing.screenBottom),
-            scrollThresholdPadding = PaddingValues(top = top, bottom = bottom),
-        ) {
-            val title = level?.title ?: StudyTools.title
-            if (wide) item("title") { Box(Modifier.focusRequester(header)) { TabletPageHeader(title = title, showBack = back != null, onBack = { back?.invoke() }) } }
-            else stickyHeader("title") { Box(Modifier.focusRequester(header)) { NuvioScreenHeader(title = title, topPadding = top, onBack = back) } }
-            news(described, wide, passed = opened)
-            when {
-                described == null -> Unit
-                level != null -> {
-                    for ((index, group) in level.groups.withIndex()) cards.card(this, "$index ${group.id}", group)
-                    if (level.record != null && level.list != null) item("record") {
-                        RecordActions(level.path.dropLast(2), level.list, level.record, wide, left, returned, follow, leave = { back?.invoke() })
+        // Nuvio only tells the parts of a card how far they are apart where something can be moved.
+        CompositionLocalProvider(LocalNuvioListItemSpacing provides gap) {
+            NuvioReorderableLazyColumn(
+                state = state,
+                onReorder = if (level?.groups.orEmpty().any { group -> group.items.any { it.movable } }) cards::reorder else null,
+                itemSpacing = gap,
+                modifier = Modifier.fillMaxSize().nuvioDesktopDragScroll(state, Orientation.Vertical),
+                contentPadding = PaddingValues(side, if (wide) top else 0.dp, side, bottom + if (wide) 40.dp else tokens.spacing.screenBottom),
+                scrollThresholdPadding = PaddingValues(top = top, bottom = bottom),
+            ) {
+                val title = level?.title ?: StudyTools.title
+                if (wide) item("title") { Box(Modifier.focusRequester(header)) { TabletPageHeader(title = title, showBack = back != null, onBack = { back?.invoke() }) } }
+                else stickyHeader("title") { Box(Modifier.focusRequester(header)) { NuvioScreenHeader(title = title, topPadding = top, onBack = back) } }
+                news(described, wide, passed = opened)
+                when {
+                    described == null -> Unit
+                    level != null -> {
+                        for ((index, group) in level.groups.withIndex()) cards.card(this, "$index ${group.id}", group)
+                        if (level.record != null && level.list != null) item("record") {
+                            RecordActions(level.path.dropLast(2), level.list, level.record, wide, left, returned, follow, leave = { back?.invoke() })
+                        }
                     }
-                }
-                else -> {
-                    item("search") { SearchField(sought, { sought = it }, "Search study tools") }
-                    if (sought.text.isBlank()) item("pages") { Pages(described.pages, wide, open, left, returned) }
-                    else cards.found(this, described.pages, sought.text)
+                    else -> {
+                        item("search") { SearchField(sought, { sought = it }, "Search study tools") }
+                        if (sought.text.isBlank()) item("pages") { Pages(described.pages, wide, open, left, returned) }
+                        else cards.found(this, described.pages, sought.text)
+                    }
                 }
             }
         }
