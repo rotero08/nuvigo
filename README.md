@@ -64,7 +64,7 @@ chmod +x nuvio-memento && ./nuvio-memento install
 
 On Windows and macOS, only automatic checks have used it so far. If something is off there, please open an [issue](https://github.com/rotero08/nuvio-memento/issues).
 
-Now start **Nuvio** from the menu, or **Nuvio Memento** on Windows and macOS. If you do not have Nuvio yet, it is downloaded. Open a video with Japanese subtitles and point at a word: the first time, you are offered the dictionaries JMdict and KANJIDIC. Your own Yomitan dictionaries go as `.zip` files into the `dictionaries` folder next to the settings.
+Now start **Nuvio** from the menu, or **Nuvio Memento** on Windows and macOS. If you do not have Nuvio yet, it is downloaded. Open a video with Japanese subtitles and point at a word: the first time, you are offered the dictionaries JMdict and KANJIDIC.
 
 The file you downloaded has a few more commands, which you type in a terminal:
 
@@ -76,9 +76,15 @@ The file you downloaded has a few more commands, which you type in a terminal:
 
 ## Settings
 
-Everything is in one file, `config.toml`, with an explanation of every line. `Ctrl+,` opens it from the player, and changes apply when you save. [See them all](assets/default-config.toml): how lookups start, the look of the popup and of both subtitles, the keys, audio sources, card fields, media formats, mpv options and updates.
+Open them where you are: under **Study tools** in Nuvio's own settings, or with `Ctrl+,` during a video, where the picture shows each change at once.
 
-For cards, open Anki with AnkiConnect, set `enabled = true` under `[anki]`, and name your deck, note type and fields there.
+<img src=".github/assets/settings.jpg" alt="The settings next to the video, with the page about the popup open and a popup that shows how it looks">
+
+- **Dictionaries**: add your own Yomitan dictionaries, choose their order, and switch off the ones you do not need.
+- **Cards**: with Anki open, switch on *Make cards with Anki*, and choose the deck, the note type and what goes in each field.
+- **Updates and files**: take over the settings, dictionaries and Anki profiles of Memento, or set everything back to the default.
+
+All of it is kept in one file, `config.toml`, with [an explanation of every line](assets/default-config.toml). You can also edit it by hand: changes apply when you save.
 
 ## Build it
 
