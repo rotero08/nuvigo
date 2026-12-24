@@ -1,38 +1,36 @@
 <div align="center">
 
-<img src=".github/assets/logo.svg" width="96" height="96" alt="nuvigo logo: a dictionary popup above a line of subtitles">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/logo-light.svg">
+  <img src=".github/assets/logo-dark.svg" width="420" alt="Nuvigo">
+</picture>
 
-# nuvigo
-
-**Japanese study tools inside the player of Nuvio Desktop.**<br>
+**The media centre for learning Japanese from what you watch.**<br>
 Point at a word in the subtitles to look it up, and turn it into an Anki card with one key.
 
-[![Download](https://img.shields.io/badge/Download-7BA7F7?style=for-the-badge)](https://github.com/rotero08/nuvigo/releases/latest)
-[![All settings](https://img.shields.io/badge/All_settings-14151A?style=for-the-badge)](assets/default-config.toml)
+[![Download](https://img.shields.io/badge/Download-FF5468?style=for-the-badge)](#install)
+[![All settings](https://img.shields.io/badge/All_settings-1D1836?style=for-the-badge)](assets/default-config.toml)
 
-[![Works with the newest Nuvio](https://img.shields.io/github/actions/workflow/status/rotero08/nuvigo/ci.yml?branch=main&style=flat-square&label=newest%20Nuvio&labelColor=14151A&color=7BA7F7)](https://github.com/rotero08/nuvigo/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/github/v/release/rotero08/nuvigo?style=flat-square&label=version&labelColor=14151A&color=7BA7F7)](https://github.com/rotero08/nuvigo/releases)
-![Linux, Windows, macOS](https://img.shields.io/badge/Linux_%C2%B7_Windows_%C2%B7_macOS-14151A?style=flat-square)
+[![Version](https://img.shields.io/github/v/release/rotero08/nuvigo?style=flat-square&label=version&labelColor=1D1836&color=FF5468)](https://github.com/rotero08/nuvigo/releases)
+![Linux, Windows, macOS](https://img.shields.io/badge/Linux_%C2%B7_Windows_%C2%B7_macOS-1D1836?style=flat-square)
 
 <br>
 
-<img src=".github/assets/popup.jpg" width="880" alt="A film in Nuvio. The pointer rests on a word of the Japanese subtitle, and a popup shows its reading and meaning">
+<img src=".github/assets/popup.jpg" width="880" alt="A film in the player. The pointer rests on a word of the Japanese subtitle, and a popup shows its reading and meaning">
 
 </div>
 
-## What it is
-
-[Memento](https://github.com/ripose-jp/Memento) is a video player for learning Japanese. [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) is a media centre with a player of its own. nuvigo brings the way Memento works to Nuvio's player: you start Nuvio as always, and the tools are there when a video opens.
+Nuvigo is [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) with a player for learners. Your account, addons and library work in it as you know them, and everything below is there when a video opens.
 
 ## What it does
 
 ### Looks words up
 
-Rest the pointer on a subtitle to see the word under it, in any conjugation, with frequencies, pitch accents and kanji. It reads [Yomitan](https://yomitan.wiki) dictionaries, looks up words inside definitions, plays word audio, and can read text in the picture with an OCR program of your choice.
+Rest the pointer on a subtitle to see the word under it, in any conjugation, with frequencies, pitch accents and kanji. It reads [Yomitan](https://yomitan.wiki) dictionaries, looks up words inside definitions, plays recordings of them, and can read text in the picture with an OCR program of your choice.
 
 ### Makes Anki cards
 
-`Ctrl+D` sends the word to [AnkiConnect](https://ankiweb.net/shared/info/2055492159), with the sentence, its audio, a picture or a clip of the scene, and the definitions you ticked. Profiles, fields and markers are the ones of Memento and Yomitan.
+`Ctrl+D` sends the word to [AnkiConnect](https://ankiweb.net/shared/info/2055492159), with the sentence, its audio, a picture or a clip of the scene, and the definitions you ticked. The markers are the ones you know from Yomitan.
 
 ### Shows two subtitles
 
@@ -40,11 +38,13 @@ The second one appears when you point at its place, or always, or when paused. B
 
 <img src=".github/assets/list.jpg" alt="Two subtitles in the player, with the list of lines next to the video">
 
-### Follows Nuvio
+### Remembers your stream
 
-New versions of Nuvio are downloaded while you watch, and used from the next start. Your installed Nuvio is never modified. Each new version is first [checked](https://github.com/rotero08/nuvigo/actions/workflows/ci.yml) with the study tools. If it changes too much for them, the last one that works stays in use until nuvigo has an update for it, which installs itself as well.
+A video opens with the stream you chose last, and the next episode with one of the same kind. Streams are looked for as soon as you open a film or series, so the list is mostly there before you ask for it.
 
 ## Install
+
+Nuvigo is an app of its own. If you have Nuvio, it stays as it is, and both share your account, addons and library.
 
 **Linux**
 
@@ -62,30 +62,22 @@ curl -fLo nuvigo https://github.com/rotero08/nuvigo/releases/latest/download/nuv
 chmod +x nuvigo && ./nuvigo install
 ```
 
-On Windows and macOS, only automatic checks have used it so far. If something is off there, please open an [issue](https://github.com/rotero08/nuvigo/issues).
+Then start **Nuvigo** from the menu, open a video with Japanese subtitles and point at a word. The first time, you are offered the dictionaries JMdict and KANJIDIC. Updates come from here and install themselves.
 
-Now start **Nuvio** from the menu, or **Nuvigo** on Windows and macOS. If you do not have Nuvio yet, it is downloaded. Open a video with Japanese subtitles and point at a word: the first time, you are offered the dictionaries JMdict and KANJIDIC.
-
-The file you downloaded has a few more commands, which you type in a terminal:
-
-```sh
-./nuvigo import-memento    # take over the dictionaries, settings and Anki profiles of Memento
-./nuvigo doctor            # check the setup, Anki included
-./nuvigo uninstall         # put everything back
-```
+`./nuvigo doctor` checks the setup, Anki included, and `./nuvigo uninstall` removes it. On Windows and macOS, only automatic checks have used it so far. If something is off there, please open an [issue](https://github.com/rotero08/nuvigo/issues).
 
 ## Settings
 
-Open them where you are: under **Study tools** in Nuvio's own settings, or with `Ctrl+,` during a video, where the picture shows each change at once.
+Open them with the gear in the player or `Ctrl+,`, where the picture shows each change at once, or under **Study tools** in the app's settings.
 
 <p>
-  <img src=".github/assets/settings.jpg" width="49%" alt="Study tools as the last entry in Nuvio's settings, with their pages: looking words up, popup, subtitles, dictionaries, cards and more">
-  <img src=".github/assets/panel.jpg" width="49%" alt="The same settings next to the video, with the page about the popup open and a popup that shows how it looks">
+  <img src=".github/assets/panel.jpg" width="49%" alt="The settings next to the video, with the page about the popup open and a popup that shows how it looks">
+  <img src=".github/assets/settings.jpg" width="49%" alt="Study tools as the last entry in the app's settings, with their pages: looking words up, popup, subtitles, dictionaries, cards and more">
 </p>
 
 - **Dictionaries**: add your own Yomitan dictionaries, choose their order, and switch off the ones you do not need.
 - **Cards**: with Anki open, switch on *Make cards with Anki*, and choose the deck, the note type and what goes in each field.
-- **Updates and files**: take over the settings, dictionaries and Anki profiles of Memento, or set everything back to the default.
+- **Word audio**: choose where recordings come from, and try each source.
 
 All of it is kept in one file, `config.toml`, with [an explanation of every line](assets/default-config.toml). You can also edit it by hand: changes apply when you save.
 
@@ -97,13 +89,14 @@ With Rust and a JDK, 24 or newer:
 agent/build.sh && cargo build --release
 ```
 
-[AGENTS.md](AGENTS.md) explains the parts, and the check that uses the tools in the real Nuvio.
+[AGENTS.md](AGENTS.md) explains the parts, and the checks that use them in the real app.
 
 ## Credits
 
-- [Memento](https://github.com/ripose-jp/Memento) by Ripose is the model for all of this. The code here is written anew.
-- The deinflection rules are from [Yomitan](https://github.com/yomidevs/yomitan).
+- [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) is the app underneath, and its logo the base of this one.
+- [Yomitan](https://github.com/yomidevs/yomitan) worked out the rules for conjugated words. It and [Memento](https://github.com/ripose-jp/Memento) were the inspiration for the study tools, whose code is their own.
 - JMdict and KANJIDIC are from the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html), packaged by [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
+- Recordings of words come from [Tofugu's collection for WaniKani](https://github.com/tofugu/japanese-vocabulary-pronunciation-audio) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the volunteers of [Wikimedia Commons](https://commons.wikimedia.org), and JapanesePod101.
 - The pictures show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
-nuvigo is a project of its own, not affiliated with Nuvio or Memento. [GPL-3.0-or-later](LICENSE).
+Nuvigo is a project of its own, not affiliated with Nuvio. [GPL-3.0-or-later](LICENSE).

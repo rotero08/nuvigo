@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
 authors = ["DelfosT"]
-description = "Japanese study tools for the Nuvio desktop player: dictionary popup, two subtitles, Anki cards"
+description = "Nuvio for learners of Japanese: dictionary popup, two subtitles, Anki cards"
 repository = "https://github.com/rotero08/nuvigo"
 build = "build.rs"
 

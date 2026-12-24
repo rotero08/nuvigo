@@ -200,6 +200,20 @@ jobs:
           VERSION: ${{ needs.nuvio.outputs.version }}
           RELEASE: ${{ needs.nuvio.outputs.release }}
           PYTHONUTF8: "1"
+      # Which stream plays. That part of Nuvio is the same on every system.
+      - if: ${{ !cancelled() && runner.os == 'Linux' && hashFiles('tests/streams/check.py') != '' }}
+        run: |
+          check() { python3 tests/streams/check.py --version "$VERSION"; }
+          check || { [ -n "$RELEASE" ] && check; }
+        env:
+          VERSION: ${{ needs.nuvio.outputs.version }}
+          RELEASE: ${{ needs.nuvio.outputs.release }}
+          PYTHONUTF8: "1"
+      # The last version with the old name updates itself to this one.
+      - if: ${{ !cancelled() && !needs.nuvio.outputs.release }}
+        run: python3 tests/player/moved.py
+        env:
+          PYTHONUTF8: "1"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -213,6 +227,8 @@ jobs:
             target/settings-check/pictures
             target/settings-check/*/nuvio-*.txt
             target/settings-check/failed.txt
+            target/streams-check/*/pictures
+            target/streams-check/*/*/nuvio-*.txt
 
   release:
     name: Release

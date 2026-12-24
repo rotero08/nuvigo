@@ -228,7 +228,7 @@ class Preview:
 
 def main():
     options = argparse.ArgumentParser(usage=__doc__)
-    options.add_argument("--nuvio", required=True)
+    options.add_argument("--nuvio", required=True, type=lambda path: Path(path).resolve())
     options.add_argument("--built", action="store_true")
     options.add_argument("--real", action="store_true")
     options.add_argument("--height", type=int, default=1300)

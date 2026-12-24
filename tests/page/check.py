@@ -11,6 +11,7 @@ import argparse
 import os
 import sys
 import time
+from pathlib import Path
 
 import preview
 from preview import OUT, Preview
@@ -673,7 +674,7 @@ def nonsense(page):
 
 def main():
     options = argparse.ArgumentParser(usage=__doc__)
-    options.add_argument("--nuvio", required=True)
+    options.add_argument("--nuvio", required=True, type=lambda path: Path(path).resolve())
     options.add_argument("--built", action="store_true")
     options.add_argument("--standin", action="store_true")
     options.add_argument("--only", nargs="+")
