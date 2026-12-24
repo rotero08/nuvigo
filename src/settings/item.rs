@@ -122,6 +122,7 @@ item! {
     code: bool,
     secret: bool,
     alpha: bool,
+    single: bool,
     markers: String,
     records: Option<Vec<Record>>,
     movable: bool,
