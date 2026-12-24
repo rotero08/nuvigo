@@ -67,11 +67,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
+      # The Kotlin compiler, and the Nuvio that the settings pages are compiled against. The file says which.
+      - uses: actions/cache@v6
+        with:
+          path: .toolchain
+          key: toolchain-${{ hashFiles('agent/build.py') }}
       - run: agent/build.sh
       - uses: actions/upload-artifact@v7
         with:
           name: agent
-          path: agent/build/agent.jar
+          path: agent/build/*.jar
 
   build:
     name: Build ${{ matrix.file }}
@@ -167,6 +172,10 @@ jobs:
         with:
           name: debug-${{ matrix.file }}
           path: target/debug
+      - uses: actions/download-artifact@v8
+        with:
+          name: agent
+          path: agent/build
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
@@ -182,6 +191,15 @@ jobs:
           RELEASE: ${{ needs.nuvio.outputs.release }}
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONUTF8: "1"
+      # The study tools in Nuvio's own settings, in the same Nuvio. Older releases have none.
+      - if: ${{ !cancelled() && hashFiles('tests/settings/check.py') != '' }}
+        run: |
+          check() { python3 tests/settings/check.py --version "$VERSION"; }
+          check || { [ -n "$RELEASE" ] && check; }
+        env:
+          VERSION: ${{ needs.nuvio.outputs.version }}
+          RELEASE: ${{ needs.nuvio.outputs.release }}
+          PYTHONUTF8: "1"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -192,6 +210,9 @@ jobs:
             target/player-check/failed.txt
             target/player-check/mod/data/*.txt
             target/player-check/mod/data/state.json
+            target/settings-check/pictures
+            target/settings-check/*/nuvio-*.txt
+            target/settings-check/failed.txt
 
   release:
     name: Release
