@@ -376,7 +376,7 @@ private class Cards(
             Returning(left == record.id, returned) { RecordRow(list, record, handle) }
         })
         if (records.isEmpty()) add(Part("none ${list.id}") { _ ->
-            Text("Nothing here yet", Modifier.padding(horizontal = edge(wide), vertical = 14.dp), MaterialTheme.nuvio.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+            Text("Nothing here yet", Modifier.fillMaxWidth().padding(horizontal = edge(wide), vertical = 14.dp), MaterialTheme.nuvio.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
         })
         if (list.add != null) add(Part("add ${list.id}") { _ ->
             ActionRow(list.add, wide, Icons.Rounded.Add) { added(list) }
