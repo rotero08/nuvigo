@@ -57,6 +57,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q fonts-noto-cjk libnss3
+          # Ubuntu keeps the sandbox from programs that it does not know, and Chromium ends without it.
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
           mkdir -p target/tv/chrome
           curl -sSfL https://storage.googleapis.com/chrome-for-testing-public/120.0.6099.109/linux64/chrome-headless-shell-linux64.zip -o chrome.zip
           unzip -q chrome.zip -d target/tv/chrome
