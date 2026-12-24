@@ -149,6 +149,8 @@ pub fn check(app: &Arc<App>, fetch: bool) -> Result<()> {
         let mut texts = Vec::new();
         for (name, outcome) in [("nuvio-memento", own), ("Nuvio", nuvio)] {
             match outcome {
+                // The notice about it stands right there, and says what that means.
+                Some(Ok(Outcome::Flagged(version, _))) => texts.push(format!("{name} {version} is not supported yet")),
                 Some(Ok(outcome)) => texts.push(outcome.tell(&app.paths, name)),
                 Some(Err(e)) => {
                     failed = true;
