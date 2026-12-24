@@ -21,5 +21,6 @@
     part("settings", study.startSettings);
     part("pointer", study.startPointer);
     part("words", () => study.startWords());
+    part("second", study.startSecond);
   }, 60);
 })();

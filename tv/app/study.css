@@ -91,3 +91,8 @@
 .nuvigo-add b { font-weight: 600; white-space: nowrap; }
 .nuvigo-add .nuvigo-said { min-height: 1.4em; margin: 22px 0 10px; font-weight: 600; }
 .nuvigo-add small { font-size: 21px; word-break: normal; }
+
+/* Two subtitles: one at each end of the picture. */
+.nuvigo-second { z-index: 11; }
+.nuvigo-second .player-html-subtitle-default, .nuvigo-original-top #playerHtmlSubtitles .player-html-subtitle-default, .nuvigo-original-top .nuvigo-line .player-html-subtitle-default { --player-subtitle-offset: 0vh; top: 6vh; bottom: auto; }
+.nuvigo-original-top .nuvigo-second .player-html-subtitle-default { --player-subtitle-offset: inherit; top: auto; bottom: calc(8vh + var(--player-subtitle-clearance, 0px)); }

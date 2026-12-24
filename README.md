@@ -68,7 +68,7 @@ Then start **Nuvigo** from the menu, open a video with Japanese subtitles and po
 
 ## On a Samsung TV
 
-There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a Japanese subtitle is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. There are no Anki cards on the TV.
+There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a Japanese subtitle is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. *Two subtitles* in the settings adds a second one, in another language, at the other end of the picture. There are no Anki cards on the TV.
 
 1. Switch on [developer mode](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) on the TV, with the address of your computer.
 2. Download the file that ends in `.wgt` from the [TV release](https://github.com/rotero08/nuvigo/releases/tag/tv), and install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung). It takes the place of Nuvio's own app, so if that is on the TV, remove it first.

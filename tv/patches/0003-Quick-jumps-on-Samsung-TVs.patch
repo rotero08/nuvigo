@@ -1,0 +1,411 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+rotero08@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 18:19:30 -0500
+Subject: [PATCH 3/3] Quick jumps on Samsung TVs
+
+After a jump AVPlay waits for 10 seconds of video. With a buffer of 2 it is
+three times as fast, and it reads just as far ahead. A TV on which playback
+stalls gets the large buffer for a day. A jump back that ends at a key picture
+near its start is asked for again, further back.
+---
+ js/core/player/avplayJumps.js                 | 74 ++++++++++++++
+ js/core/player/avplayJumps.test.mjs           | 97 +++++++++++++++++++
+ ...llerMethods-08-set-av-play-display-rect.js | 18 +++-
+ ...rControllerMethods-09-play-with-av-play.js |  7 ++
+ ...yerControllerMethods-10-seek-av-play-to.js | 38 +++++++-
+ ...rScreenMethods-31-seek-playback-seconds.js |  3 +-
+ .../playerScreenMethods-32-update-ui-tick.js  |  2 +-
+ scripts/test-tizen-avplay-seek-sequencing.mjs | 24 +++++
+ 8 files changed, 252 insertions(+), 11 deletions(-)
+ create mode 100644 js/core/player/avplayJumps.js
+ create mode 100644 js/core/player/avplayJumps.test.mjs
+
+diff --git a/js/core/player/avplayJumps.js b/js/core/player/avplayJumps.js
+new file mode 100644
+index 0000000..9287abc
+--- /dev/null
++++ b/js/core/player/avplayJumps.js
+@@ -0,0 +1,74 @@
++// Quick jumps with Samsung's AVPlay.
++//
++// After a jump AVPlay plays only when PLAYER_BUFFER_FOR_RESUME is full, which is 10 seconds of video unless
++// it is set: measured on Tizen 9 that is 5 s for each jump, and 1.5 s with a buffer of 2 seconds. It reads just
++// as far ahead with either one. The same buffer fills again after the connection could not keep up, where a
++// small one can run dry again and again. So a TV on which that happens gets the large one for a day.
++//
++// AVPlay reads the value when a source is opened, takes later ones without using them, and keeps the last one
++// even after the app is restarted. So it is set for every source.
++
++const QUICK = { play: 2, resume: 2 };
++const STEADY = { play: 5, resume: 10 };
++const STORE = "nuvio.avplay.steadyUntil";
++const STEADY_FOR_MS = 24 * 60 * 60 * 1000;
++const STALLS = 2;
++const AFTER_JUMP_MS = 5000;
++
++export function avPlayBufferSeconds(storage = globalThis.localStorage, now = Date.now()) {
++  let until = 0;
++  try {
++    until = Number(storage?.getItem(STORE)) || 0;
++  } catch (_) {
++    // Without a storage every source starts with the quick buffer.
++  }
++  return until > now && until <= now + STEADY_FOR_MS ? STEADY : QUICK;
++}
++
++/** Counts the times that the buffer ran dry on its own. `state` lives as long as the source. */
++export function noteAvPlayStall(
++  state,
++  { settledAt = 0, now = Date.now(), storage = globalThis.localStorage } = {}
++) {
++  if (now - settledAt < AFTER_JUMP_MS) return false;
++  state.stalls = (state.stalls || 0) + 1;
++  if (state.stalls < STALLS) return false;
++  try {
++    storage?.setItem(STORE, String(now + STEADY_FOR_MS));
++  } catch (_) {
++    return false;
++  }
++  return true;
++}
++
++// AVPlay starts at the first key picture after the place that it is asked for. They can be 10 seconds apart, so
++// "10 seconds back" can end where it began, however often it is pressed.
++
++const TRIES = 2;
++const MOST_APART_MS = 15000;
++
++/** Where to ask first: half of the way between two key pictures before the place, as far as it is known. */
++export function aimAvPlayJump(state, fromMs, toMs) {
++  if (toMs >= fromMs) return toMs;
++  return Math.max(0, Math.floor(toMs - Math.min(Number(state?.apartMs) || 0, fromMs - toMs) / 2));
++}
++
++/** Remembers how far after the place it can start. */
++export function noteAvPlayLanding(state, askedMs, landedMs) {
++  const apart = landedMs - askedMs;
++  if (state && apart > 0 && apart <= MOST_APART_MS)
++    state.apartMs = Math.max(Number(state.apartMs) || 0, apart);
++}
++const MIN_WAY = 0.4; // of the way back that somebody asked for
++
++/**
++ * The place to ask for when a jump has ended at `landedMs`, or null when that is good enough.
++ * `jump` is { fromMs, toMs, tries }, and only ways back are corrected.
++ */
++export function correctAvPlayJump(jump, askedMs, landedMs) {
++  if (!jump || !Number.isFinite(landedMs) || jump.toMs >= jump.fromMs || askedMs <= 0) return null;
++  if (landedMs <= jump.fromMs - (jump.fromMs - jump.toMs) * MIN_WAY || jump.tries >= TRIES)
++    return null;
++  jump.tries += 1;
++  return Math.max(0, Math.floor(askedMs - Math.max(landedMs - askedMs, 1000)));
++}
+diff --git a/js/core/player/avplayJumps.test.mjs b/js/core/player/avplayJumps.test.mjs
+new file mode 100644
+index 0000000..18ae4bc
+--- /dev/null
++++ b/js/core/player/avplayJumps.test.mjs
+@@ -0,0 +1,97 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import {
++  aimAvPlayJump,
++  avPlayBufferSeconds,
++  correctAvPlayJump,
++  noteAvPlayLanding,
++  noteAvPlayStall
++} from "./avplayJumps.js";
++
++const HOUR = 60 * 60 * 1000;
++const store = () => {
++  const kept = new Map();
++  return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) };
++};
++
++test("sources start with a small buffer, and with a large one for a day after two stalls", () => {
++  const storage = store();
++  const state = {};
++  const now = 1_800_000_000_000;
++  assert.equal(avPlayBufferSeconds(storage, now).resume, 2);
++  assert.equal(noteAvPlayStall(state, { now, storage }), false);
++  assert.equal(avPlayBufferSeconds(storage, now).resume, 2, "one stall can be chance");
++  assert.equal(noteAvPlayStall(state, { now, storage }), true);
++  assert.equal(avPlayBufferSeconds(storage, now + 23 * HOUR).resume, 10);
++  assert.equal(avPlayBufferSeconds(storage, now + 25 * HOUR).resume, 2);
++});
++
++test("filling the buffer after a jump is not a stall", () => {
++  const storage = store();
++  const state = {};
++  const now = 1_800_000_000_000;
++  for (let i = 0; i < 5; i++) noteAvPlayStall(state, { settledAt: now - 1000, now, storage });
++  assert.equal(avPlayBufferSeconds(storage, now).resume, 2);
++});
++
++test("a clock that was wrong does not keep the large buffer for years", () => {
++  const storage = store();
++  noteAvPlayStall({ stalls: 1 }, { now: 4_000_000_000_000, storage });
++  assert.equal(avPlayBufferSeconds(storage, 1_800_000_000_000).resume, 2);
++});
++
++/** A player that starts at the next key picture. */
++function jump(fromMs, toMs, keys) {
++  const land = (ms) => keys.find((k) => k >= ms) ?? keys.at(-1);
++  const way = { fromMs, toMs, tries: 0 };
++  let asked = toMs;
++  for (;;) {
++    const landed = land(asked);
++    const further = correctAvPlayJump(way, asked, landed);
++    if (further == null) return { landed, tries: way.tries };
++    asked = further;
++  }
++}
++const every = (seconds) => Array.from({ length: 100 }, (_, i) => i * seconds * 1000);
++
++test("ten seconds back goes back, also with a key picture only every ten seconds", () => {
++  let at = 243_000;
++  for (const expected of [230_000, 220_000, 210_000]) {
++    const { landed, tries } = jump(at, at - 10_000, every(10));
++    assert.equal(landed, expected);
++    assert.ok(tries <= 1);
++    at = landed + 100;
++  }
++});
++
++test("ways that are good enough stay as they are", () => {
++  assert.deepEqual(jump(100_500, 90_500, every(2)), { landed: 92_000, tries: 0 });
++  assert.equal(jump(100_000, 110_000, every(10)).tries, 0, "forward");
++  assert.equal(correctAvPlayJump(null, 5000, 9000), null);
++  assert.equal(correctAvPlayJump({ fromMs: 5000, toMs: 0, tries: 0 }, 0, 5000), null, "the start");
++});
++
++test("it aims right once it knows how far apart the key pictures are", () => {
++  const state = {};
++  const land = (ms) => Math.ceil(ms / 10_000) * 10_000;
++  assert.equal(aimAvPlayJump(state, 243_000, 233_000), 233_000);
++  noteAvPlayLanding(state, 200_100, 210_000);
++  for (const from of [243_000, 230_100, 225_000, 221_500]) {
++    const landed = land(aimAvPlayJump(state, from, from - 10_000));
++    assert.equal(
++      correctAvPlayJump({ fromMs: from, toMs: from - 10_000, tries: 0 }, from - 10_000, landed),
++      null,
++      `from ${from}`
++    );
++  }
++  assert.equal(aimAvPlayJump(state, 100_000, 110_000), 110_000, "forward stays as it is");
++  noteAvPlayLanding(state, 0, 600_000);
++  assert.ok(state.apartMs < 15_000, "a clock that is late is not a distance");
++});
++
++test("it gives up after two more tries", () => {
++  const way = { fromMs: 100_000, toMs: 90_000, tries: 0 };
++  const asked = [];
++  for (let at = way.toMs; at != null; at = correctAvPlayJump(way, at, 100_000)) asked.push(at);
++  assert.deepEqual(asked, [90_000, 80_000, 60_000]);
++});
+diff --git a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
+index faf1cab..a6ed346 100644
+--- a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
++++ b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
+@@ -1,4 +1,5 @@
+ import * as internals from "./playerController.js";
++import { avPlayBufferSeconds } from "./avplayJumps.js";
+ 
+ export function createPlayerControllerMethods08() {
+   const {
+@@ -264,10 +265,19 @@ export function createPlayerControllerMethods08() {
+     },
+     configureAvPlayBuffering() {
+       const avplay = this.getAvPlay();
+-      if (!avplay || Platform.isTizen()) {
+-        // Match Stremio's Tizen AVPlay path: leave buffering thresholds and the
+-        // timeout to Samsung's model-specific defaults. Small fixed buffers can
+-        // make high-bitrate REMUX playback repeatedly drain and resume.
++      this.avplayStallState = {};
++      if (!avplay) {
++        return;
++      }
++      if (Platform.isTizen()) {
++        // The timeout stays Samsung's own.
++        const { play, resume } = avPlayBufferSeconds();
++        try {
++          avplay.setBufferingParam?.("PLAYER_BUFFER_FOR_PLAY", "PLAYER_BUFFER_SIZE_IN_SECOND", play);
++          avplay.setBufferingParam?.("PLAYER_BUFFER_FOR_RESUME", "PLAYER_BUFFER_SIZE_IN_SECOND", resume);
++        } catch (_) {
++          // Some firmware only takes its own values.
++        }
+         return;
+       }
+ 
+diff --git a/js/core/player/playerControllerMethods-09-play-with-av-play.js b/js/core/player/playerControllerMethods-09-play-with-av-play.js
+index a7c2a15..02953cd 100644
+--- a/js/core/player/playerControllerMethods-09-play-with-av-play.js
++++ b/js/core/player/playerControllerMethods-09-play-with-av-play.js
+@@ -1,4 +1,5 @@
+ import * as internals from "./playerController.js";
++import { noteAvPlayStall } from "./avplayJumps.js";
+ 
+ export function createPlayerControllerMethods09() {
+   const { Platform, logTizenAvPlayDebug, isTizenAvPlayDebugEnabled } = internals;
+@@ -57,6 +58,11 @@ export function createPlayerControllerMethods09() {
+             }
+             if (!this.avplayBufferingStartedAt) {
+               this.avplayBufferingStartedAt = Date.now();
++              if (this.avplayPreparedHandled && this.isPlaying && !this.avplaySeekInFlight) {
++                noteAvPlayStall((this.avplayStallState ??= {}), {
++                  settledAt: Math.max(Number(this.avplaySeekSettledAt || 0), Number(this.avplayPreparedAt || 0))
++                });
++              }
+             }
+             this.avplayBufferingProgress = null;
+             this.avplayReady = false;
+@@ -271,6 +277,7 @@ export function createPlayerControllerMethods09() {
+           return;
+         }
+         this.avplayPreparedHandled = true;
++        this.avplayPreparedAt = Date.now();
+         this.avplayReady = true;
+         this.avplayEnded = false;
+         this.emitVideoEvent("avplayprepared", { playbackEngine: this.playbackEngine });
+diff --git a/js/core/player/playerControllerMethods-10-seek-av-play-to.js b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
+index 1544618..a545444 100644
+--- a/js/core/player/playerControllerMethods-10-seek-av-play-to.js
++++ b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
+@@ -1,11 +1,12 @@
+ import * as internals from "./playerController.js";
+ import { getAvPlayCallTrace } from "./engines/avplayCallTrace.js";
++import { aimAvPlayJump, correctAvPlayJump, noteAvPlayLanding } from "./avplayJumps.js";
+ 
+ export function createPlayerControllerMethods10() {
+   const { AVPLAY_SEEK_TIMEOUT_MS, logTizenAvPlayDebug, Platform } = internals;
+ 
+   return {
+-    seekAvPlayTo(targetMs, { emitEvents = true } = {}) {
++    seekAvPlayTo(targetMs, { emitEvents = true, jump = false } = {}) {
+       if (this.prepareTizenDtsAudioSeek?.(targetMs)) {
+         return true;
+       }
+@@ -246,9 +247,36 @@ export function createPlayerControllerMethods10() {
+         if (typeof avplay.seekTo === "function") {
+           // Samsung documents seekTo as asynchronous: no other AVPlay API may
+           // be called until one of these callbacks has completed the seek.
++          const way = jump && previousCurrentMs > 0 ? { fromMs: previousCurrentMs, toMs: normalizedTargetMs, tries: 0 } : null;
++          const land = (askedMs) => {
++            if (!way || settled || seekToken !== Number(this.avplaySeekRequestToken || 0) || !this.isUsingAvPlay()) {
++              settle(true);
++              return;
++            }
++            let further = null;
++            try {
++              const landedMs = Number(avplay.getCurrentTime?.());
++              noteAvPlayLanding((this.avplayStallState ??= {}), askedMs, landedMs);
++              further = correctAvPlayJump(way, askedMs, landedMs);
++              if (further != null) {
++                // The first place is good enough when the second one fails.
++                avplay.seekTo(
++                  further,
++                  () => land(further),
++                  () => settle(true)
++                );
++              }
++            } catch (_) {
++              further = null;
++            }
++            if (further == null) {
++              settle(true);
++            }
++          };
++          const firstMs = way ? aimAvPlayJump(this.avplayStallState, way.fromMs, normalizedTargetMs) : normalizedTargetMs;
+           avplay.seekTo(
+-            normalizedTargetMs,
+-            () => settle(true),
++            firstMs,
++            () => land(firstMs),
+             (errorValue) => {
+               if (isInvalidStateError(errorValue) && tryJumpFallback(errorValue)) {
+                 return;
+@@ -277,7 +305,7 @@ export function createPlayerControllerMethods10() {
+         return false;
+       }
+     },
+-    seekToSeconds(targetSeconds, { exact = false, paused = this.video?.paused } = {}) {
++    seekToSeconds(targetSeconds, { exact = false, jump = false, paused = this.video?.paused } = {}) {
+       const seconds = Number(targetSeconds || 0);
+       if (!Number.isFinite(seconds) || seconds < 0) {
+         return false;
+@@ -302,7 +330,7 @@ export function createPlayerControllerMethods10() {
+         return true;
+       }
+ 
+-      const didSeek = this.seekAvPlayTo(Math.max(0, Math.floor(seconds * 1000)));
++      const didSeek = this.seekAvPlayTo(Math.max(0, Math.floor(seconds * 1000)), { jump });
+       if (didSeek) {
+         this.scheduleProgressSyncAfterSeek();
+       }
+diff --git a/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js b/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
+index f5a345a..b07b1e5 100644
+--- a/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
++++ b/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
+@@ -5,7 +5,7 @@ export function createPlayerScreenMethods31() {
+   const { PlayerController, PlayerSettingsStore, t, escapeHtml, formatNextEpisodeAirDate, TrackingScrobbleService } = internals;
+ 
+   return {
+-    seekPlaybackSeconds(seconds, { preserveSkipIntroSuppression = false } = {}) {
++    seekPlaybackSeconds(seconds, { preserveSkipIntroSuppression = false, jump = false } = {}) {
+       if (this.isLivePlayback()) return false;
+       const currentSeconds = Number(this.getPlaybackCurrentSeconds());
+       const targetSeconds = Number(seconds);
+@@ -38,6 +38,7 @@ export function createPlayerScreenMethods31() {
+         const didSeek = Boolean(
+           PlayerController.seekToSeconds(seconds, {
+             exact: Boolean(this.isPartySynced?.()),
++            jump: jump && !this.isPartySynced?.(),
+             paused: this.getPlaybackControlPaused?.() ?? Boolean(this.paused)
+           })
+         );
+diff --git a/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js b/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js
+index d9d8d9f..8a6b86c 100644
+--- a/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js
++++ b/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js
+@@ -385,7 +385,7 @@ export function createPlayerScreenMethods32() {
+         const targetMs = this.partyUserSeekTarget ? this.partyUserSeekTarget(requestedMs) : requestedMs;
+         if (targetMs != null) {
+           this.suppressControlsForHiddenSeek();
+-          this.seekPlaybackSeconds(targetMs / 1000);
++          this.seekPlaybackSeconds(targetMs / 1000, { jump: true });
+           this.publishPartyPlayback?.({ positionMs: targetMs });
+         }
+       }
+diff --git a/scripts/test-tizen-avplay-seek-sequencing.mjs b/scripts/test-tizen-avplay-seek-sequencing.mjs
+index 1c0ed3d..581e4f6 100644
+--- a/scripts/test-tizen-avplay-seek-sequencing.mjs
++++ b/scripts/test-tizen-avplay-seek-sequencing.mjs
+@@ -474,4 +474,28 @@ startPlayback({ seekOnLoadedMetadata: true });
+   assert.equal(calls("play").length, 1, "a still-IDLE player must not hang the gate");
+ }
+ 
++// 18. A way back that ends where it began is asked for once more, further back.
++// It stays one seek for everybody else, and the resume seek is not corrected.
++{
++  reset({ currentMs: 243_000 });
++  PlayerController.seekAvPlayTo(233_000, { jump: true });
++  avplay.pendingSeek.ms = 240_000;
++  avplay.completeSeek();
++  assert.deepEqual(calls("seekTo"), [
++    ["seekTo", 233_000],
++    ["seekTo", 226_000]
++  ]);
++  assert.equal(PlayerController.avplaySeekInFlight, true);
++  assert.equal(events.includes("seeked"), false);
++  avplay.pendingSeek.ms = 230_000;
++  avplay.completeSeek();
++  assert.equal(PlayerController.avplaySeekInFlight, false);
++  assert.equal(events.filter((e) => e === "seeked").length, 1);
++  reset({ currentMs: 243_000 });
++  PlayerController.seekAvPlayTo(233_000);
++  avplay.pendingSeek.ms = 240_000;
++  avplay.completeSeek();
++  assert.equal(calls("seekTo").length, 1);
++}
++
+ console.log("tizen avplay seek sequencing tests passed");

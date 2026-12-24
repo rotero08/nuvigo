@@ -3,12 +3,13 @@
 //   node tests/tv/check.mjs               every part, about a minute
 //   node tests/tv/check.mjs words phone   only these
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Tv, sleep } from "./tv.mjs";
 import { DICTIONARIES } from "./dictionaries.mjs";
-import { CHROMIUM, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
+import { CHROMIUM, ENGLISH, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
 
 const say = console.log.bind(console);
 mkdirSync(PICTURES, { recursive: true });
@@ -209,6 +210,163 @@ const parts = {
       const free = await tv.js(`(() => { const box = NuvigoTV.state.popup.getBoundingClientRect(); return [box.bottom, ...[...document.querySelectorAll(".nuvigo-line .ASS-dialogue")].map((n) => n.getBoundingClientRect().top)]; })()`);
       check.ok(`the popup of ${word} is clear of both`, free.length === 3 && free.slice(1).every((top) => top > free[0] - 14), free);
     }
+  },
+
+  /** A second subtitle at the other end of the picture. */
+  async two(check) {
+    const { tv } = check;
+    const PLACES = `(() => {
+      const of = (where) => { const all = [...document.querySelectorAll(where)].filter((n) => n.textContent.trim() && getComputedStyle(n).visibility !== "hidden").map((n) => n.getBoundingClientRect()).filter((r) => r.height); return all.length ? { top: Math.min(...all.map((r) => r.top)), bottom: Math.max(...all.map((r) => r.bottom)), left: Math.min(...all.map((r) => r.left)), right: Math.max(...all.map((r) => r.right)) } : null; };
+      const G = ".player-html-subtitle-glyphs", second = document.querySelector(".nuvigo-second");
+      return { said: second && !second.classList.contains("hidden") ? second.querySelector(G)?.textContent : "", second: of(".nuvigo-second " + G), main: of("#playerHtmlSubtitles " + G), held: of(".nuvigo-line " + G), box: of(".nuvigo-popup:not(.empty)"), word: (NuvigoTV.state.words?.[NuvigoTV.state.at] ?? []).map((n) => n.textContent).join(""), last: NuvigoTV.lines.at(-1)?.text, id: NuvigoTV.second.id };
+    })()`;
+    const places = async (what, right, seconds = 3) => {
+      const end = Date.now() + seconds * 1000;
+      let seen = await tv.js(PLACES);
+      while (!right(seen) && Date.now() < end) {
+        await sleep(40);
+        seen = await tv.js(PLACES);
+      }
+      check.ok(what, right(seen), seen);
+      return seen;
+    };
+    const low = (r) => r && r.top > 700 && r.bottom <= 1080;
+    const high = (r) => r && r.bottom < 380 && r.top >= 0;
+    const apart = (a, b) => !a || !b || a.bottom <= b.top + 2 || b.bottom <= a.top + 2 || a.right <= b.left || b.right <= a.left;
+
+    await check.line(0);
+    await sleep(700);
+    await places("there is none unless somebody wants it", (s) => !s.id && !s.second && low(s.main));
+    await check.set({ second: true });
+    await places("the English line is at the top, the original one at the bottom", (s) => s.said === ENGLISH[0] && high(s.second) && low(s.main));
+    await check.line(3);
+    await places("it goes on with the video", (s) => s.said === ENGLISH[3]);
+    await tv.picture("two");
+    const looks = await tv.js(`["#playerHtmlSubtitles", ".nuvigo-second"].map((w) => { const c = getComputedStyle(document.querySelector(w + " .player-html-subtitle-glyphs")); return [c.fontSize, c.color, c.fontFamily].join("|"); })`);
+    check.ok("both look the same", looks[0] === looks[1], looks);
+    await check.keys("up");
+    await places("only the Japanese line has words, and the popup covers neither", (s) => s.word === "食べられなかった" && s.last === LINES[3] && s.box && apart(s.box, s.held) && apart(s.box, s.second));
+    await check.keys("ok");
+
+    await check.set({ original: "top" });
+    await places("they change places", (s) => high(s.main) && low(s.second));
+    await check.keys("up");
+    await places("the popup is under the line at the top", (s) => s.word === "食べられなかった" && high(s.held) && s.box?.top >= s.held.bottom - 2 && apart(s.box, s.second));
+    await tv.picture("two-swapped");
+    await check.keys("ok");
+
+    // The line that is read makes room for the next one, downwards.
+    await check.set({ pause: false });
+    await check.line(0);
+    await check.keys("up");
+    await places("a word is open while the video goes on", (s) => s.held && s.box);
+    await tv.js(`__tv.at = ${(at(1) + 0.3) * 1000}; __tv.since = Date.now(); 0`);
+    await places("the next line comes above the one that is read", (s) => s.last === LINES[1] && s.main && s.held && s.main.bottom <= s.held.top + 2 && s.box.top >= s.held.bottom - 2);
+    await check.keys("ok");
+    await check.set({ pause: true });
+
+    await check.line(3);
+    await tv.js("NuvigoTV.nextSecond(); 0");
+    await places("another version of the same language", (s) => s.said === `Again: ${ENGLISH[3]}`);
+    await check.set({ secondLanguage: "fr" });
+    await places("an empty file is passed over, and the original goes back to its place", (s) => !s.id && !s.second && low(s.main));
+    await check.set({ secondLanguage: "ja" });
+    await places("the first subtitle is not shown twice", (s) => !s.id && !s.second && low(s.main));
+    await check.set({ secondLanguage: "en" });
+    await places("it comes back", (s) => s.said === ENGLISH[3] && low(s.second));
+    await check.set({ second: false });
+    await places("and goes when it is switched off", (s) => !s.id && !s.second && low(s.main));
+    tv.problems = tv.problems.filter((p) => !p.includes("the subtitle is empty"));
+  },
+
+  /** Both subtitles are inside of the file, and there is one of an addon too. */
+  async twofile(check) {
+    const { tv } = check;
+    const asked = [];
+    const time = (s) => new Date(s * 1000).toISOString().slice(11, 23);
+    const service = createServer((ask, answer) => {
+      const q = new URL(ask.url, "http://x").searchParams;
+      const [from, to] = [Number(q.get("startSeconds")), Number(q.get("endSeconds"))];
+      asked.push([ask.url.split("?")[0], q.get("trackOrdinal"), from, to, q.get("url")]);
+      const lines = Array.from({ length: 300 }, (_, i) => [i * 4 + 1, `Inside, line ${i + 1}.`]).filter(([at]) => at + 3 > from && at < to);
+      answer.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
+      answer.end(JSON.stringify({ returnValue: true, windowStartSeconds: from, windowEndSeconds: to, body: `WEBVTT\n\n${lines.map(([at, text]) => `${time(at)} --> ${time(at + 3)}\n${text}\n`).join("\n")}` }));
+    });
+    await new Promise((done) => service.listen(2715, "127.0.0.1", done));
+    try {
+      const said = (text, seconds = 3) => tv.until(`document.querySelector(".nuvigo-second .player-html-subtitle-glyphs")?.textContent === ${JSON.stringify(text)}`, seconds, text).then(() => true, () => false);
+      await tv.js(`{ const { TizenEngineFsService: s } = __NUVIO_SHARED_MODULES__["js/platform/tizen/tizenEngineFsService.js"]; s.ensureStarted = async () => ({ status: "success" }); s.getLocalBaseUrls = () => ["http://127.0.0.1:2710"]; } 0`);
+      await tv.js(`__tv.at = 1300; __tv.since = Date.now(); __tv.speed = 0.04; NuvigoTV.player().embeddedSubtitleTracks = []; NuvigoTV.set("second", true); 0`);
+      await sleep(1500);
+      check.ok("it waits until Nuvio has looked into the file", (await tv.js("NuvigoTV.second.id")) === "", await tv.js("NuvigoTV.second.title"));
+      await tv.js(`{ const p = NuvigoTV.player(); p.embeddedSubtitleTracks = [["ja", 0], ["en", 1]].map(([language, i]) => ({ embeddedTrackIndex: i, sourceTrackId: i + 3, sourceTrackOrdinal: i, codec: "S_TEXT/UTF8", language })); p.invalidateTrackDialogCaches(); } 0`);
+      check.ok("the track in the file is taken, not the one of the addon", await said("Inside, line 1."), await tv.js("NuvigoTV.second.title"));
+      await sleep(700);
+      const [first, next] = asked;
+      check.ok("a short piece of the file is read first, and then the one after it", first[0] === "/embedded-text" && first[1] === "1" && first[2] <= 1 && first[3] - first[2] === 20 && first[4].endsWith("/video.mkv") && next?.[2] === first[3] && next[3] - next[2] === 60 && asked.length === 2, asked);
+      await tv.js("__tv.at = 601300; __tv.since = Date.now(); 0");
+      check.ok("after a jump the piece there is read", (await said("Inside, line 151.")) && asked[2][2] === 601, asked);
+      await sleep(1200);
+      const before = asked.length;
+      await tv.js("__tv.at = 625300; __tv.since = Date.now(); 0");
+      check.ok("the next one is there already, and nothing is read again", (await said("Inside, line 157.", 1)) && before === 4 && asked.length === 4, asked);
+      await tv.js("__tv.at = 661300; __tv.since = Date.now(); 0");
+      check.ok("lines go on over the ends of the pieces", (await said("Inside, line 166.", 1)) && (await sleep(800), asked.length === 5) && asked[4][2] === asked[3][3], asked);
+    } finally {
+      service.close();
+      service.closeAllConnections();
+    }
+  },
+
+  /** Two subtitles where the first one has a design of its own. */
+  async twoass(check) {
+    const { tv } = check;
+    const PLACES = `(() => { const r = (n) => { const b = n.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; }; const second = document.querySelector(".nuvigo-second .player-html-subtitle-glyphs"); return { main: [...document.querySelectorAll("#playerAssSubtitles .ASS-dialogue")].map((n) => [n.textContent.slice(0, 3), ...r(n)]), second: second ? r(second) : null }; })()`;
+    const clear = (s) => s.second && s.main.every(([, top, bottom]) => bottom <= s.second[0] + 4 || top >= s.second[1] - 4);
+    await check.set({ second: true });
+    await check.line(2);
+    await tv.until(`document.querySelector(".nuvigo-second .player-html-subtitle-glyphs")`, 4, "the second subtitle");
+    await sleep(600);
+    let s = await tv.js(PLACES);
+    check.ok("it is at the top and clear of the sign there", clear(s) && s.second[1] < 420, s);
+    await tv.picture("two-styled");
+    await check.set({ original: "top" });
+    await sleep(700);
+    s = await tv.js(PLACES);
+    check.ok("the line goes to the top, the second one to the bottom", s.main.every(([, , bottom]) => bottom < 420) && s.second[0] > 700, s);
+    await check.keys("up");
+    const seen = await check.see("its words open there", (l) => l.open && l.word && l.box);
+    check.ok("the popup is under the line", seen.box && seen.box.top >= seen.line.bottom - 4, seen);
+    await check.keys("ok");
+    await check.line(5);
+    await sleep(900);
+    s = await tv.js(PLACES);
+    const [a, b] = s.main;
+    check.ok("two texts of one line stay above each other", s.main.length === 2 && Math.min(a[1], b[1]) < 100 && (a[2] <= b[1] + 6 || b[2] <= a[1] + 6) && Math.max(a[2], b[2]) < 420, s);
+  },
+
+  /** The TV starts only at the next key picture, here one every ten seconds. */
+  async jumps(check) {
+    const { tv } = check;
+    await tv.js("__tv.keys = 10000; __tv.speed = 1; 0");
+    const set = await tv.js(`__tv.calls.filter(([name]) => name === "setBufferingParam").map(([, given]) => given.join(" "))`);
+    check.ok("a source opens with a small buffer", set.some((s) => /RESUME .* 2$/.test(s)) && set.some((s) => /PLAY .* 2$/.test(s)), set);
+    const place = (seconds) => tv.js(`__tv.at = ${seconds * 1000}; __tv.since = Date.now(); NuvigoTV.player().setControlsVisible(false); 0`);
+    const now = () => tv.js("webapis.avplay.getCurrentTime() / 1000");
+    await place(243);
+    await sleep(400);
+    for (const most of [231.5, 222.5]) {
+      await check.keys("left");
+      await sleep(900);
+      const seen = await now();
+      check.ok("back goes back", seen <= most && seen > most - 13, seen);
+    }
+    await place(243);
+    await sleep(400);
+    await check.keys("right");
+    await sleep(900);
+    const seen = await now();
+    check.ok("forward goes forward", seen >= 253 && seen < 263, seen);
   },
 
   /** The video goes on while words are looked up. */
@@ -671,6 +829,10 @@ const archives = Object.fromEntries(DICTIONARIES.map(({ id, zip }) => [`/diction
 const starts = {
   ass: { subtitles: "lines.ass" },
   running: { subtitles: "lines.ass" },
+  two: { more: [["english.srt", "eng"], ["other.srt", "eng"], ["empty.srt", "fre"]] },
+  twoass: { subtitles: "lines.ass", more: [["english.srt", "eng"]] },
+  twofile: { subtitles: null, more: [["english.srt", "eng"]], dictionary: false, before: INSIDE.replace(/\];\n/, `, { index: 3, type: "TEXT", extra_info: '{"track_num":"1","track_lang":"eng","subtitle_type":"-1","fourCC":"text/plain"}' }];\n`) },
+  jumps: { dictionary: false },
   inside: { subtitles: null, before: INSIDE },
   page: { video: false },
   links: { video: false },
@@ -679,7 +841,7 @@ const starts = {
 };
 
 async function run(name) {
-  const { subtitles, video = true, files: extra = {}, dictionary = true, before = "", load = DICTIONARIES } = starts[name] ?? {};
+  const { subtitles, more, video = true, files: extra = {}, dictionary = true, before = "", load = DICTIONARIES } = starts[name] ?? {};
   const pictures = mkdtempSync(path.join(tmpdir(), "nuvigo-check-"));
   const began = Date.now();
   let check = { name, passed: 0, failed: [] };
@@ -687,7 +849,7 @@ async function run(name) {
   try {
     tv = await Tv.open({ folder, chromium: CHROMIUM, files: { ...files, ...archives, ...extra }, pictures, before });
     check = new Check(name, tv);
-    if (video) await play(tv, { subtitles });
+    if (video) await play(tv, { subtitles, more });
     else await tv.until(`Boolean(globalThis.__NUVIO_SHARED_MODULES__?.["js/ui/navigation/routerState.js"]) && !document.getElementById("nuvio-startup-splash")`, 20, "Nuvio to start");
     if (dictionary) {
       await tv.until("NuvigoTV.ready", 10, "the study tools");
