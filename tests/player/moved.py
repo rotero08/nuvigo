@@ -97,12 +97,15 @@ def main():
         run(new, "run", "nuvio://something")
         started = home / "started"
         check("the installed one starts Nuvio", started.exists() and started.read_text() == "nuvio://something\n", list(home.iterdir()))
+    downloaded = data / "nuvigo" / "nuvio" / "0.1.0"
+    downloaded.mkdir(parents=True)
     said = run(new, "uninstall")
     for _ in range(100):
         if not new.exists():
             break
         time.sleep(0.2)
-    check("it can be removed", not new.exists() and not entries[1].exists() and (config / "nuvigo" / "config.toml").exists(), said)
+    check("it can be removed", not new.exists() and not entries[1].exists() and not downloaded.exists(), said)
+    check("without the settings and dictionaries", (config / "nuvigo" / "config.toml").exists() and (data / "nuvigo" / "dictionaries" / "one").exists())
     sys.exit(1 if failed else 0)
 
 
