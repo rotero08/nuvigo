@@ -1,0 +1,172 @@
+import androidx.compose.ui.awt.ComposeWindow;
+import androidx.compose.ui.geometry.Rect;
+import androidx.compose.ui.semantics.SemanticsConfiguration;
+import androidx.compose.ui.semantics.SemanticsNode;
+import androidx.compose.ui.semantics.SemanticsOwner;
+import androidx.compose.ui.semantics.SemanticsProperties;
+import androidx.compose.ui.semantics.SemanticsPropertyKey;
+import java.awt.Component;
+import java.awt.Point;
+import java.awt.Window;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.MethodModel;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.instrument.ClassFileTransformer;
+import java.lang.instrument.Instrumentation;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.ProtectionDomain;
+import java.util.List;
+import java.util.Scanner;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.SwingUtilities;
+
+/**
+ * Loaded into Nuvio by check.py, which sends it one line for each question. It says what is on the screen, from the
+ * tree that Compose keeps for screen readers, and plays the mouse and the keyboard where the check has no display of
+ * its own.
+ */
+public final class Probe {
+    /** Where the played pointer is, in pixels of the window. */
+    private static int x, y;
+
+    public static void premain(String port, Instrumentation inst) throws Exception {
+        ServerSocket server = new ServerSocket(Integer.parseInt(port), 5, InetAddress.getLoopbackAddress());
+        Thread thread = new Thread(() -> {
+            while (true) {
+                try (Socket caller = server.accept()) {
+                    String[] words = new Scanner(caller.getInputStream(), StandardCharsets.UTF_8).nextLine().split(" ");
+                    FutureTask<String> answer = new FutureTask<>(() -> answer(words, inst));
+                    if (words[0].equals("break")) answer.run();
+                    else SwingUtilities.invokeLater(answer);
+                    caller.getOutputStream().write(answer.get().getBytes(StandardCharsets.UTF_8));
+                } catch (Exception e) {
+                    System.err.println("probe: " + e);
+                }
+            }
+        }, "probe");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static String answer(String[] words, Instrumentation inst) throws Exception {
+        if (words[0].equals("break")) return damage(inst, words[1], words[2]);
+        if (words[0].equals("address")) return System.getenv("NUVIO_MEMENTO_URL");
+        for (Window window : Window.getWindows()) {
+            if (!window.isShowing() || !(window instanceof ComposeWindow compose)) continue;
+            Callable<String> done = switch (words[0]) {
+                case "screen" -> () -> {
+                    StringBuilder out = new StringBuilder("[");
+                    for (SemanticsOwner owner : compose.getSemanticsOwners()) describe(owner.getRootSemanticsNode(), out);
+                    return out.append("]").toString();
+                };
+                case "size" -> () -> {
+                    window.setSize(Integer.parseInt(words[1]), Integer.parseInt(words[2]));
+                    return "";
+                };
+                default -> () -> {
+                    play(compose, words);
+                    return "";
+                };
+            };
+            return done.call();
+        }
+        return "[]";
+    }
+
+    private static void play(ComposeWindow window, String[] words) throws ReflectiveOperationException {
+        long now = System.currentTimeMillis();
+        if (words[0].equals("key")) {
+            Component focused = window.getMostRecentFocusOwner() == null ? window : window.getMostRecentFocusOwner();
+            boolean letter = words[1].length() == 1;
+            int code = KeyEvent.class.getField("VK_" + words[1].toUpperCase()).getInt(null);
+            char character = letter ? words[1].charAt(0) : KeyEvent.CHAR_UNDEFINED;
+            var events = window.getToolkit().getSystemEventQueue();
+            events.postEvent(new KeyEvent(focused, KeyEvent.KEY_PRESSED, now, 0, code, character));
+            if (letter) events.postEvent(new KeyEvent(focused, KeyEvent.KEY_TYPED, now, 0, KeyEvent.VK_UNDEFINED, character));
+            events.postEvent(new KeyEvent(focused, KeyEvent.KEY_RELEASED, now, 0, code, character));
+            return;
+        }
+        if (words[0].equals("move")) {
+            double scale = window.getGraphicsConfiguration().getDefaultTransform().getScaleX();
+            x = (int) (Integer.parseInt(words[1]) / scale);
+            y = (int) (Integer.parseInt(words[2]) / scale);
+        }
+        Component target = SwingUtilities.getDeepestComponentAt(window.getContentPane(), x, y);
+        Point at = SwingUtilities.convertPoint(window.getContentPane(), x, y, target);
+        int button = words[0].equals("move") || words[0].equals("wheel") ? 0 : Integer.parseInt(words[1]);
+        target.dispatchEvent(switch (words[0]) {
+            case "move" -> new MouseEvent(target, MouseEvent.MOUSE_MOVED, now, 0, at.x, at.y, 0, false);
+            case "press" -> new MouseEvent(target, MouseEvent.MOUSE_PRESSED, now, InputEvent.getMaskForButton(button), at.x, at.y, 1, false, button);
+            case "release" -> new MouseEvent(target, MouseEvent.MOUSE_RELEASED, now, 0, at.x, at.y, 1, false, button);
+            case "wheel" -> new MouseWheelEvent(target, MouseEvent.MOUSE_WHEEL, now, 0, at.x, at.y, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, Integer.parseInt(words[1]));
+            default -> throw new IllegalArgumentException(words[0]);
+        });
+    }
+
+    /** From now on this method throws, as if there was a mistake in it. Returns how many methods have the name. */
+    private static String damage(Instrumentation inst, String name, String method) throws Exception {
+        Class<?> wanted = Class.forName(name, false, ClassLoader.getSystemClassLoader());
+        AtomicInteger changed = new AtomicInteger();
+        ClassFileTransformer damage = new ClassFileTransformer() {
+            @Override
+            public byte[] transform(ClassLoader loader, String file, Class<?> known, ProtectionDomain domain, byte[] bytes) {
+                if (known != wanted) return null;
+                ClassFile format = ClassFile.of();
+                ClassDesc exception = ClassDesc.of("java.lang.IllegalStateException");
+                return format.transformClass(format.parse(bytes), (type, element) -> {
+                    if (element instanceof MethodModel m && m.methodName().equalsString(method) && m.code().isPresent()) {
+                        changed.incrementAndGet();
+                        type.withMethodBody(m.methodName(), m.methodType(), m.flags().flagsMask(), code -> code.new_(exception).dup().ldc("made by the check")
+                            .invokespecial(exception, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void.insertParameterTypes(0, ConstantDescs.CD_String)).athrow());
+                    } else {
+                        type.with(element);
+                    }
+                });
+            }
+        };
+        inst.addTransformer(damage, true);
+        try {
+            inst.retransformClasses(wanted);
+        } finally {
+            inst.removeTransformer(damage);
+        }
+        return changed.toString();
+    }
+
+    private static void describe(SemanticsNode node, StringBuilder out) {
+        SemanticsConfiguration config = node.getConfig();
+        SemanticsProperties known = SemanticsProperties.INSTANCE;
+        Rect box = node.getBoundsInWindow();
+        List<?> texts = get(config, known.getText());
+        List<String> labels = get(config, known.getContentDescription());
+        Object typed = get(config, known.getEditableText()), on = get(config, known.getToggleableState());
+        if (box.getRight() > box.getLeft() && box.getBottom() > box.getTop() && (texts != null || typed != null || labels != null || on != null)) {
+            if (out.length() > 1) out.append(",\n");
+            out.append("{\"text\":").append(quote(texts == null ? "" : String.join("\n", texts.stream().map(Object::toString).toList())))
+                .append(",\"label\":").append(quote(labels == null ? "" : String.join("\n", labels)))
+                .append(",\"typed\":").append(typed == null ? "null" : quote(typed))
+                .append(",\"on\":").append(on == null ? "null" : on.toString().equals("On"))
+                .append(",\"focused\":").append(Boolean.TRUE.equals(get(config, known.getFocused())))
+                .append(",\"box\":[").append(box.getLeft()).append(',').append(box.getTop()).append(',').append(box.getRight()).append(',').append(box.getBottom()).append("]}");
+        }
+        for (SemanticsNode child : node.getChildren()) describe(child, out);
+    }
+
+    private static <T> T get(SemanticsConfiguration config, SemanticsPropertyKey<T> key) {
+        return config.getOrElseNullable(key, () -> null);
+    }
+
+    private static String quote(Object value) {
+        return '"' + value.toString().replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replaceAll("[\\x00-\\x1f]", " ") + '"';
+    }
+}

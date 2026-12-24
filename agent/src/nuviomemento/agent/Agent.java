@@ -18,6 +18,11 @@ public final class Agent {
             inst.addTransformer(bridge, false);
             inst.setNativeMethodPrefix(bridge, BridgeTransformer.PREFIX);
             if (Backend.HIDE_NUVIO_UPDATER) inst.addTransformer(new UpdaterTransformer(), false);
+            if (Backend.SETTINGS) {
+                SettingsTransformer settings = new SettingsTransformer();
+                inst.addTransformer(settings, false);
+                settings.start();
+            }
             Log.info("agent loaded");
         } catch (Throwable t) {
             Log.warn("agent disabled", t);

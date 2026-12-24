@@ -1,0 +1,109 @@
+package nuviomemento.door
+
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.window.WindowExceptionHandler
+import java.awt.Window
+import javax.swing.Timer
+import nuviomemento.agent.Settings
+
+/**
+ * Keeps Nuvio's window open when something in our pages throws, by closing our pages. Without this, Compose shows
+ * the exception in a dialog and closes the window.
+ *
+ * Compose has a mode for tools that change a running program, in which it holds back what was thrown while composing.
+ * It is internal, so it is called by name, and without it only clicks and keys are covered. After an exception while
+ * measuring or drawing the window cannot be used any more, so that stays with Compose.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+internal object Net {
+    /** Our pages could not be drawn, so they are not offered again. */
+    var torn by mutableStateOf(false)
+        private set
+
+    private val pages = mutableListOf<Page>()
+    private var handlers = emptyMap<ComposeWindow, WindowExceptionHandler?>()
+    private val timer = Timer(100) { look() }
+    private var held: Throwable? = null
+    private var tries = 0
+    private var quiet = 0
+
+    /** Has to be remembered before anything of the page is composed. */
+    class Page(val close: () -> Unit) : RememberObserver {
+        init { if (pages.isEmpty()) spread(); pages += this }
+        override fun onRemembered() = Unit
+        override fun onForgotten() = gone()
+        override fun onAbandoned() = gone()
+        private fun gone() { if (pages.remove(this) && pages.isEmpty() && held == null) fold() }
+    }
+
+    private fun spread() {
+        Settings.shown = true
+        handlers = Window.getWindows().filterIsInstance<ComposeWindow>().associateWith { it.exceptionHandler }
+        for ((window, handler) in handlers) window.exceptionHandler = WindowExceptionHandler { t ->
+            if (Settings.ours(t) && byHand(t)) {
+                Settings.log(t)
+                pages.toList().forEach { it.close() }
+            } else {
+                handler?.onException(t) ?: throw t
+            }
+        }
+        live("setHotReloadEnabled", true)
+        timer.start()
+    }
+
+    private fun fold() {
+        timer.stop()
+        live("setHotReloadEnabled", false)
+        for ((window, handler) in handlers) window.exceptionHandler = handler
+        handlers = emptyMap()
+        Settings.shown = false
+        held = null
+    }
+
+    private fun look() {
+        val error = errors().firstOrNull()
+        if (error == null) {
+            if (held == null) return
+            // It goes well without our pages. Compose has put aside what it was drawing, and has to begin it again.
+            if (quiet++ == 0) live("invalidateGroupsWithKey", 0) else if (quiet > 3) fold()
+            return
+        }
+        quiet = 0
+        if (held == null) {
+            held = error
+            tries = 0
+            Settings.failed(error)
+        }
+        val handler = handlers.values.firstOrNull()
+        if (tries++ == 10) {
+            // Something else is broken, and that ends in Nuvio's own way.
+            fold()
+            handler?.onException(error)
+            return
+        }
+        live("clearErrors")
+        torn = true
+        Snapshot.sendApplyNotifications()
+    }
+
+    /** Whether it happened in a click or a key, and not while Compose was working on what followed. */
+    private fun byHand(t: Throwable): Boolean {
+        val where = t.stackTrace.map { it.methodName }
+        return where.any { it in setOf("onMouseEvent", "onMouseWheelEvent", "onKeyEvent") } && where.none { "measure" in it.lowercase() || "compose" in it.lowercase() }
+    }
+
+    private fun errors(): List<Throwable> = (live("getRecomposerErrors") as? List<*>).orEmpty().mapNotNull { error ->
+        runCatching { error!!.javaClass.getMethod("getCause").apply { isAccessible = true }.invoke(error) as? Throwable }.getOrNull()
+    }
+
+    private fun live(name: String, vararg arguments: Any): Any? = runCatching {
+        Recomposer.Companion.javaClass.methods.first { it.name.substringBefore('$') == name }.invoke(Recomposer, *arguments)
+    }.getOrNull()
+}
