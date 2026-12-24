@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Nuvigo</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+body { display: flex; flex-direction: column; gap: 14px; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); background: #111113; color: #f2f2f4; font: 16px/1.4 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+#line { min-height: 24%; max-height: 46%; overflow: auto; touch-action: pan-y; font-size: 27px; line-height: 1.75; }
+#line b { display: inline-block; font-weight: 500; padding: 5px 3px; border-radius: 9px; background: #232327; margin: 0 1px; }
+#line b.on { background: #f5f5f5; color: #111; }
+#line span { color: #8d8d94; }
+#line p { margin: 0; color: #8d8d94; font-size: 17px; line-height: 1.5; }
+#pad { flex: 1; min-height: 0; border-radius: 22px; background: #1b1b1f; display: grid; place-items: center; color: #77777f; text-align: center; }
+#pad.on { background: #202026; }
+button { border: 0; border-radius: 16px; padding: 17px; background: #f5f5f5; color: #111; font: 600 17px system-ui, sans-serif; }
+button:disabled { background: #232327; color: #77777f; }
+</style>
+</head>
+<body>
+<div id="line" lang="ja"></div>
+<div id="pad">Drag to move the pointer<br>Two fingers to scroll</div>
+<button id="go" disabled>Continue</button>
+<script>
+const $ = (id) => document.getElementById(id);
+let waiting = {}, busy = false, last = "", shown = "";
+async function send() {
+  if (busy) return;
+  busy = true;
+  const input = waiting;
+  waiting = {};
+  try {
+    const answer = await fetch("/api/input", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    if (!answer.ok) throw 0;
+    draw(await answer.json());
+  } catch (_) {
+    draw({ words: [], lost: true });
+  }
+  busy = false;
+  if (Object.keys(waiting).length) send();
+}
+function draw(state) {
+  const key = JSON.stringify(state);
+  if (key === shown) return;
+  shown = key;
+  const line = $("line");
+  line.textContent = "";
+  for (const word of state.words) {
+    const node = document.createElement(word.at === undefined ? "span" : "b");
+    node.textContent = word.text;
+    if (word.at !== undefined) {
+      if (word.at === state.at) node.className = "on";
+      node.onclick = () => { waiting.choose = word.at; send(); };
+    }
+    line.append(node);
+  }
+  if (!state.words.length) {
+    const note = document.createElement("p");
+    note.lang = "en";
+    note.textContent = state.lost ? "The TV does not answer. Is the video still open?" : "The words of the subtitle appear here.";
+    line.append(note);
+  }
+  $("go").disabled = !state.open;
+}
+const pad = $("pad");
+let from = null, roll = 0;
+const middle = (e) => ({ x: [...e.touches].reduce((s, t) => s + t.clientX, 0) / e.touches.length, y: [...e.touches].reduce((s, t) => s + t.clientY, 0) / e.touches.length, n: e.touches.length });
+pad.addEventListener("touchstart", (e) => { from = middle(e); pad.className = "on"; e.preventDefault(); }, { passive: false });
+pad.addEventListener("touchmove", (e) => {
+  const now = middle(e);
+  if (from && now.n === from.n) {
+    if (now.n > 1) {
+      roll += from.y - now.y;
+      if (Math.abs(roll) > 60) { waiting.scroll = Math.sign(roll); roll = 0; }
+    } else {
+      // A quick stroke goes further.
+      const dx = now.x - from.x, dy = now.y - from.y, by = 2.2 + Math.min(3.5, Math.hypot(dx, dy) / 7);
+      waiting.dx = (waiting.dx || 0) + dx * by;
+      waiting.dy = (waiting.dy || 0) + dy * by;
+    }
+    send();
+  }
+  from = now;
+  e.preventDefault();
+}, { passive: false });
+pad.addEventListener("touchend", () => { from = null; roll = 0; pad.className = ""; });
+$("go").onclick = () => { waiting.close = true; send(); };
+setInterval(() => document.hidden || send(), 700);
+send();
+</script>
+</body>
+</html>

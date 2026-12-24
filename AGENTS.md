@@ -60,6 +60,35 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 
 Every day it also checks the released version with the newest Nuvio, and writes the result into `works-with.json` of that release. Installed copies use a new Nuvio when it says `true`, or when there is no result three days after it came out. A failed check opens an issue and is repeated every day, until it passes or a release works with that Nuvio. GitHub pauses the daily check after 60 days without a commit. `gh workflow run ci.yml -f released=true` starts it by hand.
 
+## The TV version
+
+`tv/` makes Nuvigo for Samsung TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, a short dictionary in the package.
+
+- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools.
+- `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
+- `tv/dictionaries.py` makes the dictionary from those that Nuvigo has on this computer. Some of them are not free to share, so releases for others are built without.
+
+```sh
+python3 tv/dictionaries.py target/tv/dict    # after a change in it
+python3 tv/build.py                          # the newest Nuvio with its tests. The package is in target/tv/out
+node tests/tv/check.mjs                      # the package in a stand-in for the TV, about a minute, or parts by name
+node tests/tv/look.mjs                       # the stand-in stays open, for --js, --keys and --picture
+node tests/tv/device.mjs IP                  # the same for the app on a TV in developer mode
+```
+
+The stand-in is `chrome-headless-shell` 120, the TV's own version, from Chrome for Testing in `target/tv/chrome`, or `CHROMIUM=PATH`.
+
+**When a patch no longer fits**, `build.py` says so and leaves the merge open in `target/tv/nuvio`. Solve it there, `git am --continue`, write the patches anew with `git format-patch --no-signature --zero-commit -o ROOT/tv/patches TAG`, and set `WRITTEN_FOR` in `build.py` to that tag. Done when the build and the check pass.
+
+**Installing**: `apps2samsung-cli install PACKAGE --tv IP --samsung-cert --partner --own-id`. Without `--own-id` it puts a second app next to the first, as it goes by the name. The ID stays `NuvioTV001.NuvioTV`, because launchers look for it, and an update in place keeps the account and the settings.
+
+What a TV does and the stand-in may not show:
+
+- The player starts only at key pictures, and takes the next one after the place that it is asked for.
+- Subtitles from inside a file come once, with their time and a zero at the end, and that time goes on during a pause.
+- An app that runs already gets a new link without an `appcontrol` event.
+- Class names without `nuvigo-` meet Nuvio's own styles.
+
 ## Rules
 
 - Nuvio's files stay as they are. Changes happen in memory or in copies.
