@@ -2,9 +2,10 @@
 #
 # Save this file and the change applies at once, also while a video is playing.
 # Every setting is here with its default. Delete a line to go back to the default.
+# They are also in Nuvio, in its settings under "Study tools" and in the player with Ctrl+Comma.
 # `nuvio-memento config check` explains mistakes.
 #
-# Colours are "#RRGGBB" or "#RRGGBBAA". Sizes "of the window height" are fractions: 0.05 is 5 %.
+# Colors are "#RRGGBB" or "#RRGGBBAA". Sizes "of the window height" are fractions: 0.05 is 5 %.
 
 [search]
 method = "hover"            # "hover": rest the pointer on a word. "modifier": the same while holding the key below.
@@ -95,7 +96,7 @@ search-seeks = false        # jump the video to each match
 
 [player]
 hide-pause-screen = true    # keep Nuvio's title screen from covering the subtitles while paused
-button = true               # a small button in Nuvio's control bar for the second subtitle and the list
+button = true               # a small button in Nuvio's control bar for the second subtitle, the list and these settings
 
 # Keys: "Ctrl+D", "Shift+F3", "Delete"... Several: ["Ctrl+D", "F8"]. "" turns one off.
 [keys]
@@ -126,7 +127,7 @@ furigana = "Alt+A"
 hide-controls = "Delete"
 ocr = "Ctrl+O"
 next-anki-profile = "Ctrl+Shift+A"
-open-config = "Ctrl+Comma"
+open-config = "Ctrl+Comma"  # these settings, next to the video
 
 # Any key can also run an mpv command, for example:
 #   "Ctrl+Shift+S" = "screenshot"
@@ -160,7 +161,7 @@ newline = "<br>"            # what line breaks become on the card
 # {selection} {tags} {tags-brief} {audio} {frequencies} {frequency-harmonic-rank} {frequency-average-rank}
 # {frequency-harmonic-occurrence} {frequency-average-occurrence} {pitch} {pitch-graphs} {pitch-positions}
 # {pitch-categories} {sentence} {sentence-2} {cloze-prefix} {cloze-body} {cloze-suffix} {context} {context-2}
-# {audio-media} {audio-context} {screenshot} {screenshot-video} {video} {title} {clipboard}
+# {audio-media} {audio-context} {screenshot} {screenshot-video} {video} {title} {show} {episode} {timestamp} {clipboard}
 # Kanji cards: {character} {onyomi} {kunyomi} {stroke-count} and the ones about the sentence.
 # Options: {audio-media:norm=true,db=-20} {screenshot-video:max-width=800} {frequencies:min-value=true}
 [anki.profiles.default.term]

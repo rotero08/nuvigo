@@ -5,7 +5,6 @@ use crate::app::{App, Lookup, Playing};
 use crate::audio::Recording;
 use crate::cards::{Builder, Capture, Draft, Moment, Subject, placeholder};
 use crate::config::{AnkiProfile, CardModel, KeyValue};
-use crate::dict::free;
 use crate::dict::search::Definition;
 use crate::media::{Clip, Temporary, temporary};
 use crate::player::{Player, Slot};
@@ -85,15 +84,12 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
             open_file(url)?;
         }
         "folder" => open_file(app.paths.inbox())?,
-        "starter" => {
-            tokio::spawn(starter(app.clone()));
-        }
+        "starter" => starter(app)?,
         "ocr" => return ocr(app, r).await,
         "open-config" => open_file(app.paths.config_file())?,
         "repair" => {
-            let (paths, chosen) = (app.paths.clone(), app.config().nuvio.path.clone());
-            let repair = tokio::task::spawn_blocking(move || crate::flags::repair(&paths, &chosen, false, "")).await??;
-            app.copy(&repair.context("no flag is raised any more")?.prompt())?;
+            let app = app.clone();
+            tokio::task::spawn_blocking(move || crate::settings::updates::copy_prompt(&app)).await??;
         }
         "log" => crate::log!("page: {}", text("text")),
         other => bail!("unknown request \"{other}\""),
@@ -471,18 +467,10 @@ fn next_profile(app: &App) -> Result<Value> {
 }
 
 /// The free dictionaries, for the button that shows when there are none.
-async fn starter(app: Arc<App>) {
+fn starter(app: &Arc<App>) -> Result<()> {
+    crate::settings::jobs::free_dictionaries(app)?;
     app.toast("info", "Downloading JMdict and KANJIDIC. This takes a minute");
-    let say = |text: String| crate::log!("{text}");
-    match free::get(&app.http, &app.paths, &free::STARTER, &say).await {
-        Ok(titles) => {
-            let worker = app.clone();
-            let _ = tokio::task::spawn_blocking(move || worker.reload_dictionaries()).await;
-            app.send_config();
-            app.toast("info", format!("{} are ready", titles.join(" and ")));
-        }
-        Err(e) => app.toast("error", format!("{e:#}")),
-    }
+    Ok(())
 }
 
 /// Reads the text in a part of the picture. The rectangle is in fractions of the video.

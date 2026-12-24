@@ -1,6 +1,8 @@
 //! Takes over the settings, Anki profiles and dictionaries of Memento. Its files are only read.
 
 use crate::config;
+use crate::dict::import;
+use crate::paths::Paths;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -62,8 +64,46 @@ impl Memento {
     }
 }
 
+/// What came of taking over the settings.
+pub struct Taken {
+    /// The file with the settings from before, if they were not the default ones.
+    pub kept: Option<PathBuf>,
+    /// What is left to do by hand.
+    pub notes: Vec<String>,
+}
+
+impl Memento {
+    /// None if Memento has none.
+    pub fn import_dictionaries(&self, paths: &Paths, progress: import::Progress) -> Result<Option<Vec<import::MementoDictionary>>> {
+        if !self.dictionaries().is_file() {
+            return Ok(None);
+        }
+        import::memento(&self.dictionaries(), &paths.dictionaries(), progress).map(Some)
+    }
+
+    /// Changes the config file to Memento's settings. `dictionaries` are the ones that came over.
+    pub fn import_settings(&self, paths: &Paths, dictionaries: Option<&[import::MementoDictionary]>) -> Result<Taken> {
+        let file = paths.config_file();
+        config::ensure(&file)?;
+        let before = std::fs::read_to_string(&file)?;
+        let (mut text, notes) = convert(self, &before)?;
+        if let Some(list) = dictionaries {
+            let off: Array = list.iter().filter(|d| !d.enabled).map(|d| d.title.as_str()).collect();
+            text = config::set_in(&text, "dictionaries.disabled", off.into())?;
+        }
+        config::parse(&text)?;
+        let kept = file.with_extension("before-import.toml");
+        let own = before != config::DEFAULT && before != text;
+        if own {
+            std::fs::write(&kept, before)?;
+        }
+        config::write_atomic(&file, text.as_bytes())?;
+        Ok(Taken { kept: own.then_some(kept), notes })
+    }
+}
+
 /// Changes the text of a config file to Memento's settings. Also answers with what is left to do by hand.
-pub fn convert(memento: &Memento, text: &str) -> Result<(String, Vec<String>)> {
+fn convert(memento: &Memento, text: &str) -> Result<(String, Vec<String>)> {
     let old = memento.settings();
     let anki: Value = std::fs::read(memento.anki()).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
     convert_values(&old, &anki, text)
@@ -170,7 +210,7 @@ fn convert_values(old: &BTreeMap<String, String>, anki: &Value, text: &str) -> R
     set_sources(&mut document, old);
 
     if on("ocr/enable") == Some(true) {
-        notes.push("Reading text from the picture: set the command for it under [ocr]".to_string());
+        notes.push("Reading text in the picture: choose the program for it again, in the settings under Player or in config.toml under [ocr]".to_string());
     }
     Ok((document.to_string(), notes))
 }
@@ -408,7 +448,8 @@ mod tests {
             {"name": "Second one", "host": "http://localhost", "port": "8766", "tags": ["memento"], "duplicate": 0, "audio-pad-end": 0.5, "screenshot": 2, "ex-glos": ["JMnedict"],
              "term": {"deck": "D", "model": "M", "fields": {"Word": "{expression}"}}},
         ]});
-        let (text, _) = convert_values(&read_ini(ini), &anki, config::DEFAULT).unwrap();
+        let (text, _) = convert_values(&read_ini(ini), &anki, &format!("{}\n[developer]\nproject = \"/source\"\n", config::DEFAULT)).unwrap();
+        assert!(parse(&text).unwrap().config.develops(), "the section for developers is gone");
         let loaded = parse(&text).unwrap();
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
         let c = loaded.config;

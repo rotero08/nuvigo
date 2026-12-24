@@ -306,7 +306,7 @@ impl App {
                 self.problems().into_iter().filter(|p| !before.contains(p)).collect()
             }
             Err(e) => {
-                let problem = ("error", format!("config.toml was not applied. {e:#}"));
+                let problem = ("error", format!("config.toml was not applied: {e:#}"));
                 self.file.lock().unwrap().1 = vec![problem.clone()];
                 self.settings_changed();
                 vec![problem]
@@ -333,6 +333,7 @@ impl App {
         loop {
             let _ = tokio::time::timeout(Duration::from_millis(700), self.written.notified()).await;
             let now = stamp();
+            self.look_for_anki();
             // A page that was closed while something was tried out does not say so.
             let left = self.preview.lock().unwrap().is_some_and(|since| since.elapsed() > Duration::from_secs(15));
             if now == seen && !left {

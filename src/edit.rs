@@ -3,7 +3,7 @@
 use crate::config::DEFAULT;
 use anyhow::{Context, Result, bail};
 use std::sync::LazyLock;
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Key, RawString, Table, TableLike, Value};
+use toml_edit::{Array, ArrayOfTables, Decor, DocumentMut, Item, Key, RawString, Table, TableLike, Value};
 
 /// These belong to the user as a whole: once the file has its own, the default ones are gone.
 /// So the file gets the default ones before something in them is changed.
@@ -38,6 +38,13 @@ impl Edit {
 
     pub fn text(&self) -> String {
         self.0.to_string()
+    }
+
+    /// Takes over a section that another file has.
+    pub fn carry_over(&mut self, other: &Self, section: &str) {
+        if let Some(item) = other.0.get(section) {
+            self.0.insert(section, unplaced(item));
+        }
     }
 
     /// The table with this name. Missing ones are made.
@@ -91,13 +98,35 @@ impl Edit {
         Ok(())
     }
 
-    pub fn insert(&mut self, place: &[String], table: Table) -> Result<()> {
+    /// Adds a copy of a table next to it.
+    pub fn copy(&mut self, place: &[String], name: &str) -> Result<()> {
         let (last, above) = place.split_last().context("a setting needs a name")?;
-        self.table(above)?.insert(last, Item::Table(table));
+        let table = self.table(above)?;
+        let mut new = unplaced(table.get(last).with_context(|| format!("{} is not there", place.join(".")))?);
+        if let Item::Table(new) = &mut new {
+            without_words(new);
+        }
+        table.insert(name, new);
+        Ok(())
+    }
+
+    /// Removes a table. The words that explain it go to the next one, if it was the first.
+    pub fn drop_table(&mut self, place: &[String]) -> Result<()> {
+        let (last, above) = place.split_last().context("a setting needs a name")?;
+        let table = self.table(above)?;
+        let first = table.iter().next().is_some_and(|(name, _)| name == last);
+        let gone = table.remove(last);
+        let next = table.iter().next().map(|(name, _)| name.to_string());
+        if let (true, Some(Item::Table(gone)), Some(next)) = (first, gone, next)
+            && let Some(Item::Table(next)) = table.get_mut(&next)
+        {
+            hand_over(&gone, next);
+        }
         Ok(())
     }
 
     /// Changes the list of the tables with this name, like all of `[[audio.sources]]`.
+    /// The words above the first one explain them all, so they stay above the first one.
     pub fn list(&mut self, place: &[String], change: impl FnOnce(&mut Vec<Table>) -> Result<()>) -> Result<()> {
         let (last, above) = place.split_last().context("a setting needs a name")?;
         // Called with the list's own name, so that the default ones are brought in.
@@ -108,7 +137,21 @@ impl Edit {
             Some(Item::Value(Value::Array(all))) => all.iter().filter_map(|v| Some(v.as_inline_table()?.clone().into_table())).collect(),
             _ => Vec::new(),
         };
+        let words = all.first().map(|t| t.decor().clone()).or_else(|| {
+            let known = above.iter().try_fold(DEFAULTS.as_item(), |item, part| item.get(part))?.get(last)?;
+            Some(known.as_array_of_tables()?.get(0)?.decor().clone())
+        });
+        if let Some(first) = all.first_mut() {
+            *first.decor_mut() = Decor::new("\n", "");
+        }
         change(&mut all)?;
+        for (i, table) in all.iter_mut().enumerate() {
+            if let (0, Some(words)) = (i, &words) {
+                *table.decor_mut() = words.clone();
+            } else if table.decor().prefix().is_none() {
+                *table.decor_mut() = Decor::new("\n", "");
+            }
+        }
         let item = if all.is_empty() {
             // Nothing at all would bring the default ones back.
             Item::Value(Value::Array(Array::new()))
@@ -156,6 +199,29 @@ fn unplaced_table(table: &Table) -> Table {
     new
 }
 
+/// Only an empty line above each table, instead of explanations that are in the file already.
+fn without_words(table: &mut Table) {
+    *table.decor_mut() = Decor::new("\n", "");
+    for (_, item) in table.iter_mut() {
+        if let Item::Table(inside) = item {
+            without_words(inside);
+        }
+    }
+}
+
+/// Gives the explanations above a table, and above the ones inside it, to another one.
+fn hand_over(from: &Table, to: &mut Table) {
+    let explains = |table: &Table| raw(table.decor().prefix()).contains('#');
+    if explains(from) && !explains(to) || raw(to.decor().prefix()).trim().is_empty() {
+        *to.decor_mut() = from.decor().clone();
+    }
+    for (name, item) in to.iter_mut() {
+        if let (Some(Item::Table(from)), Item::Table(to)) = (from.get(name.get()), item) {
+            hand_over(from, to);
+        }
+    }
+}
+
 /// What stands around a value in the default file.
 fn explained(above: &[String], last: &str) -> Option<(Key, (String, String))> {
     let mut table: &dyn TableLike = DEFAULTS.as_table();
@@ -201,7 +267,7 @@ fn keep_entries(old: &Array, new: &mut Array) {
     let mut behind = split(0).0.to_string();
     for (value, at) in new.iter_mut().zip(kept) {
         let before = at.map_or(indent.clone(), |i| split(i).1.to_string());
-        *value.decor_mut() = toml_edit::Decor::new(format!("{behind}\n{before}"), "");
+        *value.decor_mut() = Decor::new(format!("{behind}\n{before}"), "");
         behind = at.map_or(String::new(), |i| split(i + 1).0.to_string());
     }
     new.set_trailing(format!("{behind}\n{}", split(old.len()).1));
