@@ -400,6 +400,12 @@ const controlsTop = rect => {
   }
   return top;
 };
+/** How far down Nuvio's buttons at the top reach, where the subtitle would be. */
+const buttonsBottom = rect => {
+  if (!controlsShown()) return 0;
+  const near = [...nuvio.querySelectorAll(".header-button")].map(b => b.getBoundingClientRect()).filter(b => b.height && b.right > rect.left - 12 && b.left < rect.right + 12);
+  return Math.max(0, ...near.map(b => b.bottom));
+};
 
 const layout = () => {
   if (!config) return;
@@ -421,14 +427,12 @@ const layout = () => {
       const c = config.subtitle[s.slot];
       s.node.style.fontSize = `${c.size * height()}px`;
       if (!still) {
-        let distance = Math.max(c.offset * height(), edge);
+        const distance = Math.max(c.offset * height(), edge);
         s.node.style[side === "top" ? "bottom" : "top"] = "auto";
-        if (side === "bottom") {
-          s.node.style.bottom = `${distance}px`;
-          const limit = height() - controlsTop(s.node.getBoundingClientRect()) + 14;
-          if (limit > distance && controlsShown()) distance = limit;
-        }
         s.node.style[side] = `${distance}px`;
+        const place = s.node.getBoundingClientRect();
+        const limit = side === "bottom" ? height() - controlsTop(place) + 14 : buttonsBottom(place) + 8;
+        if (limit > distance && controlsShown()) s.node.style[side] = `${limit}px`;
         s.placed = side;
       }
       const r = s.node.getBoundingClientRect();
