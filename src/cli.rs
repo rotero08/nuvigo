@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-/// Japanese study tools for the Nuvio desktop player
+/// Nuvio for learners of Japanese
 #[derive(Parser)]
 #[command(name = "nuvigo", version, max_term_width = 100)]
 struct Cli {
@@ -22,13 +22,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Task {
-    /// Start Nuvio with the study tools
+    /// Start Nuvigo. The same as without a command
     Run {
         /// Passed on to Nuvio
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         arguments: Vec<String>,
     },
-    /// Install for this user: Nuvio in the menu then starts with the study tools
+    /// Install for this user. Nuvigo is in the menu then, next to a normal Nuvio
     Install,
     /// Undo the installation. Settings and dictionaries stay
     Uninstall {

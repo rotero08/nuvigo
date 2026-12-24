@@ -1,5 +1,5 @@
 //! Turns a word or kanji and the moment it was seen at into the fields of an Anki note.
-//! Marker names and output follow Memento, so its card templates work unchanged.
+//! Marker names and output are the ones that card templates for Yomitan and Memento expect.
 
 use crate::config::{AnkiProfile, CardModel, Media as MediaSettings};
 use crate::dict::glossary::{self, Media, escape};
