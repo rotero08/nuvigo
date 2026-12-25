@@ -259,7 +259,7 @@ quick-start = true          # keep about 120 MB of it prepared, so that it opens
 [updates]
 nuvio = "auto"              # "auto": download new versions that Nuvigo works with, and use them from the next start. "notify" or "off".
 self = "auto"               # the same for Nuvigo
-check-every-hours = 6
+check-every-hours = 6       # while Nuvigo is open. It also looks at every start
 
 # Read text from the picture. The command gets the path of an image as its last argument
 # and prints the text, for example ["manga-ocr-cli"] or ["tesseract-ja.sh"].
