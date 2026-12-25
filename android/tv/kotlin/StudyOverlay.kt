@@ -80,6 +80,9 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
         val fraction = (0.06f + style.verticalOffset / 250f).coerceIn(0f, 0.4f)
         study.look(size / height, under + fraction * (1 - under), style.textColor, style.bold)
     }
+    LaunchedEffect(loaded, ui.selectedSubtitleTrackIndex, ui.selectedAddonSubtitle) {
+        if (loaded) study.track("${ui.selectedSubtitleTrackIndex} ${ui.selectedAddonSubtitle?.url.orEmpty()}")
+    }
     LaunchedEffect(loaded, ui.isPlaying, ui.isBuffering, ui.playbackSpeed) {
         if (loaded) controller.playbackTimeline.collect {
             study.clock(it.currentPosition, now.isPlaying && !now.isBuffering, now.playbackSpeed)
@@ -132,7 +135,7 @@ internal fun StudySettingsContent(initialFocusRequester: FocusRequester?) {
     var open by remember { mutableStateOf(false) }
     SettingsActionRow(
         title = "Study tools",
-        subtitle = "Look up the words of Japanese subtitles, dictionaries, two subtitles",
+        subtitle = "Look up the words of Japanese subtitles, dictionaries, cards for Anki",
         onClick = { open = true },
         modifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
     )

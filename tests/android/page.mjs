@@ -62,6 +62,11 @@ try {
   await tv.picture("settings");
   await press("back");
   ok("Back closes them", await state("!s.open"));
+  await tv.js(`Nuvigo.line(${JSON.stringify(LINES[3])}); 0`);
+  await state("s.words");
+  await tv.js(`Nuvigo.line(""); Nuvigo.track("English"); 0`);
+  await sleep(200);
+  ok("with another subtitle the lines from before are gone", !(await tv.js("last.words")));
   // ---- Anki ----
   ok("Anki is off at first", !(await tv.js("Boolean(NuvigoTV.settings.anki)")) && !(await tv.js("asked.some((q) => q.action === 'add')")));
   await tv.js(`NuvigoTV.more().find((r) => r.id === "anki").flip(); 0`);

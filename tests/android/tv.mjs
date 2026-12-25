@@ -148,6 +148,8 @@ function hold(ms) {
 /** Cards in the real AnkiDroid, in a new collection. ANKI is its package. */
 async function anki() {
   adb("install", "-g", process.env.ANKI);
+  // "All files access" is a page of Android's settings, which its first start asks for.
+  adb("shell", "appops", "set", "--uid", "com.ichi2.anki", "MANAGE_EXTERNAL_STORAGE", "allow");
   adb("shell", "monkey", "-p", "com.ichi2.anki", "1");
   await sleep(12000);
   press("DPAD_CENTER");
