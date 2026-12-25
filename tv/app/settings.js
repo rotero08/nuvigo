@@ -6,7 +6,7 @@
   const study = (globalThis.NuvigoTV ??= {});
   const STORE = "nuvigo.study";
   const SECTION = "nuvigo";
-  const yes = [[true, "On"], [false, "Off"]];
+  const yes = (study.onOff = [[true, "On"], [false, "Off"]]); // drawn as a switch
 
   // What left and right pass over, to show what is meant.
   const SMALL = { ja: "は, を, に", zh: "的, 了, 吗", en: "the, of, to", fr: "le, de, à", de: "der, zu, mit", es: "el, de, a" };
@@ -30,7 +30,7 @@
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom" };
+  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackList: true, trackToken: "" };
 
   let saved = {};
   try {
@@ -88,7 +88,7 @@
     main() {
       const on = own().filter((d) => d.on).length;
       const about = own().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
-      return [{ group: "Language" }, LEARN, { group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: own().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map(told), ...(study.more?.() ?? [])];
+      return [{ group: "Language" }, LEARN, { group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: own().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map(told), { group: "What you have watched" }, study.trackingRow(), ...(study.more?.() ?? [])];
     },
 
     dictionaries() {
@@ -144,8 +144,11 @@
       return rows;
     },
   };
-  const above = { dictionaries: "main", one: "dictionaries" };
-  const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary" };
+  // Those of tracking.js.
+  pages.tracking = () => study.trackingRows();
+  pages.log = () => study.logRows();
+  const above = { dictionaries: "main", one: "dictionaries", tracking: "main" };
+  const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary", tracking: "Tracking", log: "Log this video" };
 
   /** Opens a page. Returns the row to go to, which is the one that was opened when it goes back. */
   function go(page, dictionary = view.dictionary) {
@@ -201,6 +204,7 @@
           const { page } = view;
           const work = option.act();
           if (view.page !== page) screen.contentFocusKey = own(view.page === "main" ? "dictionaries" : "add");
+          else if (!rows().some((o) => idOf(o) === idOf(option))) screen.contentFocusKey = own(idOf(rows().find((o) => !o.group && !o.info)));
           await careful(work);
           return redraw();
         });
@@ -228,7 +232,7 @@
     }
     const problem = study.problems?.length && !study.dictionary ? screen.renderInformationRow({ title: "The dictionaries cannot be read", subtitle: study.problems[0] }) : "";
     return (
-      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
+      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: view.page === "tracking" ? "What you have watched, in NihongoTracker and AniList" : `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
       `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${problem}${html}</div></div>`
     );
   }
@@ -373,9 +377,12 @@
       if (at && (study.current() || study.empty())) list.splice(at, 0, { action: "nuvigoWords", icon: `${study.folder}/words.svg`, useMask: true, title: "Look up words" });
       const more = list.findIndex((c) => c.action === "more");
       if (more >= 0) list.splice(more, 0, { action: "nuvigoSettings", icon: "assets/icons/sidebar_settings.svg", useMask: true, title: "Study tools" });
+      const settings = list.findIndex((c) => c.action === "nuvigoSettings");
+      if (settings >= 0 && study.settings.trackButton) list.splice(settings, 0, { action: "nuvigoLog", icon: `${study.folder}/log.svg`, useMask: true, title: "Log this video" });
       return list;
     };
     player.performControlAction = function (action) {
+      if (action === "nuvigoLog") return void study.panel.open("log");
       if (action === "nuvigoWords") return void (study.empty() ? study.panel.open("dictionaries") : study.open());
       if (action === "nuvigoSettings") return void study.panel.open();
       return performControlAction.apply(this, arguments);

@@ -6,17 +6,17 @@ Subject: [PATCH] Study tools over the player, in the settings, and updates
 
 ---
  app/build.gradle.kts                          |  4 +--
- .../com/nuvio/tv/updater/UpdateRepository.kt  | 27 ++++---------------
+ .../com/nuvio/tv/updater/UpdateRepository.kt  | 27 +++-------------
  app/src/main/AndroidManifest.xml              |  2 ++
  .../tv/data/local/PlayerSettingsDataStore.kt  |  4 +--
  .../tv/data/remote/api/GitHubReleaseApi.kt    |  7 +++++
- .../player/NuvioAssMatroskaExtractor.kt       | 10 +++++++
- .../ui/screens/player/NuvioMpvSurfaceView.kt  |  5 ++++
- .../PlayerRuntimeControllerPlaybackEvents.kt  |  3 ++-
- .../tv/ui/screens/player/PlayerScreen.kt      | 10 +++++++
+ .../player/NuvioAssMatroskaExtractor.kt       | 10 ++++++
+ .../ui/screens/player/NuvioMpvSurfaceView.kt  |  5 +++
+ .../PlayerRuntimeControllerPlaybackEvents.kt  |  3 +-
+ .../tv/ui/screens/player/PlayerScreen.kt      | 31 +++++++++++++++++++
  .../tv/ui/screens/settings/SettingsCatalog.kt |  1 +
- .../tv/ui/screens/settings/SettingsScreen.kt  |  6 +++++
- 11 files changed, 52 insertions(+), 27 deletions(-)
+ .../tv/ui/screens/settings/SettingsScreen.kt  |  6 ++++
+ 11 files changed, 73 insertions(+), 27 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index bc5add0..d2020ea 100644
@@ -220,7 +220,7 @@ index ad04f62..831b1d5 100644
              _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
          }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
-index 76a60db..73aafe3 100644
+index 76a60db..20da350 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
 @@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
@@ -232,15 +232,16 @@ index 76a60db..73aafe3 100644
  
  import android.util.Log
  import android.view.KeyEvent
-@@ -234,6 +236,7 @@ fun PlayerScreen(
+@@ -234,6 +236,8 @@ fun PlayerScreen(
      val context = LocalContext.current
      val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
      val containerFocusRequester = remember { FocusRequester() }
 +    val study = com.nuvio.tv.nuvigo.rememberStudy()
++    val studyState by study.state.collectAsState()
      val playPauseFocusRequester = remember { FocusRequester() }
      val progressBarFocusRequester = remember { FocusRequester() }
      val episodesFocusRequester = remember { FocusRequester() }
-@@ -667,6 +670,9 @@ fun PlayerScreen(
+@@ -667,6 +671,9 @@ fun PlayerScreen(
              .focusRequester(containerFocusRequester)
              .focusable(enabled = uiState.error == null)
              .onPreviewKeyEvent { keyEvent ->
@@ -250,7 +251,7 @@ index 76a60db..73aafe3 100644
                  // Consume the confirm KEY_UP that opened the subtitle timing dialog before
                  // the newly focused "Sync" button can treat it as a second click. Preview
                  // is required: after open, focus moves into the dialog so onKeyEvent on
-@@ -1351,6 +1357,10 @@ fun PlayerScreen(
+@@ -1351,6 +1358,10 @@ fun PlayerScreen(
              )
          }
  
@@ -261,6 +262,47 @@ index 76a60db..73aafe3 100644
          PauseOverlay(
              visible = uiState.showPauseOverlay && uiState.error == null &&
                  !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
+@@ -1672,6 +1683,14 @@ fun PlayerScreen(
+                     viewModel.onUserInteraction()
+                 },
+                 onHideControls = { viewModel.hideControls() },
++                onLogWatched = if (studyState.log) {
++                    {
++                        viewModel.hideControls()
++                        study.log()
++                    }
++                } else {
++                    null
++                },
+                 onBack = { exitPlayer() },
+                 skipButtonVisible = skipButtonActuallyVisible
+             )
+@@ -2783,6 +2802,7 @@ private fun PlayerControlsOverlay(
+     onShowStreamInfo: () -> Unit,
+     onResetHideTimer: () -> Unit,
+     onHideControls: () -> Unit,
++    onLogWatched: (() -> Unit)?,
+     onBack: () -> Unit,
+     reportCodeVisible: Boolean,
+     skipButtonVisible: Boolean = false,
+@@ -3038,6 +3058,17 @@ private fun PlayerControlsOverlay(
+                         )
+                     }
+ 
++                    if (onLogWatched != null && !isLivePlayback) {
++                        ControlButton(
++                            icon = Icons.Default.Check,
++                            contentDescription = "Log this video",
++                            onClick = onLogWatched,
++                            upFocusRequester = progressUpTarget,
++                            onDownKey = onHideControls,
++                            onFocused = onResetHideTimer
++                        )
++                    }
++
+                     if (uiState.chapters.isNotEmpty() && !isLivePlayback) {
+                         ControlButton(
+                             icon = Icons.AutoMirrored.Filled.Toc,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
 index e7df433..b85cfeb 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt

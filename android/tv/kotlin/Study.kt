@@ -25,6 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
+import kotlin.concurrent.thread
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -54,6 +55,8 @@ internal class Study(private val context: Context) {
         val words: Boolean = false,
         /** The page draws the first subtitle, because it is at the top. */
         val first: Boolean = false,
+        /** The player has a button for logging what was watched. */
+        val log: Boolean = false,
         val button: String = "up"
     )
 
@@ -126,6 +129,8 @@ internal class Study(private val context: Context) {
     fun track(name: String) = run("Nuvigo.track(${JSONObject.quote(name)})")
     fun clock(ms: Long, playing: Boolean, speed: Float) = run("Nuvigo.clock($ms,$playing,$speed)")
     fun settings() = run("Nuvigo.settings('main')")
+    fun log() = run("Nuvigo.settings('log')")
+    fun video(about: String) = run("Nuvigo.video($about)")
     fun secondLine(text: String) = run("Nuvigo.second(${JSONObject.quote(text)})")
     fun covered(on: Boolean) = run("Nuvigo.covered($on)")
 
@@ -227,6 +232,38 @@ internal class Study(private val context: Context) {
             }
         }
 
+        /** Asks one of the services for tracking, whose servers do not let every page read their answers. */
+        @JavascriptInterface
+        fun ask(id: Int, json: String) {
+            thread(name = "Nuvigo asks") {
+                val answer = runCatching { away(JSONObject(json)) }.onFailure { Log.w(TAG, "no answer: ${it.javaClass.simpleName}") }.getOrDefault(JSONObject())
+                main.post { run("Nuvigo.asked($id,$answer)") }
+            }
+        }
+
+        private fun away(ask: JSONObject): JSONObject {
+            val address = URL(ask.getString("address"))
+            require(address.protocol == "https" && address.host in SERVICES)
+            val link = address.openConnection() as HttpURLConnection
+            try {
+                link.connectTimeout = 15_000
+                link.readTimeout = 25_000
+                link.instanceFollowRedirects = false // a key goes nowhere else
+                link.requestMethod = ask.getString("method")
+                val headers = ask.getJSONObject("headers")
+                headers.keys().forEach { link.setRequestProperty(it, headers.getString(it)) }
+                if (link.requestMethod != "GET") {
+                    link.doOutput = true
+                    link.outputStream.use { it.write(ask.getString("body").toByteArray()) }
+                }
+                val status = link.responseCode
+                val body = (if (status < 400) link.inputStream else link.errorStream)?.use { it.readAtMost(LARGEST) } ?: ByteArray(0)
+                return JSONObject().put("status", status).put("body", String(body))
+            } finally {
+                link.disconnect()
+            }
+        }
+
         /** The squares of a QR code: one line of 0 and 1 for each row. */
         @JavascriptInterface
         fun code(text: String): String = runCatching {
@@ -242,7 +279,7 @@ internal class Study(private val context: Context) {
         when (name) {
             "loaded" -> loaded.value = true
             "state" -> (value as JSONObject).let {
-                change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optBoolean("first"), it.optString("button")))
+                change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optBoolean("first"), it.optBoolean("log"), it.optString("button")))
             }
             "second" -> (value as JSONObject).let { choose(Second(it.optString("id"), it.optLong("delay"))) }
             "language" -> (value as JSONObject).let { prefer(it.getString("before"), it.getString("now")) }
@@ -314,6 +351,7 @@ internal class Study(private val context: Context) {
     companion object {
         private const val TAG = "Nuvigo"
         private const val LARGEST = 10_000_000 // bytes of a subtitle
+        private val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip")
         private const val HOME = "https://nuvigo.invalid" // no such server: every file of it comes from the app
 
         /** Whether something of ours is open over the video, so that Nuvio does not cover it. */

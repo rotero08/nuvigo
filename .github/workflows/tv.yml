@@ -6,7 +6,7 @@ name: TV
 on:
   push:
     branches: [main]
-    paths: ["tv/**", "tests/tv/**", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", ".github/workflows/tv.yml"]
+    paths: ["tv/**", "tests/tv/**", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "assets/anilist-client.txt", ".github/workflows/tv.yml"]
   pull_request:
     paths: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml"]
   schedule:

@@ -105,6 +105,25 @@ settings-button = true      # and one for the settings
 [streams]
 search-ahead = true         # look for streams as soon as a film or series is on the screen, not only after a click
 
+# Logs what you have watched. A video counts as watched when its outro starts.
+[tracking]
+at = "outro"                # "outro": when the outro starts, or at `percent` if nobody knows where that is. "percent": always there
+percent = 0.9               # of the length of the video
+button = false              # a button in Nuvio's control bar that logs what you have watched so far, or the whole episode
+
+# nihongotracker.app, while Japanese is the language you learn
+[tracking.nihongotracker]
+enabled = true              # once there is a key
+key = ""                    # from the settings of your account there. Whoever has it can write logs for you
+time = "watched"            # "watched": the minutes you have watched. "episode": the length of the episode
+japanese-sound = true       # only videos with Japanese sound
+private = false             # others cannot see the logs
+
+# Your anime list on anilist.co
+[tracking.anilist]
+enabled = true              # once there is a token
+token = ""                  # Whoever has it can change your list
+
 # Keys: "Ctrl+D", "Shift+F3", "Delete"... Several: ["Ctrl+D", "F8"]. "" turns one off.
 [keys]
 add-card = "Ctrl+D"

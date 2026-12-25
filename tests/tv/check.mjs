@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Tv, sleep } from "./tv.mjs";
+import { KEY, TOKEN, trackers } from "./trackers.mjs";
 import { DICTIONARIES, OTHERS } from "./dictionaries.mjs";
 import { CHINESE, CHROMIUM, ENGLISH, GERMAN, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
 
@@ -824,6 +825,114 @@ const parts = {
     } finally {
       service.onStop();
       for (const [name, own] of quiet) console[name] = own;
+    }
+  },
+
+  /** Logs in NihongoTracker and AniList, with stand-ins for both. */
+  async tracking(check) {
+    const { tv } = check;
+    const quiet = ["log", "info", "warn"].map((name) => [name, console[name]]);
+    for (const [name] of quiet) console[name] = () => {};
+    const service = createRequire(import.meta.url)(path.join(folder, "services/tizen/plugin-service.js"));
+    service.onStart();
+    const own = await trackers();
+    const until = async (right, seconds = 6) => {
+      for (let i = 0; i < seconds * 20 && !right(); i++) await sleep(50);
+      return Boolean(right());
+    };
+    const text = () => tv.js(`document.querySelector(".nuvigo-panel")?.innerText ?? ""`);
+    const note = () => tv.js(`document.querySelector(".nuvigo-notes")?.textContent ?? ""`);
+    // 24 minutes in some seconds. The outro starts at 22.
+    const plays = (id, more, at) => tv.js(`(() => { const p = NuvigoTV.player(); Object.assign(p.params, ${JSON.stringify({ season: null, episode: null, ...more })}, { itemId: ${JSON.stringify(id.split(":").slice(0, id.startsWith("tt") ? 1 : 2).join(":"))}, videoId: ${JSON.stringify(id)} }); p.skipIntervals = [{ type: "ed", startTime: 1325, endTime: 1410 }]; __tv.speed = 0; __tv.at = ${at * 1000}; __tv.since = Date.now(); })(); 0`);
+    const run = async (from, to, speed = 120) => {
+      await tv.js(`__tv.at = ${from * 1000}; __tv.since = Date.now(); __tv.speed = ${speed}; 0`);
+      await tv.until(`__tv.at + (Date.now() - __tv.since) * __tv.speed >= ${to * 1000}`, 25, "the video");
+      await tv.js(`__tv.at = ${to * 1000}; __tv.since = Date.now(); __tv.speed = 0; 0`);
+      await sleep(2300);
+    };
+    try {
+      await tv.until(`fetch("http://127.0.0.1:2711/health").then((r) => r.ok)`, 8, "Nuvio's service");
+      await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); NuvigoTV.anilistClient = "1"; { const { watching } = NuvigoTV; NuvigoTV.watching = () => { const v = watching(); return v && { ...v, speed: __tv.speed || 1 }; }; } if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); 0`);
+
+      // The key comes from a phone.
+      await tv.js("NuvigoTV.showAccounts(); 0");
+      const typed = await tv.until(`(document.querySelector(".nuvigo-address")?.textContent.includes(":")) && document.querySelector(".nuvigo-address").textContent`, 8, "the address");
+      await tv.picture("connect");
+      const page = await tv.page(`http://${typed.replace(/^[^:]+/, "127.0.0.1")}`);
+      await page.until(`!document.getElementById("anilist").hidden`, 6, "the page to know the TV");
+      const send = async (service, key) => {
+        await page.js(`(() => { const f = document.getElementById("${service}"); f.querySelector("output").textContent = ""; f.querySelector("input").value = "${key}"; f.requestSubmit(); })()`);
+        return page.until(`!document.querySelector("#${service} button").disabled && document.querySelector("#${service} output").textContent`, 8, "an answer to the key");
+      };
+      const wrong = await send("nihongotracker", "a-wrong-key");
+      check.ok("a wrong key is refused", /does not accept/.test(wrong) && !(await tv.js("NuvigoTV.settings.trackKey")), wrong);
+      const right = await send("nihongotracker", KEY);
+      check.ok("the right one is taken, with the name of the account", /as tester/.test(right) && (await tv.js("NuvigoTV.settings.trackKey")) === KEY, right);
+      check.ok("AniList as well", /as lister/.test(await send("anilist", TOKEN)) && (await tv.js("NuvigoTV.settings.trackToken")) === TOKEN);
+      check.ok("the TV says so", /AniList is connected as lister/.test(await tv.js(`document.querySelector(".nuvigo-said").textContent`)));
+      await page.leave();
+      await check.keys("ok");
+
+      // An episode that is watched to its outro.
+      await plays("tt0000001:2:3", { itemType: "series", season: 2, episode: 3, playerTitle: "Test series" }, 0);
+      await run(0, 1290);
+      check.ok("nothing is logged before the outro", !own.sent.length && !own.list[102], [own.sent, own.list]);
+      await run(1290, 1330);
+      check.ok("the episode is logged when its outro starts", await until(() => own.logs.size === 1), [own.sent, own.wrong, await tv.js("NuvigoTV.watching()")]);
+      const [log] = own.logs.values();
+      check.ok("with what NihongoTracker wants to know", log?.type === "anime" && log.mediaId === "102" && log.description === "作品2" && log.episodes === 1 && log.time <= 23 && log.private === false && log.mediaData.contentId === "102", log);
+      check.ok("AniList has the episode of the right season", (await until(() => own.list[102]?.progress === 3)) && own.list[102].status === "CURRENT", own.list);
+      await run(1330, 1400);
+      check.ok("it is logged once", own.sent.length === 1, own.sent);
+
+      // Only its end, and then by hand.
+      await plays("tt0000001:2:4", { itemType: "series", season: 2, episode: 4, playerTitle: "Test series" }, 0);
+      await run(0, 200);
+      await run(1340, 1380, 20);
+      check.ok("a jump to the end is no episode", own.sent.length === 1 && own.list[102].progress === 3, [own.sent, own.list]);
+      const buttons = () => tv.js(`NuvigoTV.player().getControlDefinitions().map((c) => c.action).join()`);
+      check.ok("the player has no button for it at first", !(await buttons()).includes("nuvigoLog"));
+      await tv.js(`NuvigoTV.set("trackButton", true); 0`);
+      check.ok("and one with the setting", (await buttons()).includes("nuvigoLog"), await buttons());
+      await tv.js(`NuvigoTV.player().performControlAction("nuvigoLog"); 0`);
+      check.ok("it shows what can be logged", /Test series, episode 4[^]*What you have watched\s*Nothing new yet[^]*The whole episode\s*24 min/.test(await text()), await text());
+      await tv.picture("log");
+      own.down = true;
+      await check.keys("down ok");
+      check.ok("without a connection the log waits", (await until(() => own.sent.length === 2 && own.list[102].progress === 4)) && own.logs.size === 1 && !(await text()), own.sent);
+      check.ok("which the TV says", Boolean(await tv.until(`/kept and sent later/.test(document.querySelector(".nuvigo-notes")?.textContent)`, 3, "the message").catch(() => false)), await note());
+      own.down = false;
+      await tv.js(`NuvigoTV.panel.open("tracking"); 0`);
+      await tv.until(`/tester[^]*lister/.test(document.querySelector(".nuvigo-panel").innerText)`, 4, "the names of the accounts").then(() => check.ok("the settings say whose accounts they are", true), async () => check.ok("the settings say whose accounts they are", false, await text()));
+      await tv.picture("tracking");
+      await check.keys("up ok");
+      check.ok("Send again sends it under the same name", (await until(() => own.logs.size === 2)) && own.sent[1] === own.sent[2], own.sent);
+      await tv.js("NuvigoTV.panel.close(); 0");
+
+      // What is no anime, and what is no episode.
+      await plays("tmdb:129", { itemType: "movie", playerTitle: "Film" }, 100);
+      await sleep(2300);
+      await tv.js("NuvigoTV.logNow(true); 0");
+      check.ok("a film has its own kind of log", (await until(() => own.logs.size === 3)) && [...own.logs.values()][2].type === "movie" && [...own.logs.values()][2].mediaId === "m129", [...own.logs.values()][2]);
+      await sleep(300);
+      await plays("tt0000001:2:5", { itemType: "series", season: 2, episode: 5, playerTitle: "Test series" }, 0);
+      await tv.js("__tv.duration = 60000; 0");
+      await run(0, 58, 8);
+      check.ok("a short clip in the place of the video is no episode", own.sent.length === 4 && own.list[102].progress === 4, own.sent);
+
+      const change = (entry, episode, total) => tv.js(`NuvigoTV.listChange(${JSON.stringify(entry)}, ${episode}, ${total}, 1)`);
+      check.ok("nothing is taken back in the list", (await change({ status: "COMPLETED", progress: 12 }, 3, 12)) === null && (await change({ status: "CURRENT", progress: 7 }, 7, 12)) === null);
+      check.ok("the last episode ends a series, also one that is watched again", JSON.stringify([await change({ status: "CURRENT", progress: 11 }, 12, 12), await change({ status: "REPEATING", progress: 11, repeat: 1 }, 12, 12)]) === '[{"progress":12,"status":"COMPLETED","completedAt":1},{"progress":12,"status":"COMPLETED","repeat":2}]');
+      await tv.js("location.reload(); 0");
+      await sleep(300);
+      await tv.until("globalThis.NuvigoTV?.ready", 15, "the app to start again");
+      const kept = await tv.js(`[NuvigoTV.settings.trackKey, JSON.parse(localStorage.getItem("nuvigo.tracking")).viewings["tt0000001:2:3"].NihongoTracker]`);
+      check.ok("all of it is there after a restart", kept[0] === KEY && kept[1] === true, kept);
+      check.ok("nothing else was asked for", !own.wrong.length, own.wrong);
+    } finally {
+      own.end();
+      service.onStop();
+      for (const [name, fn] of quiet) console[name] = fn;
     }
   },
 

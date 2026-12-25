@@ -33,6 +33,7 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     });
     tokio::spawn(app.clone().watch());
     tokio::spawn(app.clone().watch_folder());
+    tokio::spawn(crate::tracking::follow(app.clone()));
     let server = app.clone();
     let path = secret.clone();
     tokio::spawn(async move {
@@ -110,6 +111,7 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     let _ = tokio::time::timeout(Duration::from_secs(1), async { while heard.join_next().await.is_some() {} }).await;
     let reason = reason.lock().unwrap().take();
     let _ = std::fs::remove_dir_all(web::page_folder(&app.paths));
+    crate::tracking::finish(&app).await;
     // A download that is under way is finished first.
     let _ = tokio::time::timeout(Duration::from_secs(900), app.busy.lock()).await;
     updates.abort();

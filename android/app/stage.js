@@ -47,7 +47,9 @@
     "js/ui/navigation/routerState.js": { Router: { getCurrentScreen: () => player, getCurrent: () => "player" } },
     "js/core/qr/qrCodeGenerator.js": { QrCodeGenerator: { generate: drawCode } },
   };
-  globalThis.NuvigoTV = { android: true }; // the study tools leave out what Android cannot do yet
+  let video = null; // its names, for tracking.js
+  // `android`: the study tools leave out what Android cannot do yet.
+  globalThis.NuvigoTV = { android: true, watching: () => video && { ...video, position: seconds(), speed: clock.speed } };
 
   /** A QR code: Kotlin says which squares are black. */
   function drawCode(canvas, text, size) {
@@ -64,7 +66,16 @@
 
   // The service that shows pages to a phone is a part of the app here, and not a server of its own.
   const { fetch } = globalThis;
+  // The services for tracking do not all let a page read their answers, so Kotlin asks them.
+  const asking = new Map();
+  let last = 0;
+  const outside = (address, { method = "GET", headers = {}, body = "" } = {}) =>
+    new Promise((done, fail) => {
+      asking.set((last += 1), (said) => (said.status ? done(new Response(said.body, { status: said.status })) : fail(new TypeError("no connection"))));
+      NuvigoApp.ask(last, JSON.stringify({ address, method, headers, body }));
+    });
   globalThis.fetch = async (address, options) => {
+    if (typeof address === "string" && Object.values(globalThis.NuvigoTV.places ?? {}).some((place) => address.startsWith(place))) return outside(address, options);
     if (typeof address !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/phone-config$/.test(address)) return fetch(address, options);
     const answer = NuvigoApp.phone(options.body);
     return new Response(answer, { status: JSON.parse(answer).error ? 500 : 200 });
@@ -79,7 +90,7 @@
     if (!study?.inPlayer?.()) return;
     const open = Boolean(study.state?.open || study.panel?.isOpen?.() || study.addOpen?.());
     const words = Boolean(study.ready && !open && (study.current() || (study.empty() && Number(study.settings.explained ?? 0) < 3)));
-    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, first: Boolean(study.second?.drawsFirst?.()), button: study.settings.button };
+    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, first: Boolean(study.second?.drawsFirst?.()), log: study.settings.trackButton, button: study.settings.button };
     const text = JSON.stringify(now);
     if (text === told) return;
     told = text;
@@ -103,6 +114,15 @@
         box.append(cue);
       }
       setTimeout(state);
+    },
+    /** What plays, or null: its names and its length and outro in seconds. */
+    video(about) {
+      video = about;
+    },
+    /** The answer to a question of ours. Without a status there is none. */
+    asked(id, said) {
+      asking.get(id)?.(said);
+      asking.delete(id);
     },
     /** Which subtitle is chosen. Lines from before belong to another one. */
     track(name) {

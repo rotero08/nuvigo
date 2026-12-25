@@ -92,6 +92,9 @@
 .nuvigo-add .nuvigo-said { min-height: 1.4em; margin: 22px 0 10px; font-weight: 600; }
 .nuvigo-add small { font-size: 21px; word-break: normal; }
 
+.nuvigo-notes { position: fixed; top: 54px; left: 60px; z-index: 72; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 760px; }
+.nuvigo-notes div { padding: 18px 26px; border-radius: 18px; background: rgba(26, 26, 28, .96); color: #fff; font: 500 25px/1.4 var(--app-font-family, sans-serif); }
+
 /* Two subtitles: one at each end of the picture. */
 .nuvigo-second { z-index: 11; }
 .nuvigo-second .player-html-subtitle-default, .nuvigo-original-top #playerHtmlSubtitles .player-html-subtitle-default, .nuvigo-original-top .nuvigo-line .player-html-subtitle-default { --player-subtitle-offset: 0vh; top: 6vh; bottom: auto; }

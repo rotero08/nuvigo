@@ -4,7 +4,7 @@
 use super::anki::{Contact, guesses, strangers};
 use super::item::{Choice, Form, Item, Kind, Record, State, number, same};
 use super::{Facts, keys};
-use crate::config::{AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, SourceType, UpdateMode};
+use crate::config::{AudioFormat, CardModel, Config, ImageFormat, LogAt, Nested, SearchMethod, SourceType, UpdateMode};
 use crate::dict::free;
 use crate::dict::language::Language;
 use crate::dict::store::matches;
@@ -228,6 +228,7 @@ pub fn describe(facts: &Facts) -> Vec<Page> {
         d.audio(),
         d.keys(),
         d.player(),
+        d.tracking(),
         d.updates(),
     ]
 }
@@ -887,6 +888,67 @@ impl Describe<'_> {
                         .note("Reads the text in a part of the picture. It gets the path of an image as its last argument and prints the text."),
                 ],
             )
+    }
+
+    fn tracking(&self) -> Page {
+        let (c, found) = (&self.facts.config.tracking, &self.facts.trackers);
+        let (nihongotracker, anilist) = (&c.nihongotracker, &c.anilist);
+        let japanese = self.facts.config.search.language == Language::Japanese;
+        let account = |id: &str, key: &str, said: &Option<Result<String, String>>| match said {
+            _ if key.trim().is_empty() => Item::info(id, "Account", "Not connected", None),
+            None => Item::info(id, "Account", "Asking", None),
+            Some(Ok(name)) => Item::info(id, "Account", name.as_str(), Some(State::Ok)),
+            Some(Err(why)) => Item::info(id, "Account", "Not connected", Some(State::Error)).note(super::sentence(why)),
+        };
+        let mut own = vec![self.switch("tracking.nihongotracker.enabled", "Log in NihongoTracker").warn((!japanese).then_some("It is only for Japanese, and you learn another language now."))];
+        if nihongotracker.enabled && japanese {
+            own.push(account("tracking.nihongotracker.account", &nihongotracker.key, &found.nihongotracker));
+        }
+        let on = nihongotracker.enabled;
+        own.extend([
+            Item::action("tracking.nihongotracker.page", "Where you get the key", "Open", json!({"do": "open", "what": "nihongotracker"}))
+                .note("Make an API key in the settings of your account, and paste it below.")
+                .only_if(on),
+            Item { secret: true, ..self.text("tracking.nihongotracker.key", "API key") }.code().only_if(on),
+            self.choice("tracking.nihongotracker.time", "Time in a log", &[("watched", "What you have watched"), ("episode", "The whole episode")])
+                .note("Pauses do not count as watched.")
+                .only_if(on),
+            self.switch("tracking.nihongotracker.japanese-sound", "Only with Japanese sound").only_if(on),
+            self.switch("tracking.nihongotracker.private", "Private logs").note("Others cannot see them.").only_if(on),
+        ]);
+        let mut list = vec![self.switch("tracking.anilist.enabled", "Update your list on AniList")];
+        if anilist.enabled {
+            list.push(account("tracking.anilist.account", &anilist.token, &found.anilist));
+        }
+        let ready = crate::tracking::services::has_client();
+        list.extend([
+            Item::action("tracking.anilist.page", "Where you get the token", "Open", json!({"do": "open", "what": "anilist"}))
+                .note(if ready { "Allow Nuvigo to change your list, and paste the token below." } else { "Nuvigo has no place at AniList yet. That comes with an update." })
+                .only_if(anilist.enabled && ready),
+            Item { secret: true, ..self.text("tracking.anilist.token", "Token") }.code().only_if(anilist.enabled),
+        ]);
+        let mut page = Page::new("tracking", "Tracking", "Logs in NihongoTracker and AniList", "check")
+            .group(
+                "when",
+                "When",
+                vec![
+                    self.choice("tracking.at", "A video counts as watched", &[("outro", "When its outro starts"), ("percent", "At a part of its length")])
+                        .note("Nuvio knows the outro of many episodes, from the chapters of the file or from sites that collect them."),
+                    self.number("tracking.percent", if c.at == LogAt::Outro { "If the outro is not known" } else { "At" }, 0.5, 0.98, 0.01).percent().slider().note("Of the length of the video."),
+                    self.switch("tracking.button", "Button in the player").note("Logs what you have watched so far, or the whole episode, whenever you press it."),
+                ],
+            )
+            .group("nihongotracker", "NihongoTracker", own)
+            .group("anilist", "AniList", list)
+            .note(
+                "Only anime. Episodes are added when they are new to your list, and nothing is taken back. If NihongoTracker imports your list from AniList, \
+                 use only one of the two here: otherwise each episode counts twice there.",
+            );
+        if found.waiting > 0 {
+            let logs = if found.waiting == 1 { "1 log".into() } else { format!("{} logs", found.waiting) };
+            page = page.group("waiting", "Not sent yet", vec![Item::action("tracking.send", &logs, "Send now", json!({"do": "send-logs"})).note("They are sent by themselves as soon as it works.")]);
+        }
+        page
     }
 
     fn updates(&self) -> Page {

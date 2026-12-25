@@ -42,6 +42,10 @@ The second one appears when you point at its place, or always, or when paused. B
 
 A video opens with the stream you chose last, and the next episode with one of the same kind. Streams are looked for as soon as you open a film or series, so the list is mostly there before you ask for it.
 
+### Keeps your logs
+
+Connect [NihongoTracker](https://nihongotracker.app) under *Study tools > Tracking*. An episode is logged when its outro starts, or at 90 % if nobody knows where that is, and you can change both. NihongoTracker gets the minutes you really watched, without pauses. If you want one, a button in the player logs what you have watched so far, or the whole episode. It is there while you learn Japanese, on the TVs, too. [AniList](https://anilist.co) follows as soon as Nuvigo is registered there.
+
 ## Install
 
 Nuvigo is an app of its own. If you have Nuvio, it stays as it is, and both share your account, addons and library.

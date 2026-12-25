@@ -63,6 +63,17 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 - `NUVIGO_DICTIONARIES=FOLDER NUVIGO_LOOK="de|Er ging gestern aus.|ging" cargo test look_around -- --nocapture --ignored` shows what is found in a real sentence, one for each line of `NUVIGO_LOOK`. Judge a change by many of them, in all languages.
 - French explained in French and German in German are too large to be made on a TV. A computer does it on the page of *Add dictionaries*.
 
+## Tracking
+
+`src/tracking/` logs in NihongoTracker and AniList, and `tv/app/tracking.js` does the same with the same rules on the TVs, so a change belongs into both.
+
+- On computers, `TrackingTransformer.java` lets Nuvio's own saving of progress say what plays and where its outro starts (`/agent/watching`). On Android, `watching()` in `StudyOverlay.kt` says it, and Kotlin asks the services, as NihongoTracker does not let a page of others read its answers.
+- A log has a random name (`Idempotency-Key`) and a body that is kept before it is sent. So the same log can go out again without being there twice.
+- NihongoTracker can import a list of AniList by itself, and then counts an episode twice that went to both. The settings say so.
+- Videos under 121 seconds are no episodes. Services for streams show such clips while they still fetch the file.
+- `assets/anilist-client.txt` has Nuvigo's number at AniList. While it is empty, nobody can get a token.
+- **The checks never use an account.** `tests/player/standins.py` and `tests/tv/trackers.mjs` stand in for all four services. Development builds take their address from `STUDY_TOOLS_TRACKERS`.
+
 ## Publishing
 
 `.github/workflows/ci.yml` builds for Linux, Windows and macOS and runs the checks on each of them, for every push that changes more than the TV version or a text like this one. GitHub sends the owner an email for each run that fails, so run the checks here before a push, and try things out for Windows and macOS in one run by hand (`gh workflow run ci.yml`) instead of many pushes. A pushed tag `vX.Y.Z` that equals the version in `Cargo.toml` becomes a release once all of them pass, with the message of the annotated tag as its text. Installed copies update themselves from there.

@@ -41,6 +41,7 @@ public final class Collect {
         SettingsTransformer.change(SettingsTransformer.read(SettingsTransformer.SCREEN));
         BrandTransformer.check();
         StreamsTransformer.check();
+        TrackingTransformer.check();
     }
 
     private static void write(Path classes, String list, String... parts) throws IOException {

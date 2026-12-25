@@ -5,6 +5,7 @@ use crate::app::App;
 use crate::dict::free;
 use crate::memento;
 use crate::requests::open_file;
+use crate::tracking::services;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -216,6 +217,11 @@ pub fn import_memento(app: &Arc<App>, found: memento::Memento, dictionaries: boo
 }
 
 pub fn open(app: &App, what: &str) -> Result<()> {
+    match what {
+        "nihongotracker" => return open_file(services::KEY_PAGE),
+        "anilist" => return open_file(services::token_page()),
+        _ => {}
+    }
     open_file(match what {
         "config" => app.paths.config_file(),
         "dictionaries" => app.paths.inbox(),

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DICTIONARIES } from "../tv/dictionaries.mjs";
 import { KEY, Tv, sleep } from "../tv/tv.mjs";
+import { KEY as API_KEY, trackers } from "../tv/trackers.mjs";
 import { CHROMIUM, LINES, ROOT } from "../tv/video.mjs";
 
 const archives = Object.fromEntries(DICTIONARIES.map(({ id, zip }) => [`/dictionaries/${id}.zip`, zip]));
@@ -22,7 +23,8 @@ const ok = (what, right, seen) => {
   console.log(`${right ? "ok   " : "WRONG"} ${what}${right ? "" : `: ${JSON.stringify(seen)}`}`);
 };
 // Kotlin: it keeps the last state, and what was asked of the player.
-const KOTLIN = `window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
+const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
+  ask(id, json) { const { address, method, headers, body } = JSON.parse(json); fetch0(address, { method, headers, body: body || undefined }).then(async (a) => Nuvigo.asked(id, { status: a.status, body: await a.text() }), () => Nuvigo.asked(id, {})); },
   anki(id, json) { const q = JSON.parse(json); asked.push(q); const a = q.action === "state" ? { installed: true, allowed: true, decks: ["Default", "Mining"], notes: [{ name: "Mine", fields: ["Expression", "Sentence", "Kana", "Glossary", "Audio"] }] } : q.action === "add" ? (cards.has(q.fields[q.first ?? Object.keys(q.fields)[0]]) ? { known: true } : (cards.add(Object.values(q.fields)[0]), { added: true })) : {}; setTimeout(() => Nuvigo.answer(id, a), 30); } }; window.asked = []; window.cards = new Set();`;
 const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: archives, pictures, before: KOTLIN });
 const said = () => tv.js("said.splice(0)");
@@ -169,6 +171,27 @@ try {
   await press("back");
   await tracks("inside 3");
   ok("the same language is not shown twice", !(await wish())?.id || (await tv.js("NuvigoTV.second.id")) === "");
+
+  // What was watched, in NihongoTracker
+  const own = await trackers();
+  await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); NuvigoTV.set("trackKey", "${API_KEY}"); 0`);
+  ok("the player has no button for logs at first", await state("s.log === false"), await tv.js("last"));
+  await tv.js(`NuvigoTV.set("trackButton", true); 0`);
+  ok("and one with the setting", await state("s.log === true"), await tv.js("last"));
+  const plays = (at, speed = 1) => tv.js(`Nuvigo.video({ id: "tt0000001:2:3", show: "tt0000001", title: "Test series", film: false, season: 2, episode: 3, length: 1440, end: 0.92, sound: "ja" }); Nuvigo.clock(${at * 1000}, true, ${speed}); 0`);
+  await plays(0, 150);
+  await sleep(10500);
+  for (let i = 0; i < 80 && !own.logs.size; i++) await sleep(50);
+  const [log] = own.logs.values();
+  ok("an episode is logged when its outro starts, through Kotlin", own.sent.length === 1 && log?.mediaId === "102" && log.episodes === 1, [own.sent, own.wrong]);
+  await tv.js(`Nuvigo.settings("log"); 0`);
+  await state("s.open");
+  ok("the page of the button says that it is logged", /Test series, episode 3[^]*logged already/.test(await tv.js(`document.querySelector(".nuvigo-panel").innerText`)), await tv.js(`document.querySelector(".nuvigo-panel").innerText`));
+  await tv.picture("log");
+  await press("back");
+  await state("!s.open");
+  await tv.js("Nuvigo.video(null); Nuvigo.clock(500000, true); 0");
+  own.end();
   await said();
   await tv.js(`NuvigoTV.set("language", "de"); 0`);
   const told = (await said()).filter(([name]) => name === "language");

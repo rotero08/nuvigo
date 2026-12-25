@@ -42,6 +42,7 @@ pub struct Facts {
     pub versions: updates::Versions,
     /// Memento is on this computer, so its settings can be taken over.
     pub memento: bool,
+    pub trackers: crate::tracking::Accounts,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -122,6 +123,7 @@ impl App {
             busy: self.settings.jobs.lock().unwrap().iter().map(|j| j.id.clone()).collect(),
             versions: self.versions(&config),
             memento: self.settings.memento.get().copied().unwrap_or_default(),
+            trackers: self.trackers(),
             config,
         }
     }
@@ -183,6 +185,7 @@ pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
     *app.settings.seen.lock().unwrap() = Some(Instant::now());
     app.look_around();
     app.ask_anki();
+    app.ask_trackers();
     if let Some(after) = request["after"].as_u64().filter(|_| request["do"] == "get") {
         let mut news = app.settings.revision.subscribe();
         if tokio::time::timeout(Duration::from_secs(20), news.wait_for(|revision| *revision != after)).await.is_err() {
@@ -198,8 +201,9 @@ pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
         Ok(None) => {}
         Err(e) => answer["error"] = sentence(&format!("{e:#}")).into(),
     }
-    // The change may be about Anki.
+    // The change may be about Anki, or a key.
     app.ask_anki();
+    app.ask_trackers();
     let worker = app.clone();
     answer["settings"] = tokio::task::spawn_blocking(move || worker.describe_settings()).await.unwrap_or_default();
     answer
@@ -275,6 +279,7 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
         }
         "free-dictionaries" => jobs::free_dictionaries(app)?,
         "ask-anki" => app.ask_anki_again(),
+        "send-logs" => app.send_logs_again(),
         "try-audio" => {
             let states = tokio::runtime::Handle::current().block_on(app.audio.check(&app.config().sources(), app.config().search.language));
             let all = states.into_iter().map(|(name, state)| format!("{name}: {state}")).collect::<Vec<_>>().join(". ");

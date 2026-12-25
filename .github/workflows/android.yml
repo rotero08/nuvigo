@@ -7,7 +7,7 @@ name: Android
 on:
   push:
     branches: [main, android]
-    paths: ["android/**", "tests/android/**", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", ".github/workflows/android.yml"]
+    paths: ["android/**", "tests/android/**", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "assets/anilist-client.txt", ".github/workflows/android.yml"]
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:

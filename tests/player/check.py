@@ -89,7 +89,7 @@ class Nuvio:
     def __init__(self, path, release):
         """`path` is a copy of Nuvio. Without one, Nuvigo downloads `release`."""
         self.path = path
-        self.anki, self.site, self.page = standins.Anki(), standins.Site(), standins.Page()
+        self.anki, self.site, self.page, self.trackers = standins.Anki(), standins.Site(), standins.Page(), standins.Trackers()
         self.site.releases = [release]
         self.js = self.page.js
         (OUT / "port").write_text(str(self.page.port))
@@ -118,6 +118,7 @@ class Nuvio:
             "STUDY_TOOLS_DEBUG": "1",
             "STUDY_TOOLS_GITHUB": f"http://127.0.0.1:{self.site.port}",
             "STUDY_TOOLS_ALONE": "1",
+            "STUDY_TOOLS_TRACKERS": f"http://127.0.0.1:{self.trackers.port}",
             "NUVIO_MPV_AUDIO_DEVICE": "null",
             "NUVIO_DESKTOP_SMOKE_PLAYER_URL": f"http://127.0.0.1:{self.site.port}/test.mkv",
             # Where Java looks for the home folder, on every system.
@@ -400,7 +401,13 @@ def card():
         nuvio.hands.button(1, False)
     else:
         js("(() => { const n = popup.node.querySelector('.gloss, li'); getSelection().selectAllChildren(n); return 0; })()")
-    chosen = js("selectedText()")
+    # A slow computer is still moving the mouse when the last command has returned.
+    chosen = ""
+    for _ in range(20):
+        before, chosen = chosen, js("selectedText()")
+        if chosen and chosen == before:
+            break
+        time.sleep(0.15)
     check("text in the popup can be selected", chosen)
     fields = add_card(lambda: key("Ctrl+d"))
     check("a card is added", fields)
@@ -1066,7 +1073,76 @@ def installing():
     check("it uninstalls itself", until(lambda: not copy.program.exists() and not copy.entry.exists(), 20), said)
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, flags, updates, installing]
+def tracking():
+    """The test player of Nuvio says nothing about what it plays, so it is said here, in the place of the agent."""
+    trackers = nuvio.trackers
+    here = lambda part: f"[tracking{part}]\n"
+    keys = f'button = true\n{here(".nihongotracker")}key = "{trackers.KEY}"\n{here(".anilist")}token = "{trackers.TOKEN}"\n'
+    configure(f"\n{here('')}percent = 0.8\n{keys}")
+    until(lambda: js("config.tracking.button"))
+
+    def plays(number, end=None, **more):
+        about = {"contentType": "series", "parentMetaId": "tt0000001", "videoId": f"tt0000001:2:{number}", "title": "Test series", "seasonNumber": 2, "episodeNumber": number, "end": end, "offset": 0}
+        tell_agent("watching", about | more)
+
+    def watch(since, until_, speed=4):
+        seek(since)
+        nuvio.mpv("set_property", "speed", speed)
+        pause(False)
+        until(lambda: nuvio.get("time-pos") >= until_, 20)
+        pause(True)
+        nuvio.mpv("set_property", "speed", 1)
+
+    logs = lambda: list(trackers.logs.values())
+    seek(0)
+    plays(3, end=60)
+    watch(0, 17)
+    time.sleep(2.5)
+    check("nothing is logged before the outro", not trackers.sent and not trackers.list, (logs(), trackers.list))
+    watch(17, 22)
+    check("an episode is logged when its outro starts", until(lambda: len(logs()) == 1, 10), (logs(), trackers.sent))
+    log = logs()[0] if logs() else {}
+    facts = {name: log.get(name) for name in ("type", "mediaId", "description", "episodes", "time", "private")}
+    check("with what NihongoTracker wants to know", facts == {"type": "anime", "mediaId": "102", "description": "作品2", "episodes": 1, "time": 1, "private": False} and log["mediaData"]["contentId"] == "102", log)
+    check("AniList has the episode of the right season", until(lambda: trackers.list.get(102, {}).get("progress") == 3, 10), trackers.list)
+    check("and that it goes on", trackers.list.get(102, {}).get("status") == "CURRENT", trackers.list)
+    check("the player says so", until(lambda: js("toasts.textContent").count("NihongoTracker: 1 min") == 1), lambda: js("toasts.textContent"))
+    watch(23, 30)
+    time.sleep(2.5)
+    check("it is logged once", len(trackers.sent) == 1, trackers.sent)
+
+    # Its start has to be watched for a moment, or the jump would be the one to where somebody goes on.
+    plays(4, end=70)
+    watch(0, 6.5, 1)
+    watch(28, 31, 1)
+    time.sleep(2.5)
+    check("a jump to the end is no episode", len(trackers.sent) == 1 and trackers.list[102]["progress"] == 3, (trackers.sent, trackers.list))
+    nuvio.hands.move(640, 300)
+    nuvio.hands.move(640, 310)
+    until(lambda: js("!nuvio.classList.contains('chrome-hidden')"))
+    click('[title^="Log this video"]')
+    check("the button shows what can be logged", until(lambda: js("menu.open && menu.items.length === 3 && menu.items[0].heading") == "Test series, episode 4"), lambda: js("menu.items"))
+    picture("log")
+    trackers.down = True
+    click('.menu [data-item="2"]')
+    check("without a connection a log waits", until(lambda: len(trackers.sent) == 2 and trackers.list[102]["progress"] == 4, 10) and len(logs()) == 1, (trackers.sent, trackers.list))
+    trackers.down = False
+    js("ask('settings', { request: { do: 'send-logs' } }).then(() => 0)")
+    check("and is sent later, under the same name", until(lambda: len(logs()) == 2, 10) and trackers.sent[1] == trackers.sent[2], trackers.sent)
+    said = js("ask('track', { whole: true }).then(() => 'logged', e => e.message)")
+    check("the same episode is not logged twice", said == "This is logged already", said)
+
+    plays(1, contentType="movie", parentMetaId="tmdb:129", videoId="tmdb:129", title="Film", seasonNumber=None, episodeNumber=None)
+    until(lambda: js("ask('tracking').then(a => a.name)") == "Film")
+    js("ask('track', { whole: true }).then(() => 0)")
+    check("a film has its own kind of log", until(lambda: len(logs()) == 3 and (logs()[2]["type"], logs()[2]["mediaId"]) == ("movie", "m129"), 10), logs())
+    accounts = lambda: js("ask('settings', { request: { do: 'get' } }).then(a => a.settings.pages.find(p => p.id === 'tracking').groups.flatMap(g => g.items).filter(i => i.id.endsWith('.account')).map(i => i.value))")
+    check("the settings say whose accounts they are", until(lambda: accounts() == ["tester", "lister"], 10), accounts)
+    configure()
+    check("without a setting there is no button", until(lambda: not js("logger.isConnected")))
+
+
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, tracking, flags, updates, installing]
 
 
 def start_again():
