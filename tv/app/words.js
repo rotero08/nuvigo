@@ -343,7 +343,7 @@
     for (const word of state.words?.[state.at] ?? []) word.classList.remove("on");
     state.at = at;
     for (const word of state.words[at]) word.classList.add("on");
-    state.popup.innerHTML = `<div class="nuvigo-body">${card(state.line.tokens[at])}</div>`;
+    state.popup.innerHTML = `<div class="nuvigo-body">${card(state.line.tokens[at])}</div>${study.popupEnd?.() ?? ""}`;
     state.popup.classList.remove("empty");
     state.scroll = 0;
     place();
@@ -595,8 +595,7 @@
     popup.classList.toggle("more", state.most > 4);
   }
 
-  function scroll(step) {
-    const page = state.popup.clientHeight * 0.75;
+  function scroll(step, page = state.popup.clientHeight * 0.75) {
     state.scroll = Math.min(Math.max(state.scroll + step * page, 0), state.most);
     state.popup.firstElementChild.style.transform = `translateY(${-state.scroll}px)`;
     state.popup.classList.toggle("more", state.scroll < state.most - 4);

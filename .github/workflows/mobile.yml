@@ -1,0 +1,198 @@
+# Nuvigo for phones: Android, and iPhone and iPad. Every change is built, and its shrunk Android build is tried on a
+# virtual phone. Once a day so is the newest version of Nuvio's mobile app. Whatever is new and passes becomes the
+# release "phones", from which the apps update themselves. As long as a new Nuvio does not pass, an issue is open and
+# phones keep what they have. On the branch "try-phones" nothing fails and nothing is released: it is for trying things.
+name: Phones
+
+on:
+  push:
+    branches: [main, try-phones]
+    paths: ["mobile/**", "tests/mobile/**", "tests/android/device.mjs", "tests/android/emulator.sh", "android/app/**", "android/build.py", "android/tv/kotlin/StudyLines.kt", "android/tv/kotlin/StudyAnki.kt", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "assets/anilist-client.txt", ".github/workflows/mobile.yml"]
+  schedule:
+    - cron: "53 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phones-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  look:
+    name: Look up Nuvio
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      nuvio: ${{ steps.look.outputs.nuvio }}
+      number: ${{ steps.look.outputs.number }}
+      source: ${{ steps.look.outputs.source }}
+      skip: ${{ steps.look.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+      # A release is needed when Nuvio or our part of it is not what the last one was made of.
+      - id: look
+        run: |
+          nuvio=$(gh api repos/NuvioMedia/NuvioMobile/releases/latest --jq .tag_name)
+          source=$(git rev-parse HEAD:mobile HEAD:android/app HEAD:android/build.py HEAD:android/tv/kotlin HEAD:tv/app HEAD:tv/build.py HEAD:assets/brand HEAD:assets/deinflect HEAD:assets/dictionaries.json HEAD:assets/anilist-client.txt | sha256sum | cut -c1-16)
+          release=$(gh release view phones --json name,body 2>/dev/null || echo '{"name":"","body":""}')
+          if jq -e --arg made "Nuvio $nuvio, $source" '.body | contains($made)' <<< "$release" > /dev/null; then made=true; else made=false; fi
+          number=$(python3 tv/next.py "$nuvio" "$(jq -r .name <<< "$release")")
+          version=$(PYTHONPATH=tv python3 -c 'import build, sys; print(build.version(sys.argv[1], int(sys.argv[2])))' "$nuvio" "$number")
+          { echo "nuvio=$nuvio"; echo "source=$source"; echo "number=$number"; } >> "$GITHUB_OUTPUT"
+          if [ "$made" = false ]; then echo "version=$version" >> "$GITHUB_OUTPUT"; fi
+          echo "Nuvio $nuvio: $([ "$made" = true ] && echo "released already" || echo "becomes $version")"
+          if [ "$made" = true ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+
+  android:
+    name: Build for Android
+    needs: look
+    if: needs.look.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+      - env:
+          KEY: ${{ secrets.ANDROID_KEY }}
+          PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -o pipefail; mkdir -p out packages
+          pip install --quiet pillow
+          python3 mobile/build.py app "$RUNNER_TEMP/nuvio" --nuvio "${{ needs.look.outputs.nuvio }}" --release "${{ needs.look.outputs.number }}" --check 2>&1 | tee out/build.txt
+          base64 -d <<< "$KEY" > "$RUNNER_TEMP/nuvigo.p12"
+          cd "$RUNNER_TEMP/nuvio"
+          { echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/nuvigo.p12"; echo "NUVIO_RELEASE_STORE_PASSWORD=$PASSWORD"; echo "NUVIO_RELEASE_KEY_ALIAS=nuvigo"; echo "NUVIO_RELEASE_KEY_PASSWORD=$PASSWORD"; } >> local.properties
+          # The test build is made first and alone. Both together need more memory than there is.
+          for task in assembleFullBenchmark assembleFullRelease; do
+            ./gradlew ":androidApp:$task" --max-workers=4 -Pnuvio.android.distribution=full -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+          done
+          find androidApp/build/outputs/apk -name '*.apk' | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+          cp androidApp/build/outputs/apk/full/benchmark/*benchmark.apk "$GITHUB_WORKSPACE/out/check.apk"
+          for kind in arm64-v8a armeabi-v7a x86 x86_64; do cp "androidApp/build/outputs/apk/full/release/androidApp-full-$kind-release.apk" "$GITHUB_WORKSPACE/packages/Nuvigo-Android-$kind.apk"; done
+          tool=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$tool" verify --print-certs "$GITHUB_WORKSPACE/packages/Nuvigo-Android-arm64-v8a.apk" | grep "SHA-256" | tee "$GITHUB_WORKSPACE/out/signed.txt"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/nuvigo.p12" "$RUNNER_TEMP/nuvio/local.properties"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: build, path: out, retention-days: 7 }
+      - uses: actions/upload-artifact@v7
+        with: { name: android, path: packages, retention-days: 7 }
+
+  iphone:
+    name: Build for iPhone
+    needs: look
+    if: needs.look.outputs.skip != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 100
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      KOTLIN_DAEMON_JVMARGS: -Xmx2048M
+      NUVIO_GRADLE_JVMARGS: -Xmx4608M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768M
+      NUVIO_KOTLIN_NATIVE_JVMARGS: -Xmx4608M
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/cache@v5
+        with:
+          path: ~/.konan
+          key: konan-${{ needs.look.outputs.nuvio }}
+          restore-keys: konan-
+      - run: |
+          set -o pipefail; mkdir -p out packages
+          [ -d "$DEVELOPER_DIR" ] || export DEVELOPER_DIR=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)/Contents/Developer
+          python3 -m venv "$RUNNER_TEMP/python"; "$RUNNER_TEMP/python/bin/pip" install --quiet pillow
+          "$RUNNER_TEMP/python/bin/python" mobile/build.py app "$RUNNER_TEMP/nuvio" --nuvio "${{ needs.look.outputs.nuvio }}" --release "${{ needs.look.outputs.number }}" 2>&1 | tee out/build.txt
+          cd "$RUNNER_TEMP/nuvio"
+          ./scripts/prepare-ios-dependencies.sh 2>&1 | tail -20
+          ./scripts/build-ios-ipa.sh > "$GITHUB_WORKSPACE/out/xcode.txt" 2>&1 || { grep -nE "^e: |error:|FAILED|What went wrong" -A3 "$GITHUB_WORKSPACE/out/xcode.txt" | tail -120; exit 1; }
+          tail -3 "$GITHUB_WORKSPACE/out/xcode.txt"
+          cp build/ios-ipa/*-full-release.ipa "$GITHUB_WORKSPACE/packages/Nuvigo-iPhone.ipa"
+          cd "$GITHUB_WORKSPACE"; python3 mobile/altstore.py packages/Nuvigo-iPhone.ipa | tee packages/altstore.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: build-iphone, path: out, retention-days: 7 }
+      - uses: actions/upload-artifact@v7
+        with: { name: iphone, path: packages, retention-days: 7 }
+
+  check:
+    name: On a virtual phone
+    needs: [look, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: build, path: built }
+      # A hiccup gets a second try.
+      - env:
+          IMAGE: system-images;android-35;google_apis;x86_64
+          DEVICE: pixel_7
+        run: |
+          # A download that stands still would take the whole time of this job.
+          again() { "$@" || "$@" || "$@"; }
+          mkdir -p out; again sudo timeout -k 10 120 apt-get update -qq; again sudo timeout -k 10 240 apt-get install -qq ffmpeg > /dev/null
+          source tests/android/emulator.sh
+          set -o pipefail
+          adb install -g built/check.apk
+          try() { timeout -k 10 900 node tests/mobile/phone.mjs 2>&1 | tee out/check.txt; }
+          try || { adb uninstall com.nuvigo.app.debug; adb install -g built/check.apk; try; }
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: check, path: out, retention-days: 7 }
+
+  release:
+    name: Release
+    needs: [look, iphone, check]
+    if: needs.look.outputs.version && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    env:
+      VERSION: ${{ needs.look.outputs.version }}
+      NUVIO: ${{ needs.look.outputs.nuvio }}
+      SOURCE: ${{ needs.look.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { pattern: "{android,iphone}", path: files, merge-multiple: true }
+      # The apps read the title, so it changes last. "Latest" stays the version for computers, which look there.
+      - run: |
+          sed -e "s/@VERSION@/$VERSION/g" -e "s/@NUVIO@/$NUVIO/g" -e "s/@SOURCE@/$SOURCE/g" mobile/release.md > notes.md
+          if gh release view phones > /dev/null 2>&1; then
+            gh release upload phones files/* --clobber
+          else
+            gh release create phones files/* --target "$GITHUB_SHA" --latest=false --title "$VERSION" --notes-file notes.md
+          fi
+          gh release edit phones --latest=false --title "$VERSION" --notes-file notes.md
+          gh issue list --search 'in:title "Phone version:"' --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
+
+  report:
+    name: Tell the result
+    needs: [look, android, iphone, check]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      TITLE: "Phone version: an update is needed for Nuvio ${{ needs.look.outputs.nuvio }}"
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
+          gh issue create --title "$TITLE" --body "The [check]($RUN) with this version of Nuvio's mobile app failed. Phones stay with the version before until there is an update for it."

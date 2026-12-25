@@ -464,14 +464,14 @@
   const { onOff } = study;
   const ANILIST = "Anime episodes that you finish are added to your list. Nothing is ever taken back there";
   const connect = (service, about) => ({ id: `connect:${service}`, title: `Connect ${service}`, about, act: () => void study.showAccounts(service) });
-  const away = (service, key) => ({ id: `off:${service}`, title: `Disconnect ${service}`, about: "The key is taken off the TV", act: () => study.set(key, "") });
+  const away = (service, key) => ({ id: `off:${service}`, title: `Disconnect ${service}`, about: `The key is taken off the ${study.here}`, act: () => study.set(key, "") });
 
   study.trackingRow = () => ({ id: "tracking", title: "Tracking", about: `${NT}, and when a video counts as watched`, value: keyOf(NT) ? "On" : "Off", to: "tracking" });
   /** On a page of the study tools, and in Nuvio's own "Tracking" below its services. */
   study.trackingRows = () => {
     const rows = [{ group: NT }];
     if (study.learned() !== "ja") rows.push({ info: `${NT} is only for Japanese`, about: `You learn ${study.language().name} now` });
-    else if (!own("trackKey")) rows.push(connect(NT, "Logs what you have watched. You send your key from a phone or a computer"));
+    else if (!own("trackKey")) rows.push(connect(NT, study.phone ? "Logs what you have watched" : "Logs what you have watched. You send your key from a phone or a computer"));
     else {
       rows.push({ info: account(NT), about: `If ${NT} imports your list from AniList, connect only one of the two here, or each episode counts twice there` }, { key: "trackLog", title: `Log in ${NT}`, values: onOff });
       rows.push({ key: "trackTime", title: "Time in a log", about: "Pauses do not count as watched", values: [["watched", "Watched"], ["episode", "Whole episode"]] });
@@ -527,6 +527,7 @@
         service === AL ? "Allow Nuvigo on AniList. The TV is connected by itself then." : "The page there shows where to get your key, and sends it to the TV.",
       ],
       html: study.accountsPage,
+      service,
       async answer(body, say) {
         if (body.do === "hello") return say("Connected. Go on there."), { ok: true, service: service === NT ? "nihongotracker" : "anilist" };
         const key = String(body.key ?? "").trim();

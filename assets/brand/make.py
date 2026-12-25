@@ -305,6 +305,9 @@ def main():
     icon, small = (svg("-150.2 -174.7 349.4 349.4", mark(fonts["Black"], *how)) for how in ((), SMALL))
     (HERE / "icon.svg").write_text(icon)
     (HERE / "icon.png").write_bytes(picture(icon, 256))
+    (HERE / "icon-large.png").write_bytes(picture(icon, 1024))
+    ground = '<rect x="-215.5" y="-240" width="480" height="480"/>'
+    (HERE / "icon-square.png").write_bytes(picture(svg("-215.5 -240 480 480", ground + mark(fonts["Black"])), 512))  # for the source of iPhone apps
     (HERE / "icon.ico").write_bytes(ico(icon, small, [16, 20, 24, 32, 40, 48, 64, 128, 256]))
     (HERE / "icon.icns").write_bytes(icns(icon, small))
     (HERE / "wordmark.png").write_bytes(picture(svg("0 0 1085 344", wordmark(fonts, animation, "#fff")), 1085))

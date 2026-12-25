@@ -10,6 +10,8 @@
     return at < 0 ? undefined : at;
   }
 
+  study.wordAt = wordAt;
+
   /** The pointer is here now. Over a word the video waits, and it goes on when the pointer has left. */
   function point(x, y) {
     const { state } = study;

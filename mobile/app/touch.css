@@ -1,0 +1,35 @@
+/* Phones: the popup is closer to the eyes than on a TV, and the settings are a page of their own that is touched. */
+.nuvigo-phone body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.nuvigo-phone .nuvigo-hint { top: 28px; right: 40px; }
+.nuvigo-phone .nuvigo-popup .nuvigo-body { padding-bottom: 6px; }
+.nuvigo-phone .nuvigo-popup .nuvigo-card { position: absolute; right: 14px; bottom: 14px; padding: 12px 24px; border: 0; border-radius: 999px; background: #8ab4f8; color: #10131a; font: 600 26px/1.2 sans-serif; box-shadow: 0 0 0 8px var(--bg); }
+.nuvigo-phone .nuvigo-said { top: 28px; }
+
+.nuvigo-sheet body { background: #0d0d0d; }
+.nuvigo-sheet .nuvigo-panel { inset: 0; width: auto; padding: 0 max(18px, calc(50vw - 460px)) 90px; overflow-y: auto; background: #0d0d0d; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.nuvigo-sheet .nuvigo-panel h2 { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; margin: 0; padding: calc(22px + var(--safe-top, 0px)) 0 14px; background: #0d0d0d; font-size: 32px; }
+.nuvigo-sheet .nuvigo-panel h2::before { content: ""; width: 15px; height: 15px; margin: 0 24px 0 14px; border: solid #fff; border-width: 0 0 4px 4px; transform: rotate(45deg); }
+.nuvigo-sheet .nuvigo-panel h3 { margin: 26px 20px 8px; font-size: 20px; }
+.nuvigo-sheet .nuvigo-row { position: relative; min-height: 76px; margin-bottom: 3px; border-radius: 14px; background: #191919; }
+.nuvigo-sheet .nuvigo-row small { font-size: 19px; }
+.nuvigo-sheet .nuvigo-row > div { min-width: 0; overflow-wrap: anywhere; }
+.nuvigo-sheet .nuvigo-row:not(.nuvigo-info):active { background: #262626; }
+.nuvigo-sheet .nuvigo-info { background: none; }
+.nuvigo-sheet .nuvigo-row.on { color: inherit; background: #191919; }
+.nuvigo-sheet .nuvigo-row.on small, .nuvigo-sheet .nuvigo-row.on .nuvigo-value { color: var(--text-secondary, #b3b3b3); opacity: 1; }
+.nuvigo-sheet .nuvigo-row .nuvigo-switch.on, .nuvigo-sheet .nuvigo-row.on .nuvigo-switch.on { background: #f5f5f5; }
+.nuvigo-sheet .nuvigo-row .nuvigo-switch.on::after, .nuvigo-sheet .nuvigo-row.on .nuvigo-switch.on::after { background: #111; }
+.nuvigo-sheet .nuvigo-row select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 25px; }
+.nuvigo-steps { display: flex; flex: none; align-items: center; gap: 14px; }
+.nuvigo-steps button { width: 58px; height: 50px; border: 0; border-radius: 12px; background: #333; color: #fff; font: 600 30px/1 sans-serif; }
+
+/* Where something is typed. */
+.nuvigo-form { position: fixed; inset: 0; z-index: 80; overflow-y: auto; padding: calc(30px + var(--safe-top, 0px)) max(28px, calc(50vw - 400px)) 40px; background: #0d0d0d; color: #fff; font: 25px/1.45 sans-serif; }
+.nuvigo-form h2 { margin: 0 0 14px; font-size: 32px; }
+.nuvigo-form p { margin: 0 0 22px; color: #b3b3b3; }
+.nuvigo-form a { color: #8ab4f8; }
+.nuvigo-form input { width: 100%; box-sizing: border-box; padding: 18px 20px; border: 2px solid #3a3a41; border-radius: 14px; background: #191919; color: #fff; font-size: 26px; -webkit-user-select: text; user-select: text; }
+.nuvigo-form output { display: block; min-height: 1.5em; margin: 16px 0; }
+.nuvigo-form output.wrong { color: #ff9b8f; }
+.nuvigo-form button { margin: 0 12px 0 0; padding: 16px 30px; border: 0; border-radius: 14px; background: #f5f5f5; color: #111; font: 600 25px/1.2 sans-serif; }
+.nuvigo-form button.quiet { background: #262626; color: #fff; }

@@ -1,0 +1,557 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nuvigo <nuvigo@localhost>
+Date: Fri, 25 Dec 2026 06:42:32 -0500
+Subject: [PATCH] Study tools over the player, in the settings and among the
+ trackers, and updates from Nuvigo
+
+---
+ androidApp/src/main/AndroidManifest.xml       |  6 ++++++
+ .../kotlin/com/nuvio/app/MainActivity.kt      |  2 ++
+ .../features/player/PlayerEngine.android.kt   | 21 ++++++++++++++-----
+ .../app/features/player/PlayerLibassCompat.kt |  4 +++-
+ .../features/player/SubtitleCuePresenter.kt   |  2 ++
+ .../kotlin/com/nuvio/app/MainAppContent.kt    |  3 +++
+ .../nuvio/app/core/deeplink/AppUrlBridge.kt   |  2 ++
+ .../features/player/PlayerControlActions.kt   |  3 ++-
+ .../app/features/player/PlayerControls.kt     |  3 +++
+ .../player/PlayerScreenRuntimeEffects.kt      |  2 ++
+ .../features/player/PlayerScreenRuntimeUi.kt  |  7 +++++++
+ .../app/features/settings/SettingsRootPage.kt |  3 +++
+ .../settings/TrackingProviderCards.kt         | 20 +++++++++++++++++-
+ .../features/settings/TrackingSettingsPage.kt |  3 +++
+ .../features/updater/AppUpdaterRepository.kt  | 12 +++--------
+ .../app/features/player/PlayerEngine.ios.kt   |  3 ++-
+ iosApp/iosApp/Info.plist                      |  1 +
+ iosApp/iosApp/Player/MPVPlayerBridge.swift    |  9 +++++---
+ 18 files changed, 85 insertions(+), 21 deletions(-)
+
+diff --git a/androidApp/src/main/AndroidManifest.xml b/androidApp/src/main/AndroidManifest.xml
+index a73b22a..c123529 100644
+--- a/androidApp/src/main/AndroidManifest.xml
++++ b/androidApp/src/main/AndroidManifest.xml
+@@ -6,8 +6,13 @@
+     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+ 
++    <queries>
++        <package android:name="com.ichi2.anki" />
++    </queries>
++
+     <application
+         android:name="com.nuvio.app.NuvioApplication"
+         android:allowBackup="false"
+@@ -68,6 +73,7 @@
+                 <category android:name="android.intent.category.BROWSABLE" />
+ 
+                 <data android:scheme="nuvio" />
++                <data android:scheme="nuvigo" />
+             </intent-filter>
+             <intent-filter>
+                 <action android:name="android.intent.action.VIEW" />
+diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt
+index eee68bd..4a53b44 100644
+--- a/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt
++++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt
+@@ -72,6 +72,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentStorage
+ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesStorage
+ import com.nuvio.app.features.watchprogress.ResumePromptStorage
+ import com.nuvio.app.features.watchprogress.WatchProgressStorage
++import com.nuvio.app.nuvigo.StudyStore
+ 
+ open class MainActivity : AppCompatActivity() {
+     private var pipRemoteActionReceiver: PipRemoteActionReceiver? = null
+@@ -89,6 +90,7 @@ open class MainActivity : AppCompatActivity() {
+         SentryInitializer.start(application)
+         super.onCreate(savedInstanceState)
+         AutoSyncPreferencesAndroid.initialize(applicationContext) // AutoSync hook
++        StudyStore.context = applicationContext
+         window.setBackgroundDrawableResource(R.color.nuvio_background)
+         pipRemoteActionReceiver = PipRemoteActionReceiver.register(this)
+         SyncClientIdentityStorage.initialize(applicationContext)
+diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
+index 7380d20..317a507 100644
+--- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
++++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
+@@ -82,6 +82,8 @@ import com.nuvio.app.features.autosync.rememberAutoSyncCoordinator
+ import com.nuvio.app.features.autosync.rememberLibmpvAutoSyncCoordinator
+ import com.nuvio.app.R
+ import com.nuvio.app.features.streams.normalizeStreamType
++import com.nuvio.app.nuvigo.StudyExtractorsFactory
++import com.nuvio.app.nuvigo.StudyNow
+ import `is`.xyz.mpv.MPV
+ import `is`.xyz.mpv.MPVNode
+ import `is`.xyz.mpv.Utils
+@@ -324,6 +326,7 @@ private fun ExoPlayerSurface(
+                     AutoSyncExtractorsFactory(factory, sourceUrl)
+                 } else factory
+             }
++            .let(::StudyExtractorsFactory)
+     }
+     val dataSourceFactory = remember(
+         context,
+@@ -1319,7 +1322,12 @@ private fun ExoPlayerSurface(
+                 }
+             },
+         )
+-        StyledSubtitleOverlay(subtitlePresenter.text, currentSubtitleStyle)
++        if (!StudyNow.hidden) StyledSubtitleOverlay(subtitlePresenter.text, currentSubtitleStyle)
++        LaunchedEffect(StudyNow.hidden, playerViewRef) {
++            val visibility = if (StudyNow.hidden) View.INVISIBLE else View.VISIBLE
++            playerViewRef?.subtitleView?.visibility = visibility
++            playerViewRef?.findViewById<View>(R.id.libass_overlay_container_gl)?.visibility = visibility
++        }
+     }
+ }
+ 
+@@ -1685,7 +1693,8 @@ private fun LibmpvPlayerSurface(
+                 view.releaseMpv()
+             },
+         )
+-        playerViewRef?.let { view -> StyledSubtitleOverlay(view.subtitleText, view.subtitleStyle) }
++        if (!StudyNow.hidden) playerViewRef?.let { view -> StyledSubtitleOverlay(view.subtitleText, view.subtitleStyle) }
++        LaunchedEffect(StudyNow.hidden) { playerViewRef?.updateStyledSubtitle() }
+     }
+ }
+ 
+@@ -1728,10 +1737,12 @@ private class NuvioLibmpvView(
+             val styled = appliedSubtitleStyle.usesStyledOverlay && SubtitleRendering.supportsTextOverlay(
+                 mpv.getPropertyString("current-tracks/sub/codec").orEmpty(),
+             )
+-            if (styled != styledSubtitleVisible) {
+-                mpv.setPropertyBoolean("sub-visibility", !styled)
+-                styledSubtitleVisible = styled
++            val away = styled || StudyNow.hidden
++            if (away != styledSubtitleVisible) {
++                mpv.setPropertyBoolean("sub-visibility", !away)
++                styledSubtitleVisible = away
+             }
++            StudyNow.show(mpv.getPropertyString("sub-text").orEmpty())
+             val text = if (styled) mpv.getPropertyString("sub-text").orEmpty() else ""
+             val style = appliedSubtitleStyle
+             post {
+diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt
+index 1ea22e0..dfa674a 100644
+--- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt
++++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt
+@@ -16,6 +16,7 @@ import androidx.media3.extractor.ExtractorsFactory
+ import androidx.media3.extractor.mkv.MatroskaExtractor
+ import androidx.media3.extractor.text.SubtitleParser
+ import com.nuvio.app.features.autosync.AutoSyncLibassSubtitles
++import com.nuvio.app.nuvigo.studyParser
+ import com.nuvio.tv.libass.media.AssHandler
+ import com.nuvio.tv.libass.media.extractor.AssMatroskaExtractor
+ import com.nuvio.tv.libass.media.parser.AssSubtitleParserFactory
+@@ -110,7 +111,8 @@ private class CompatAssSubtitleParserFactory(
+ 
+     override fun create(format: Format): SubtitleParser {
+         val normalized = normalizeSsaFormat(format)
+-        return AutoSyncLibassSubtitles.wrapParser(assHandler, normalized, delegate.create(normalized)) // AutoSync hook
++        val parser = delegate.create(normalized)
++        return studyParser(parser, AutoSyncLibassSubtitles.wrapParser(assHandler, normalized, parser)) // AutoSync hook
+     }
+ 
+     private fun normalizeSsaFormat(format: Format): Format {
+diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt
+index 9ec4a60..0bdda5b 100644
+--- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt
++++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt
+@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.setValue
+ import androidx.media3.common.text.Cue
++import com.nuvio.app.nuvigo.StudyNow
+ 
+ internal class SubtitleCuePresenter(private val style: () -> SubtitleStyleState) {
+     var text by mutableStateOf("")
+@@ -16,6 +17,7 @@ internal class SubtitleCuePresenter(private val style: () -> SubtitleStyleState)
+     fun present(cues: List<Cue>, canStyle: Boolean = this.canStyle): List<Cue> {
+         this.cues = cues
+         this.canStyle = canStyle
++        StudyNow.show(cues.mapNotNull { it.text?.toString() }.joinToString("\n"))
+         return refresh()
+     }
+ 
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
+index 5d4bbba..e717c33 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
+@@ -187,6 +187,7 @@ import com.nuvio.app.navigation.*
+ import dev.chrisbanes.haze.hazeSource
+ import dev.chrisbanes.haze.rememberHazeState
+ import com.nuvio.app.features.servers.ServerRepository
++import com.nuvio.app.nuvigo.StudyWindow
+ import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.collectLatest
+ import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -2133,6 +2134,8 @@ internal fun MainAppContent(
+                     .zIndex(15f),
+             )
+ 
++            StudyWindow.Host()
++
+             NuvioToastHost(
+                 modifier = Modifier
+                     .align(Alignment.TopCenter)
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt
+index 5f8e33f..9823491 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt
+@@ -5,6 +5,7 @@ import com.nuvio.app.features.party.PARTY_CODE_LENGTH
+ import com.nuvio.app.features.party.normalizePartyCode
+ import com.nuvio.app.features.player.infusePlaybackCallbacks
+ import com.nuvio.app.features.tracking.TrackingProviderRegistry
++import com.nuvio.app.nuvigo.StudyWindow
+ import io.ktor.http.Url
+ import io.ktor.http.encodeURLParameter
+ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -48,6 +49,7 @@ internal object AppDeepLinkRepository {
+ fun handleAppUrl(url: String) {
+     val normalizedUrl = url.trim()
+     if (normalizedUrl.isBlank()) return
++    if (StudyWindow.handle(normalizedUrl)) return
+     if (infusePlaybackCallbacks.handleUrl(normalizedUrl)) return
+ 
+     ensureTrackingProvidersRegistered()
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
+index df9e8c0..3d6b3f2 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
+@@ -53,6 +53,7 @@ import com.nuvio.app.core.ui.AppIconResource
+ import com.nuvio.app.core.ui.NuvioBackButton
+ import com.nuvio.app.core.ui.appIconPainter
+ import com.nuvio.app.core.ui.nuvioTypeScale
++import com.nuvio.app.nuvigo.studyActions
+ import nuvio.composeapp.generated.resources.*
+ import org.jetbrains.compose.resources.stringResource
+ 
+@@ -303,7 +304,7 @@ internal fun playerControlActions(
+                 icon = Icons.Rounded.Flag,
+             )
+         },
+-    )
++    ) + studyActions()
+ 
+ internal data class PlayerControlAction(
+     val description: String,
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
+index f9a8cc5..5805d9d 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
+@@ -82,6 +82,8 @@ import com.nuvio.app.features.streams.StreamBadge
+ import nuvio.composeapp.generated.resources.*
+ import org.jetbrains.compose.resources.stringResource
+ import com.nuvio.app.core.i18n.localizedEpisodeTitle
++import com.nuvio.app.nuvigo.short
++import com.nuvio.app.nuvigo.studyActions
+ 
+ @Composable
+ internal fun PlayerControlsShell(
+@@ -755,6 +757,7 @@ private fun ProgressControls(
+                         painter = audioPainter,
+                         onClick = onAudioClick,
+                     )
++                    studyActions().forEach { PlayerActionPillButton(label = it.short, icon = it.icon, onClick = it.onClick) }
+                     if (onChaptersClick != null) {
+                         PlayerActionPillButton(
+                             label = stringResource(Res.string.compose_player_chapters),
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
+index 1de5f12..5f1dbd9 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
+@@ -43,6 +43,7 @@ import com.nuvio.app.features.tracking.TrackingScrobbleAction
+ import com.nuvio.app.features.watchprogress.WatchProgressRepository
+ import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
+ import com.nuvio.app.features.watching.application.WatchingState
++import com.nuvio.app.nuvigo.Study
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+@@ -534,6 +535,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
+             return@LaunchedEffect
+         }
+         delay(5000)
++        if (Study.open) return@LaunchedEffect
+         pausedOverlayVisible = true
+     }
+ 
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
+index c598435..7dc0db7 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
+@@ -42,6 +42,9 @@ import com.nuvio.app.features.player.skip.internalSkipAction
+ import com.nuvio.app.features.servers.ServerStreams
+ import com.nuvio.app.features.streams.streamAddonInstanceId
+ import com.nuvio.app.isIos
++import com.nuvio.app.nuvigo.StudyOverlay
++import com.nuvio.app.nuvigo.rememberStudy
++import com.nuvio.app.nuvigo.studyTouches
+ import kotlinx.coroutines.launch
+ import nuvio.composeapp.generated.resources.*
+ import org.jetbrains.compose.resources.stringResource
+@@ -148,6 +151,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
+     }
+ 
+     BindAutoSyncRuntimeEffects() // AutoSync hook
++    val study = rememberStudy()
+ 
+     Box(
+         modifier = Modifier
+@@ -155,6 +159,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
+             .padding(end = partyPanelInset)
+             .clipToBounds()
+             .onSizeChanged { layoutSize = it }
++            .studyTouches(study)
+             .onKeyEvent { event ->
+                 if (event.type != KeyEventType.KeyDown || playerControlsLocked) return@onKeyEvent false
+                 when {
+@@ -283,6 +288,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
+             }
+         }
+ 
++        if (!isInPip) StudyOverlay(study, videoModifier)
++
+         AnimatedVisibility(
+             visible = playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked && fold == null,
+             enter = fadeIn(animationSpec = tween(durationMillis = 220)),
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
+index 6b434ac..6999bb8 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
+@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
+ import nuvio.composeapp.generated.resources.*
+ import org.jetbrains.compose.resources.StringResource
+ import org.jetbrains.compose.resources.stringResource
++import com.nuvio.app.nuvigo.StudySettingsRow
+ 
+ internal fun LazyListScope.settingsRootContent(
+     isTablet: Boolean,
+@@ -77,6 +78,8 @@ internal fun LazyListScope.settingsRootContent(
+                             isTablet = isTablet,
+                             onPageClick = onPageClick,
+                         )
++                        SettingsGroupDivider(isTablet = isTablet)
++                        StudySettingsRow(isTablet)
+                     }
+                     SettingsCategory.Services -> {
+                         SettingsPageRow(
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt
+index 129a6a9..ec47de2 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt
+@@ -82,6 +82,8 @@ import com.nuvio.app.features.trakt.TraktBrandAsset
+ import com.nuvio.app.features.trakt.TraktConnectionMode
+ import com.nuvio.app.features.trakt.traktBrandPainter
+ import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
++import com.nuvio.app.nuvigo.AniListCard
++import com.nuvio.app.nuvigo.AniListLogo
+ import kotlinx.coroutines.launch
+ import nuvio.composeapp.generated.resources.settings_mdblist_disconnect_description
+ import nuvio.composeapp.generated.resources.Res
+@@ -122,6 +124,7 @@ import nuvio.composeapp.generated.resources.settings_trakt_open_login
+ import nuvio.composeapp.generated.resources.settings_trakt_save_actions_description
+ import nuvio.composeapp.generated.resources.settings_trakt_sign_in_description
+ import org.jetbrains.compose.resources.stringResource
++import androidx.compose.ui.graphics.vector.rememberVectorPainter
+ 
+ internal enum class TrackingBrand(val displayName: String) {
+     NUVIO("Nuvio"),
+@@ -129,6 +132,7 @@ internal enum class TrackingBrand(val displayName: String) {
+     SIMKL("Simkl"),
+     MDBLIST("MDBList"),
+     TMDB("TMDB"),
++    ANILIST("AniList"),
+ }
+ 
+ internal enum class TrackingConnectionCardMode {
+@@ -145,6 +149,7 @@ internal fun isTrackingBrandAvailable(
+ ): Boolean = when (brand) {
+     TrackingBrand.NUVIO,
+     TrackingBrand.TMDB,
++    TrackingBrand.ANILIST,
+     -> true
+     TrackingBrand.TRAKT -> traktConnected
+     TrackingBrand.SIMKL -> simklConnected
+@@ -204,6 +209,7 @@ internal fun TrackingProviderCards(
+             modifier = Modifier.fillMaxWidth(),
+         )
+         MdbListProviderCard(Modifier.fillMaxWidth())
++        AniListCard(Modifier.fillMaxWidth())
+     }
+ 
+     if (showSyncInfo) {
+@@ -679,6 +685,7 @@ private fun TrackingDisconnectDialog(
+                 TrackingBrand.MDBLIST -> stringResource(Res.string.settings_mdblist_disconnect_description)
+                 TrackingBrand.NUVIO,
+                 TrackingBrand.TMDB,
++                TrackingBrand.ANILIST,
+                 -> stringResource(
+                     Res.string.settings_tracking_disconnect_description,
+                     brand.displayName,
+@@ -726,6 +733,12 @@ internal fun TrackingBrandGlyph(
+             modifier = modifier,
+             contentScale = ContentScale.Fit,
+         )
++        TrackingBrand.ANILIST -> Image(
++            painter = rememberVectorPainter(AniListLogo),
++            contentDescription = contentDescription,
++            modifier = modifier,
++            contentScale = ContentScale.Fit,
++        )
+         TrackingBrand.TMDB -> Image(
+             painter = integrationLogoPainter(IntegrationLogo.Tmdb),
+             contentDescription = contentDescription,
+@@ -750,11 +763,12 @@ private fun TrackingBrandWordmark(
+         TrackingBrand.TRAKT -> traktBrandPainter(TraktBrandAsset.Wordmark)
+         TrackingBrand.SIMKL -> simklBrandPainter(SimklBrandAsset.Wordmark)
+         TrackingBrand.MDBLIST -> integrationLogoPainter(IntegrationLogo.MdbList)
++        TrackingBrand.ANILIST -> rememberVectorPainter(AniListLogo)
+         TrackingBrand.NUVIO,
+         TrackingBrand.TMDB,
+         -> return
+     }
+-    if (brand == TrackingBrand.MDBLIST) {
++    if (brand == TrackingBrand.MDBLIST || brand == TrackingBrand.ANILIST) {
+         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+             Image(painter, contentDescription = null, modifier = Modifier.size(32.dp))
+             Text(contentDescription, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+@@ -774,6 +788,7 @@ private fun TrackingBrandWordmark(
+             TrackingBrand.MDBLIST -> Modifier.width(130.dp).height(32.dp)
+             TrackingBrand.NUVIO,
+             TrackingBrand.TMDB,
++            TrackingBrand.ANILIST,
+             -> Modifier
+         },
+         contentScale = ContentScale.Fit,
+@@ -791,6 +806,9 @@ private fun TrackingBrand.cardBrush(): Brush = when (this) {
+     TrackingBrand.SIMKL -> Brush.linearGradient(
+         colors = listOf(Color(0xFF050505), Color(0xFF292929), Color(0xFF111111)),
+     )
++    TrackingBrand.ANILIST -> Brush.linearGradient(
++        colors = listOf(Color(0xFF11161D), Color(0xFF1F3A54), Color(0xFF152232)),
++    )
+     TrackingBrand.NUVIO,
+     TrackingBrand.TMDB,
+     -> Brush.linearGradient(colors = listOf(Color(0xFF242424), Color(0xFF111111)))
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt
+index 809e03a..4e138f2 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt
+@@ -44,6 +44,7 @@ import com.nuvio.app.features.trakt.TraktConnectionMode
+ import com.nuvio.app.features.trakt.TraktContinueWatchingDaysOptions
+ import com.nuvio.app.features.trakt.normalizeTraktContinueWatchingDaysCap
+ import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
++import com.nuvio.app.nuvigo.studyTrackers
+ import kotlinx.coroutines.launch
+ import nuvio.composeapp.generated.resources.Res
+ import nuvio.composeapp.generated.resources.tracking_source_mdblist
+@@ -197,6 +198,8 @@ internal fun LazyListScope.trackingSettingsContent(
+             }
+         }
+     }
++
++    studyTrackers(isTablet)
+ }
+ 
+ private enum class TrackingDataPicker {
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
+index f90e8fe..83e3f40 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
+@@ -40,10 +40,10 @@ internal object AppUpdaterRepository {
+     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
+         val response = httpRequestRaw(
+             method = "GET",
+-            url = "https://api.github.com/repos/NuvioMedia/NuvioMobile/${releasePath(channel)}",
++            url = "https://api.github.com/repos/rotero08/nuvigo/releases/tags/phones",
+             headers = mapOf(
+                 "Accept" to "application/vnd.github+json",
+-                "User-Agent" to "NuvioMobile",
++                "User-Agent" to "Nuvigo",
+             ),
+             body = "",
+         )
+@@ -56,19 +56,13 @@ internal object AppUpdaterRepository {
+             ?: throw NoChannelReleaseException()
+     }
+ 
+-    internal fun releasePath(channel: UpdateChannel): String = when (channel) {
+-        UpdateChannel.STABLE -> "releases/latest"
+-        UpdateChannel.BETA -> "releases?per_page=100"
+-    }
+-
+     internal fun selectUpdate(
+         responseBody: String,
+         channel: UpdateChannel,
+         supportedAbis: List<String>,
+     ): AppUpdate? {
+         val releases = when (channel) {
+-            UpdateChannel.STABLE -> listOf(json.decodeFromString<GitHubReleaseDto>(responseBody))
+-            UpdateChannel.BETA -> json.decodeFromString<List<GitHubReleaseDto>>(responseBody)
++            UpdateChannel.STABLE, UpdateChannel.BETA -> listOf(json.decodeFromString<GitHubReleaseDto>(responseBody))
+         }
+         return ReleaseSelector.eligibleReleases(releases, channel).firstNotNullOfOrNull { release ->
+             val asset = chooseBestApkAsset(release.assets, supportedAbis) ?: return@firstNotNullOfOrNull null
+diff --git a/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt b/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt
+index 9f8e1e0..d168aae 100644
+--- a/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt
++++ b/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt
+@@ -29,6 +29,7 @@ import co.touchlab.kermit.Logger
+ import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
+ import com.nuvio.app.features.autosync.AutoSyncMpvEngineController
+ import com.nuvio.app.features.autosync.IosAutoSyncMpvPlatform
++import com.nuvio.app.nuvigo.StudyNow
+ import kotlinx.cinterop.ExperimentalForeignApi
+ import kotlinx.cinterop.useContents
+ import kotlinx.coroutines.delay
+@@ -427,7 +428,7 @@ actual fun PlatformPlayerSurface(
+             },
+             interactive = false,
+         )
+-        StyledSubtitleOverlay(subtitleText, subtitleStyle)
++        if (!StudyNow.hidden) StyledSubtitleOverlay(subtitleText, subtitleStyle)
+         
+         if (useNativeController) {
+             var isPlayingLocal by remember { mutableStateOf(playWhenReady) }
+diff --git a/iosApp/iosApp/Info.plist b/iosApp/iosApp/Info.plist
+index a924ad0..f4e5f23 100644
+--- a/iosApp/iosApp/Info.plist
++++ b/iosApp/iosApp/Info.plist
+@@ -44,6 +44,7 @@
+ 			<key>CFBundleURLSchemes</key>
+ 			<array>
+ 				<string>nuvio</string>
++				<string>nuvigo</string>
+ 				<string>stremio</string>
+ 			</array>
+ 		</dict>
+diff --git a/iosApp/iosApp/Player/MPVPlayerBridge.swift b/iosApp/iosApp/Player/MPVPlayerBridge.swift
+index 37a1a77..5b98d8c 100644
+--- a/iosApp/iosApp/Player/MPVPlayerBridge.swift
++++ b/iosApp/iosApp/Player/MPVPlayerBridge.swift
+@@ -577,6 +577,7 @@ final class MPVPlayerViewController: UIViewController {
+         mpv_observe_property(mpv, 0, "aid", MPV_FORMAT_INT64)
+         mpv_observe_property(mpv, 0, "sid", MPV_FORMAT_INT64)
+         mpv_observe_property(mpv, 0, "sub-text", MPV_FORMAT_STRING)
++        StudyNow.shared.onHidden = { [weak self] _ in self?.updateStyledSubtitle() }
+ 
+         mpv_set_wakeup_callback(mpv, { ctx in
+             let vc = unsafeBitCast(ctx, to: MPVPlayerViewController.self)
+@@ -1014,10 +1015,12 @@ final class MPVPlayerViewController: UIViewController {
+         guard mpv != nil else { return }
+         let codec = getString("current-tracks/sub/codec") ?? ""
+         let styled = usesStyledSubtitles && SubtitleRendering.shared.supportsTextOverlay(codec: codec)
+-        if styled != styledSubtitleVisible {
+-            setStringProperty("sub-visibility", styled ? "no" : "yes")
+-            styledSubtitleVisible = styled
++        let away = styled || StudyNow.shared.hidden
++        if away != styledSubtitleVisible {
++            setStringProperty("sub-visibility", away ? "no" : "yes")
++            styledSubtitleVisible = away
+         }
++        StudyNow.shared.show(text: getString("sub-text") ?? "")
+         let text = styled ? (getString("sub-text") ?? "") : ""
+         if text != lastSubtitleText {
+             lastSubtitleText = text

@@ -6,6 +6,8 @@
   const study = (globalThis.NuvigoTV ??= {});
   const STORE = "nuvigo.study";
   const SECTION = "nuvigo";
+  const phone = Boolean(study.phone); // the app for phones: it is touched, and has no remote
+  const here = (study.here = phone ? "phone" : "TV");
   const yes = (study.onOff = [[true, "On"], [false, "Off"]]); // drawn as a switch
 
   // What left and right pass over, to show what is meant.
@@ -14,13 +16,13 @@
   const EXPLAINED = { key: "explainedIn", title: "Explained in", about: "The language of the dictionaries below", get values() { return study.explainedIn(); } };
   const OPTIONS = [
     { group: "Choosing words" },
-    { key: "button", title: "Button on the remote", about: "Marks the first word of the subtitle", values: [["up", "Up"], ["down", "Down"], ["off", "None"]] },
-    { key: "start", title: "Start with", about: "The word that is marked first", values: [["first", "The first word"], ["rare", "The rarest word"]] },
-    { key: "skip", title: () => (study.learned() === "ja" ? "Skip particles" : "Skip small words"), about: () => `Left and right pass over ${SMALL[study.learned()]} and the like`, values: yes },
+    { key: "button", title: "Button on the remote", about: "Marks the first word of the subtitle", values: [["up", "Up"], ["down", "Down"], ["off", "None"]], when: () => !phone },
+    { key: "start", title: "Start with", about: "The word that is marked first", values: [["first", "The first word"], ["rare", "The rarest word"]], when: () => !phone },
+    { key: "skip", title: () => (study.learned() === "ja" ? "Skip particles" : "Skip small words"), about: () => `Left and right pass over ${SMALL[study.learned()]} and the like`, values: yes, when: () => !phone },
     { key: "pause", title: "Pause the video", about: "Otherwise it goes on while you look up words, and your line moves up for the next one", values: yes },
     { key: "again", title: "Play the line again", about: "After looking up a word, the video goes back to the start of the line", values: yes, when: () => study.settings.pause },
-    { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]] },
-    { action: "phone", title: "Connect a phone", about: "Shows a code to scan", when: () => study.settings.pointer === "phone" },
+    { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]], when: () => !phone },
+    { action: "phone", title: "Connect a phone", about: "Shows a code to scan", when: () => !phone && study.settings.pointer === "phone" },
     { group: "Two subtitles" },
     { key: "second", title: "Second subtitle", about: "The same line in another language, at the other end of the picture", values: yes },
     { key: "secondLanguage", title: "Its language", values: [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]], when: () => study.settings.second },
@@ -92,7 +94,7 @@
     },
 
     dictionaries() {
-      const rows = [{ id: "add", title: "Add dictionaries", about: "Yomitan files, from a phone or a computer", act: () => void study.showAdd() }];
+      const rows = [{ id: "add", title: "Add dictionaries", about: phone ? "Yomitan files (.zip) on this phone" : "Yomitan files, from a phone or a computer", act: () => void study.showAdd() }];
       const offers = study.freeDictionaries();
       if (!own().length) rows.unshift({ info: `There are no dictionaries for ${study.language().name} yet`, about: `Words can be looked up as soon as there is one. ${offers[0].id} below is free and a good start.` }, LEARN);
       const row = (d) => ({ id: `one:${d.key}`, title: d.id, about: describe(d), value: d.on ? "On" : "Off", to: "one", dictionary: d.key });
@@ -100,6 +102,7 @@
         const some = own().filter((d) => d.kind === kind);
         if (some.length) rows.push({ group }, ...some.map(row));
       }
+      for (const item of study.coming ?? []) rows.splice(rows.findIndex((r) => r.id === "add") + 1, 0, { info: item.id, about: item.problem || `${Math.round((item.share ?? 0) * 100)} %` });
       const missing = offers.filter((f) => f.share !== undefined || !list().some((d) => d.id === f.id));
       // Those for other languages wait here until that language is learned again.
       const others = list().filter((d) => !study.fits(d));
@@ -111,7 +114,7 @@
         }
       }
       const large = study.largeDictionary();
-      if (large && !own().some((d) => d.id === large.id)) rows.push({ info: large.id, about: `${large.about}. It is too large for the TV to download. "Add dictionaries" shows a page for your computer, which has it` });
+      if (large && !own().some((d) => d.id === large.id)) rows.push({ info: large.id, about: `${large.about}. ${phone ? "It is too large for most phones" : `It is too large for the TV to download. "Add dictionaries" shows a page for your computer, which has it`}` });
       if (others.length) rows.push({ group: "For other languages" }, ...others.map(row));
       return rows;
     },
@@ -133,8 +136,8 @@
       }
       rows.push({
         id: "delete",
-        title: view.sure ? "Press OK again to delete it" : "Delete",
-        about: "It is taken off the TV",
+        title: view.sure ? (phone ? "Tap again to delete it" : "Press OK again to delete it") : "Delete",
+        about: `It is taken off the ${here}`,
         act: () => {
           if (!view.sure) return void (view.sure = true);
           go("dictionaries");
@@ -382,6 +385,7 @@
           return `<div class="nuvigo-row${on ? " on" : ""}"><div><b>${study.escape(option.title)}</b>${about}</div>${value}</div>`;
         })
         .join("");
+    if (phone) return study.panelDrawn(panel.node, panel.rows, view.page);
     const row = panel.node.querySelector(".nuvigo-row.on");
     if (panel.at) row?.scrollIntoView({ block: "nearest" });
     else panel.node.scrollTop = 0;
@@ -433,6 +437,15 @@
       }
       draw();
       return true;
+    },
+    /** A finger on a row, on its − or + (`step`), or on a value in its list (`value`). */
+    tap(at, { step = 0, value } = {}) {
+      if (!panel.rows?.[at]) return;
+      if (at !== panel.at) view.sure = false;
+      panel.at = at;
+      if (value !== undefined) study.set(panel.rows[at].key, value);
+      if (value !== undefined) draw();
+      else study.panel.key({ keyCode: step < 0 ? 37 : step > 0 ? 39 : 13 });
     },
   };
 

@@ -8,6 +8,8 @@ package com.nuvio.tv.nuvigo
 internal object StudyLines {
     private class Line(val start: Long, val end: Long, val text: String)
 
+    /** The styled file of an addon that a phone shows. */
+    const val STYLED = "styled"
     private const val MOST = 6000
     private val tracks = HashMap<String, LinkedHashMap<String, Line>>()
 
@@ -31,6 +33,15 @@ internal object StudyLines {
             val text = sample.substring(time.range.last + 1).substringAfter('\n', "")
             keep(track.orEmpty(), start, start + ms(time.groupValues[2]), clean(text.trimEnd('\u0000')))
         }
+    }
+
+    /** What the phone's player makes of a plain line, which has no marks any more. */
+    fun text(track: String?, start: Long, duration: Long, text: String) = keep(track.orEmpty(), start, start + duration, tidy(text))
+
+    /** A styled line as the phone's reader hands it over: `Dialogue: 0:00:00:00,0:00:02:50,` with its duration, and then as in [add]. */
+    fun dialogue(track: String?, start: Long, line: String) {
+        val (_, length, data) = line.trimEnd('\u0000', '\r', '\n').split(',', limit = 3)
+        keep(track.orEmpty(), start, start + ms(length.substringBeforeLast(':') + "." + length.substringAfterLast(':')), styled(data))
     }
 
     private fun keep(track: String, start: Long, end: Long, text: String?) {
