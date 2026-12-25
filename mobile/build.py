@@ -135,7 +135,7 @@ def names(folder):
     # An app of its own, next to Nuvio.
     change(folder / "androidApp/build.gradle.kts", (r'applicationId = "com\.nuvio\.app"', 'applicationId = "com.nuvigo.app"'), (r"com\.nuviodebug\.com", "com.nuvigo.app.debug"))
     change(folder / "iosApp/iosApp.xcodeproj/project.pbxproj", (r"PRODUCT_BUNDLE_IDENTIFIER = com\.nuvio\.(app|media)\b", "PRODUCT_BUNDLE_IDENTIFIER = com.nuvigo.app"))
-    change(folder / "iosApp/iosApp/Info.plist", (r"<dict>\n", "<dict>\n\t<key>CFBundleDisplayName</key>\n\t<string>Nuvigo</string>\n"))
+    change(folder / "iosApp/iosApp/Info.plist", (r'(<plist version="1.0">\n<dict>\n)', "\\1\t<key>CFBundleDisplayName</key>\n\t<string>Nuvigo</string>\n"))
 
 
 def number(folder, tag, count):
