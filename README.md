@@ -12,7 +12,17 @@ Japanese, Chinese, English, French, German and Spanish. Point at a word in the s
 [![All settings](https://img.shields.io/badge/All_settings-1D1836?style=for-the-badge)](assets/default-config.toml)
 
 [![Version](https://img.shields.io/github/v/release/rotero08/nuvigo?style=flat-square&label=version&labelColor=1D1836&color=FF5468)](https://github.com/rotero08/nuvigo/releases)
-![Linux, Windows, macOS](https://img.shields.io/badge/Linux_%C2%B7_Windows_%C2%B7_macOS-1D1836?style=flat-square)
+[![Linux, Windows, macOS](https://img.shields.io/badge/Linux_%C2%B7_Windows_%C2%B7_macOS-1D1836?style=flat-square)](#install)
+[![Android, iPhone, iPad](https://img.shields.io/badge/Android_%C2%B7_iPhone_%C2%B7_iPad-1D1836?style=flat-square)](#on-phones)
+[![Samsung, LG, Android TV, Fire TV](https://img.shields.io/badge/Samsung_%C2%B7_LG_%C2%B7_Android_TV_%C2%B7_Fire_TV-1D1836?style=flat-square)](#on-a-samsung-tv)
+
+**On your phone, get it with**
+
+<a href="https://rotero08.github.io/nuvigo/obtainium/"><img src=".github/assets/badges/obtainium.png" height="40" alt="Get it on Obtainium"></a>
+<a href="https://komistore.app/app/?repo=rotero08/nuvigo"><img src=".github/assets/badges/komi-store.png" height="40" alt="Get it on Komi Store"></a>
+<a href="https://altstore.io/source/github.com/rotero08/nuvigo/releases/download/phones/altstore.json"><img src=".github/assets/badges/altstore.png" height="40" alt="Download on AltStore"></a>
+<a href="https://rotero08.github.io/nuvigo/iphone/#sidestore"><img src=".github/assets/badges/sidestore.png" height="40" alt="Add to SideStore"></a>
+<a href="https://rotero08.github.io/nuvigo/iphone/#feather"><img src=".github/assets/badges/feather.png" height="40" alt="Add to Feather"></a>
 
 <br>
 
