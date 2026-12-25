@@ -233,6 +233,11 @@ impl Player {
                     state.context = Default::default();
                 }
                 self.tracks_changed(app).await;
+                let slot = if name == "sid" { Slot::Primary } else { Slot::Secondary };
+                if let Some(track) = data.as_i64() {
+                    let (player, app) = (self.clone(), app.clone());
+                    tokio::spawn(async move { player.ask_line(&app, slot, track).await });
+                }
             }
             "track-list" => {
                 let mut tracks: Vec<Track> = data.as_array().into_iter().flatten().filter_map(track).collect();
@@ -258,6 +263,22 @@ impl Player {
             "sub-visibility" | "secondary-sub-visibility" => self.keep_native_hidden(app).await,
             "time-pos" => self.maybe_stop(&config, data.as_f64()).await,
             _ => {}
+        }
+    }
+
+    /// Asks for the line of a track that was just chosen. During a pause mpv may read it only after it has told that
+    /// the text changed, and then it says nothing until the video goes on.
+    async fn ask_line(self: &Arc<Self>, app: &Arc<App>, slot: Slot, track: i64) {
+        for wait in [300, 1000, 3000] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            let Some(text) = self.mpv.get(&format!("{}sub-text", slot.prefix())).await else { continue };
+            {
+                let state = self.state.lock().unwrap();
+                if !state.paused || state.selected[slot as usize] != Some(track) {
+                    return;
+                }
+            }
+            self.line_changed(app, &app.config(), slot, &text).await;
         }
     }
 
