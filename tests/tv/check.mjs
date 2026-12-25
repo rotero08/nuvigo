@@ -292,9 +292,11 @@ const parts = {
     const { tv } = check;
     const asked = [];
     const time = (s) => new Date(s * 1000).toISOString().slice(11, 23);
+    let late = 0; // seconds in the video whose piece never comes
     const service = createServer((ask, answer) => {
       const q = new URL(ask.url, "http://x").searchParams;
       const [from, to] = [Number(q.get("startSeconds")), Number(q.get("endSeconds"))];
+      if (late && from === late) return;
       asked.push([ask.url.split("?")[0], q.get("trackOrdinal"), from, to, q.get("url")]);
       const lines = Array.from({ length: 300 }, (_, i) => [i * 4 + 1, `Inside, line ${i + 1}.`]).filter(([at]) => at + 3 > from && at < to);
       answer.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
@@ -311,7 +313,7 @@ const parts = {
       check.ok("the track in the file is taken, not the one of the addon", await said("Inside, line 1."), await tv.js("NuvigoTV.second.title"));
       await sleep(700);
       const [first, next] = asked;
-      check.ok("a short piece of the file is read first, and then the one after it", first[0] === "/embedded-text" && first[1] === "1" && first[2] <= 1 && first[3] - first[2] === 20 && first[4].endsWith("/video.mkv") && next?.[2] === first[3] && next[3] - next[2] === 60 && asked.length === 2, asked);
+      check.ok("a short piece of the file is read first, and then the one after it", first[0] === "/embedded-text" && first[1] === "1" && first[2] <= 1 && first[3] - first[2] === 15 && first[4].endsWith("/video.mkv") && next?.[2] === first[3] && next[3] - next[2] === 60 && asked.length === 2, asked);
       await tv.js("__tv.at = 601300; __tv.since = Date.now(); 0");
       check.ok("after a jump the piece there is read", (await said("Inside, line 151.")) && asked[2][2] === 601, asked);
       await sleep(1200);
@@ -320,6 +322,11 @@ const parts = {
       check.ok("the next one is there already, and nothing is read again", (await said("Inside, line 157.", 1)) && before === 4 && asked.length === 4, asked);
       await tv.js("__tv.at = 661300; __tv.since = Date.now(); 0");
       check.ok("lines go on over the ends of the pieces", (await said("Inside, line 166.", 1)) && (await sleep(800), asked.length === 5) && asked[4][2] === asked[3][3], asked);
+      late = 901;
+      await tv.js("__tv.at = 901300; __tv.since = Date.now(); 0");
+      await sleep(1000);
+      await tv.js("__tv.at = 1001300; __tv.since = Date.now(); 0");
+      check.ok("a piece that does not come holds up nothing after the next jump", await said("Inside, line 251.", 2), asked);
     } finally {
       service.close();
       service.closeAllConnections();

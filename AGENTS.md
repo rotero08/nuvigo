@@ -64,7 +64,7 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 
 `tv/` makes Nuvigo for Samsung TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, and dictionaries that the user adds.
 
-- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick.
+- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests.
 - `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js`, `menu.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
 - `tv/app/convert.js` makes a small dictionary from a Yomitan file: explanations without examples, in packed blocks. It runs on the page that the TV shows to a phone or a computer (`add.html`), and in a worker on the TV for the free ones. `store.js` keeps the result in IndexedDB, where it outlives updates, and `dictionary.js` looks words up in whichever are there. The format is described at the top of `convert.js`. A change in it needs a way for dictionaries that are on a TV already.
 - `second.js` reads and draws the second subtitle, and `menu.js` puts it into Nuvio's own menu: while "Second" is marked there, Nuvio's functions for the menu get our answers, and only during a key or a drawing. Words belong to the subtitle that is chosen: the main one, or the second one when only that is Japanese.
@@ -87,11 +87,14 @@ The stand-in is `chrome-headless-shell` 120, the TV's own version, from Chrome f
 
 A video that is played on a real TV lands in "Continue watching" of the account, whatever ID it has. Tests there first replace `watchProgressRepository.saveProgress` with a function that does nothing.
 
+**Measure with a video of your own**, served by this computer, and never again and again with a stream of the user. After many tests and a version that read whole subtitle tracks ahead, a video server refused connections from here while it was up elsewhere. So nothing reads a track ahead of its window. `scripts/test-embedded-text-requests.mjs`, which the fourth patch brings, counts the requests.
+
 What a TV does and the stand-in may not show:
 
 - The player starts only at key pictures, and takes the next one after the place that it is asked for. With ten seconds between them, "ten seconds back" can end where it began, so `avplayJumps.js` asks further back.
 - After a jump it waits until `PLAYER_BUFFER_FOR_RESUME` is full, ten seconds of video by default. The value counts only when it is set before `prepareAsync`, and the TV keeps it for later videos and starts of the app. How far it reads ahead does not depend on it.
 - Its list of tracks does not say where in the file they are. `getEmbeddedSubtitleTrackForAvPlayTrack` finds the one in Nuvio's own list, a few seconds after the start.
+- Subtitles inside of a file are read by Nuvio's service on the TV, one request for each line. Addresses of addons forward to the file, and the service competes with the player for the connection, so each request that is saved counts.
 - Subtitles from inside a file come once, with their time and a zero at the end, and that time goes on during a pause.
 - An app that runs already gets a new link without an `appcontrol` event.
 - Class names without `nuvigo-` meet Nuvio's own styles.

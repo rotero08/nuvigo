@@ -6,9 +6,9 @@
 (() => {
   "use strict";
   const study = (globalThis.NuvigoTV ??= {});
-  // Seconds of a file that are read at once. The service reads the whole video of that time for it, so the first
-  // piece is short, to be there soon, and none is read twice.
-  const FIRST = 20;
+  // Seconds of a file that are read at once. The service asks for each line on its own, and reads just what is asked
+  // for up to a minute. So the first piece is short, to be there soon.
+  const FIRST = 15;
   const PIECE = 60;
   const AHEAD = 30;
   const AGAIN = 15000; // after a failure in the middle of a video
@@ -19,7 +19,7 @@
 
   let player = null;
   // `choice` is a track that somebody has chosen, and `delay` are milliseconds, later when above zero.
-  const now = { video: "", id: "", language: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: false, wait: 0, failed: new Set(), choice: null, since: 0, delay: 0 };
+  const now = { video: "", id: "", language: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: null, wait: 0, failed: new Set(), choice: null, since: 0, delay: 0 };
   study.second = now;
 
   const number = (value) => (value === null || value === undefined || value === "" ? NaN : Number(value));
@@ -80,7 +80,7 @@
     clearTimeout(now.screen?.htmlSubtitleRenderTimer);
     if (now.screen) now.screen.htmlSubtitleCues = [];
     now.node?.remove();
-    Object.assign(now, { id: "", language: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: false, wait: 0 });
+    Object.assign(now, { id: "", language: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: null, wait: 0 });
     document.documentElement.classList.remove("nuvigo-original-top");
   }
 
@@ -154,15 +154,17 @@
   async function load(seconds) {
     const { id, source } = now;
     const more = seconds >= now.start && seconds < now.end;
-    now.loading = true;
+    const piece = { from: more ? now.end : Math.floor(seconds), to: more ? now.end + PIECE : Math.floor(seconds) + FIRST };
+    now.loading = piece;
     try {
-      const piece = await (more ? read(source, now.end, PIECE) : read(source, Math.floor(seconds), FIRST));
-      if (now.id !== id) return;
-      Object.assign(now, { start: more ? now.start : piece.start, end: piece.end, loading: false });
-      if (!show(piece.body, more) && source.url) throw new Error("the subtitle is empty");
+      const got = await read(source, piece.from, piece.to - piece.from);
+      if (now.loading !== piece) return;
+      Object.assign(now, { start: more ? now.start : got.start, end: got.end });
+      if (!show(got.body, more) && source.url) throw new Error("the subtitle is empty");
+      now.loading = null;
     } catch (error) {
-      if (now.id !== id) return;
-      now.loading = false;
+      if (now.loading !== piece) return;
+      now.loading = null;
       now.wait = Date.now() + AGAIN;
       // One that has worked can fail for a moment. Another one is taken when it never has.
       if (now.end > 0 && !source.url) return;
@@ -209,7 +211,9 @@
     apart();
     const seconds = Math.max(0, (Number(player.getPlaybackCurrentSeconds?.()) || 0) - now.delay / 1000);
     const inside = seconds >= now.start && seconds < now.end;
-    if (now.loading || Date.now() < now.wait) return;
+    // After a jump the piece on its way can be the wrong one, and nobody waits for that.
+    const coming = now.loading && (now.source.url || inside || (seconds >= now.loading.from && seconds < now.loading.to));
+    if (coming || Date.now() < now.wait) return;
     if (!inside || seconds > now.end - AHEAD) return void load(seconds);
   }
 
