@@ -139,13 +139,10 @@ async function words(kind) {
   ok(`${kind}: OK goes on with the video`, true);
 }
 
-/** OK that stays down for a while. `input` lets it go at once unless this Android knows --duration, and then the console of the virtual TV does it. */
+/** OK that stays down for a while. `input` lets it go at once, so the test build's window does it. */
 async function hold(ms) {
-  const help = spawnSync("adb", ["shell", "input"], { encoding: "utf8", timeout: 30000 });
-  if (/--duration/.test(`${help.stdout}${help.stderr}`)) return void adb("shell", "input", "keyevent", "--duration", String(ms), "DPAD_CENTER");
-  console.log("      the console holds the key:", adb("emu", "event", "send", "EV_KEY:28:1", "EV_SYN:0:0").trim());
+  adb("shell", "am", "broadcast", "-a", "nuvigo.hold", "--ei", "ms", String(ms));
   await sleep(ms);
-  adb("emu", "event", "send", "EV_KEY:28:0", "EV_SYN:0:0");
 }
 
 /** Cards in the real AnkiDroid, in a new collection. ANKI is its package. */
@@ -173,12 +170,14 @@ async function anki() {
   await sleep(6000);
   press("DPAD_UP");
   await until(OPEN, 5, "the words after Up");
+  await js("globalThis.heard = []; { const { key } = Nuvigo; Nuvigo.key = (...all) => (heard.push(all.join(' ')), key(...all)); } 0");
   for (const [end, what] of [["now", "holding OK makes a card"], ["already", "AnkiDroid has it, and it is not added twice"]]) {
     await hold(900);
-    await until("document.querySelector('.nuvigo-said')", 15, "the word about the card").catch(() => {});
+    await until("document.querySelector('.nuvigo-said')", 25, "the word about the card").catch(() => {});
     const said = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
     picture(`anki-${end}`);
     ok(`anki: ${what}`, said.includes(`Anki ${end}`), said);
+    console.log("      keys that the page heard:", await js("heard.splice(0).join(', ')"));
     await sleep(3000);
   }
   ok("anki: the popup stays open", await js(OPEN));

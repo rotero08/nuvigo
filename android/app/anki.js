@@ -4,6 +4,7 @@
   const study = globalThis.NuvigoTV;
   const OWN = "Nuvigo"; // the deck and the note type that are made when they are chosen and not there
   const HOLD = 450; // milliseconds
+  const PATIENCE = 20000; // milliseconds. AnkiDroid may have to start first
   const waiting = new Map();
   let last = 0;
   let known = null; // what AnkiDroid has: { installed, allowed, decks, notes }
@@ -12,7 +13,9 @@
     new Promise((done, fail) => {
       last += 1;
       waiting.set(last, (answer) => (answer.error ? fail(new Error(answer.error)) : done(answer)));
-      NuvigoApp.anki(last, JSON.stringify({ action, ...more }));
+      const own = last;
+      setTimeout(() => globalThis.Nuvigo.answer(own, { error: "AnkiDroid does not answer" }), PATIENCE);
+      NuvigoApp.anki(own, JSON.stringify({ action, ...more }));
     });
   globalThis.Nuvigo.answer = (id, answer) => {
     waiting.get(id)?.(answer);
