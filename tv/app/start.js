@@ -22,5 +22,6 @@
     part("pointer", study.startPointer);
     part("words", () => study.startWords());
     part("second", study.startSecond);
+    part("menu", study.startMenu);
   }, 60);
 })();
