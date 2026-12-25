@@ -95,6 +95,12 @@ try {
   await tv.picture("card");
   await hold();
   ok("the same word is not added twice", (await tv.js(`document.querySelector(".nuvigo-said")?.textContent`)) === "食べる is in Anki already");
+  await tv.js(`{ const { anki } = NuvigoApp, wait = setTimeout; NuvigoApp.anki = () => {}; globalThis.setTimeout = (f, ms) => wait(f, ms === 20000 ? 50 : ms); globalThis.back = () => { NuvigoApp.anki = anki; globalThis.setTimeout = wait; }; } 0`);
+  await hold();
+  const silent = await tv.js(`document.querySelector(".nuvigo-said")?.textContent`);
+  await tv.js("back(); 0");
+  await hold();
+  ok("an AnkiDroid that does not answer is told, and the next card works", silent === "No card: AnkiDroid does not answer" && (await tv.js(`document.querySelector(".nuvigo-said")?.textContent`)) === "食べる is in Anki already", silent);
   await press("ok");
   ok("a short OK still goes on", await state("!s.open"));
   await tv.js(`Nuvigo.line(""); 0`);
