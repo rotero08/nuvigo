@@ -44,6 +44,7 @@ class Program:
         self.environment = {
             **os.environ, "PATH": f"{home}/bin:{os.environ['PATH']}", "HOME": str(home / "home"), "STUDY_TOOLS_HOME": str(home), "STUDY_TOOLS_ALONE": "1",
             "STUDY_TOOLS_GITHUB": f"http://127.0.0.1:{self.site.port}", "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "STUDY_TOOLS_TRACKERS": f"http://127.0.0.1:{standins.Trackers().port}",
         }
         for name in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
             self.environment.pop(name, None)

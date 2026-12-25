@@ -72,5 +72,70 @@
     if (study.settings.phoneKey) service("stop").catch(() => {});
   };
 
+  // ---- The code for such a page, and what to do with it ----
+
+  let screen = null;
+  study.addOpen = () => Boolean(screen);
+
+  function close() {
+    const own = screen;
+    screen = null;
+    own.node.remove();
+    removeEventListener("keydown", key, true);
+    if (study.settings.pointer === "phone" && !own.busy()) study.pointerChanged();
+    study.redraw?.();
+    own.after?.();
+  }
+
+  function key(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if ([13, 10009, 461, 27, 8].includes(event.keyCode) && !event.repeat) close();
+  }
+
+  async function serve(own) {
+    const wanted = () => screen === own || own.busy();
+    const { long, short } = await study.showPage({
+      html: own.html,
+      async answer(body, path) {
+        // The page for the pointer is still open on the phone.
+        if (!path.endsWith("/add")) return { words: [] };
+        own.last = Date.now();
+        return own.answer(body, own.say);
+      },
+      wait: () => (wanted() ? (Date.now() - own.last < 3000 ? 15 : 250) : null),
+      lost: () => setTimeout(() => wanted() && serve(own).catch(() => {}), 1000),
+    });
+    if (screen !== own) return;
+    own.node.querySelector(".nuvigo-address").textContent = short;
+    await study.drawCode(own.node.querySelector("canvas"), long);
+  }
+
+  /**
+   * Shows the code of `html`, with a title, steps and a small text. One of them has the class `nuvigo-address`.
+   * `answer(message, say)` gets what the page sends, and `say` writes on the TV. `busy()` keeps the page when this is
+   * closed, and `after` runs then.
+   */
+  study.showCode = async ({ title, steps, small = "", html, answer, busy = () => false, after }) => {
+    if (screen) return;
+    const node = study.make("div", "nuvigo-code nuvigo-add", document.body);
+    const say = (text) => (node.querySelector(".nuvigo-said").textContent = text);
+    const own = (screen = { node, html, answer, busy, after, say, last: 0 });
+    addEventListener("keydown", key, true);
+    node.innerHTML = `<div>
+      <canvas width="460" height="460"></canvas>
+      <div>
+        <h2>${title}</h2>
+        <ol>${steps.map((step) => `<li>${step}</li>`).join("")}</ol>
+        <p class="nuvigo-said"></p>
+        <small>${small}</small>
+      </div></div>`;
+    try {
+      await serve(own);
+    } catch (error) {
+      say(`The TV cannot show the page right now: ${error?.message ?? error}`);
+    }
+  };
+
   study.drawCode = (canvas, address) => study.shared("core/qr/qrCodeGenerator").QrCodeGenerator.generate(canvas, address, 460);
 })();

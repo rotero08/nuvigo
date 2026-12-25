@@ -7,7 +7,7 @@ import socketserver
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import files
 
@@ -105,6 +105,70 @@ class Anki:
             self.browsed.append(params["query"])
             return []
         raise ValueError(f"unsupported action {action}")
+
+
+class Trackers:
+    """NihongoTracker, AniList and the two services that know which episode is which. It keeps what it gets."""
+
+    KEY, TOKEN = "test-key", "test-token"
+
+    def __init__(self):
+        # The logs by the name that each came with, and the user's list on AniList.
+        self.logs, self.list, self.down, self.sent = {}, {}, False, []
+        outer = self
+
+        class Handler(Server):
+            def say(self, status, data):
+                text = json.dumps(data).encode()
+                self.send_response(status)
+                for name, value in {"Content-Type": "application/json", "Content-Length": len(text), "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}.items():
+                    self.send_header(name, str(value))
+                self.end_headers()
+                self.wfile.write(text)
+
+            def do_GET(self):
+                path, asked = urlparse(self.path).path, parse_qs(urlparse(self.path).query)
+                if path == "/nihongotracker/users/me":
+                    good = self.headers["X-API-Key"] == outer.KEY
+                    return self.say(200 if good else 401, {"username": "tester"} if good else {"message": "no"})
+                if path.startswith("/nihongotracker/media/movie/m129"):
+                    return self.say(200, {"contentId": "m129", "title": {"contentTitleNative": "映画", "contentTitleEnglish": "Film"}, "runtime": 125})
+                if path == "/arm/imdb":
+                    # A series of two seasons, and nothing else is anime.
+                    return self.say(200, [{"anilist": n, "media": "TV", "thetvdb-season": n - 100} for n in (101, 102)] if asked["id"] == ["tt0000001"] else [])
+                if path == "/arm/themoviedb":
+                    return self.say(200, [])
+                if path == "/anizip/mappings":
+                    number = int(asked["anilist_id"][0])
+                    return self.say(200, {"episodes": {str(n): {"seasonNumber": number - 100, "episodeNumber": n} for n in range(1, 13)}})
+                self.say(404, {})
+
+            def do_POST(self):
+                request = json.loads(self.body())
+                if self.path == "/nihongotracker/logs":
+                    name = self.headers["Idempotency-Key"]
+                    outer.sent.append(name)
+                    if self.headers["X-API-Key"] != outer.KEY:
+                        return self.say(401, {"message": "no"})
+                    if outer.down:
+                        return self.say(503, {})
+                    return self.say(201, outer.logs.setdefault(name, request))
+                query, about = request["query"], request["variables"]
+                if ("mediaListEntry" in query or "mutation" in query or "Viewer" in query) and self.headers["Authorization"] != f"Bearer {outer.TOKEN}":
+                    return self.say(400, {"errors": [{"message": "Invalid token"}], "data": None})
+                if "Viewer" in query:
+                    return self.say(200, {"data": {"Viewer": {"name": "lister"}}})
+                if query.startswith("mutation"):
+                    outer.list.setdefault(about["mediaId"], {"progress": 0, "repeat": 0}).update({k: v for k, v in about.items() if k != "mediaId"})
+                    return self.say(200, {"data": {"SaveMediaListEntry": {"progress": about["progress"]}}})
+                number = about["id"]
+                entry = {
+                    "id": number, "episodes": 12, "duration": 24, "format": "TV", "status": "FINISHED", "title": {"native": f"作品{number - 100}", "romaji": f"Series {number - 100}", "english": None},
+                    "coverImage": {"large": "http://127.0.0.1/cover.jpg"}, "relations": {"edges": []}, "mediaListEntry": outer.list.get(number),
+                }
+                self.say(200, {"data": {"Media": entry}})
+
+        self.port = serve(Handler)
 
 
 class Site:

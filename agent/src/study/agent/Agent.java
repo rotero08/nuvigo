@@ -23,6 +23,7 @@ public final class Agent {
             StreamsTransformer streams = new StreamsTransformer();
             inst.addTransformer(streams, false);
             streams.start();
+            inst.addTransformer(new TrackingTransformer(), false);
             if (Backend.SETTINGS) {
                 SettingsTransformer settings = new SettingsTransformer();
                 inst.addTransformer(settings, false);

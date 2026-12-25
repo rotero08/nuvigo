@@ -57,6 +57,20 @@ const STREAMS: &[(&str, &str)] = &[
     ("com/nuvio/app/features/streams/StreamItem", "behaviorHints"),
     ("com/nuvio/app/features/streams/StreamParser", "parse"),
 ];
+/// The class that TrackingTransformer.java changes, and the ones that Watching.java reads.
+const TRACKING: &[(&str, &str)] = &[
+    ("com/nuvio/app/features/player/PlayerPlaybackSnapshot", "getDurationMs"),
+    ("com/nuvio/app/features/player/PlayerPlaybackSnapshot", "getPositionMs"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressPlaybackSession", "getContentType"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressPlaybackSession", "getEpisodeNumber"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressPlaybackSession", "getParentMetaId"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressPlaybackSession", "getPoster"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressPlaybackSession", "getSeasonNumber"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressPlaybackSession", "getTitle"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressPlaybackSession", "getVideoId"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressRepository", "flushPlaybackProgress"),
+    ("com/nuvio/app/features/watchprogress/WatchProgressRepository", "upsertPlaybackProgress"),
+];
 
 const BRIDGE_SOURCE: &str = "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/player/desktop/NativePlayerBridge.kt";
 const PAGE_SOURCE: &str = "composeApp/src/desktopMain/resources/player-ui/ (controls.html, controls.js)";
@@ -177,6 +191,14 @@ const NEEDS: &[Need] = &[
             the cards of Continue watching, and the player's search for the streams of an episode, to open videos with the last stream and to search ahead",
         ours: "agent/src/study/agent/StreamsTransformer.java, Streams.java, agent/streams/Ahead.kt",
         theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/ (StreamDestination.kt, features/streams/, features/player/PlayerSettingsRepository.kt, PlayerStreamsRepository.kt)",
+    },
+    Need {
+        name: "tracking",
+        vital: false,
+        expects: "the functions upsertPlaybackProgress and flushPlaybackProgress of WatchProgressRepository, with what plays, how far it is, and where the credits start \
+            in percent as a Double, to log what was watched in trackers",
+        ours: "agent/src/study/agent/TrackingTransformer.java, Watching.java, src/tracking/",
+        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/watchprogress/WatchProgressRepository.kt, features/player/PlayerScreenRuntimePlaybackActions.kt",
     },
 ];
 
@@ -304,6 +326,10 @@ fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, by_settings:
     streams.extend(without(STREAMS));
     if !streams.is_empty() {
         flags.push(Flag::new("streams", format!("missing: {}", streams.join(", "))));
+    }
+    let gone = without(TRACKING);
+    if !gone.is_empty() {
+        flags.push(Flag::new("tracking", format!("missing: {}", gone.join(", "))));
     }
     let pages: Vec<String> = jar.file_names().filter(|n| n.ends_with(".html")).map(String::from).collect();
     let Some(page) = pages.iter().find(|n| n.rsplit('/').next() == Some("controls.html")) else {
@@ -523,7 +549,7 @@ mod tests {
             ("player-ui/controls.js", b"chrome-hidden"),
         ];
         let mut changed_ones: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        for (class, part) in BRAND.iter().chain(STREAMS) {
+        for (class, part) in BRAND.iter().chain(STREAMS).chain(TRACKING) {
             changed_ones.entry(format!("{class}.class")).or_default().extend([&(part.len() as u16).to_be_bytes(), part.as_bytes()].concat());
         }
         let ours = || changed_ones.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
@@ -535,14 +561,15 @@ mod tests {
             ("com/nuvio/Rows.class", b"\x01\x00\x03row\x01\x00\x05(IZ)V"),
             ("ui/player.html", HTML),
         ];
-        let rest = ours().filter(|(name, _)| !name.contains("ComposableSingletons") && !name.ends_with("StreamParser.class"));
+        let rest = ours().filter(|(name, _)| !name.contains("ComposableSingletons") && !name.ends_with("StreamParser.class") && !name.ends_with("WatchProgressRepository.class"));
         let flags = look_into(&mut jar(&changed.iter().copied().chain(rest).collect::<Vec<_>>()), &format!("{used}com/nuvio/Slider\n class\n"), used);
-        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, brand, streams, page");
+        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, brand, streams, tracking, page");
         assert_eq!(flags.iter().filter(|f| f.vital()).count(), 2);
         assert_eq!(flags[4].found, "missing: com/nuvio/Rows.row, com/nuvio/Slider");
         assert_eq!(flags[5].found, "missing: Nuvio in com/nuvio/app/ComposableSingletons$MainKt");
         assert_eq!(flags[6].found, "missing: com/nuvio/Rows.row, parse in com/nuvio/app/features/streams/StreamParser");
-        assert_eq!(flags[7].found, "only ui/player.html");
+        assert!(flags[7].found.starts_with("missing: flushPlaybackProgress in com/nuvio/app/features/watchprogress/WatchProgressRepository"));
+        assert_eq!(flags[8].found, "only ui/player.html");
     }
 
     #[test]

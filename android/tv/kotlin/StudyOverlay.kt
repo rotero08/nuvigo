@@ -111,6 +111,16 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
             delay(80)
         }
     }
+    LaunchedEffect(loaded) {
+        if (!loaded) return@LaunchedEffect
+        var last: String? = null
+        while (true) {
+            val about = runCatching { watching(controller, now) }.getOrNull() ?: "null"
+            if (about != last) study.video(about)
+            last = about
+            delay(1000)
+        }
+    }
     val cue by controller.subtitleCueTracker.state.collectAsState()
     // While words are chosen the page draws the line at the same place, and always when the line is at the top. It
     // cannot draw pictures, and steps back when something of Nuvio's is over the video.
@@ -125,6 +135,30 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
     }
     AndroidView(factory = { view }, modifier = modifier)
 }
+
+/** What plays, for tracking.js: its names in Nuvio, and its length and the start of its outro. */
+private fun watching(controller: PlayerRuntimeController, ui: PlayerUiState): String? {
+    val time = controller.playbackTimeline.value
+    val show = controller.contentId
+    if (time.isLive || time.duration <= 0 || show.isNullOrBlank()) return null
+    val (season, episode) = controller.currentSeason to controller.currentEpisode
+    val seconds = time.duration / 1000.0
+    val outro = controller.skipIntervals.filter { it.type.lowercase() in OUTROS }.minOfOrNull { it.startTime }
+    val sound = ui.audioTracks.firstOrNull { it.index == ui.selectedAudioTrackIndex }?.language
+    return JSONObject()
+        .put("id", controller.currentVideoId?.takeIf { it.isNotBlank() } ?: "$show:${season ?: 0}:${episode ?: 0}")
+        .put("show", show)
+        .put("title", controller.contentName ?: ui.title)
+        .put("film", controller.contentType.equals("movie", ignoreCase = true) || episode == null)
+        .put("season", season ?: JSONObject.NULL)
+        .put("episode", episode ?: JSONObject.NULL)
+        .put("length", seconds)
+        .put("end", outro?.let { it / seconds } ?: JSONObject.NULL)
+        .put("sound", sound.orEmpty())
+        .toString()
+}
+
+private val OUTROS = setOf("outro", "ed", "mixed-ed", "ending", "credits", "movie-credits")
 
 private const val INSIDE = "inside " // of the file, before the name of the track
 

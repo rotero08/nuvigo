@@ -85,6 +85,8 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
             }
             open_file(url)?;
         }
+        "tracking" => return Ok(crate::tracking::describe(app)),
+        "track" => crate::tracking::by_hand(app, r["whole"] == true)?,
         "folder" => open_file(app.paths.inbox())?,
         "starter" => starter(app)?,
         "ocr" => return ocr(app, r).await,

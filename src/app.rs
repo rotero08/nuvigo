@@ -82,6 +82,7 @@ pub struct App {
     /// Since when something is tried out that is not in the file.
     preview: Mutex<Option<Instant>>,
     pub settings: settings::Memory,
+    pub tracking: crate::tracking::Tracking,
     /// Messages for every connected page.
     pub pages: broadcast::Sender<Arc<str>>,
     /// How many there are.
@@ -122,6 +123,7 @@ impl App {
             written: Notify::new(),
             preview: Mutex::default(),
             settings: settings::Memory::default(),
+            tracking: Default::default(),
             pages: broadcast::channel(512).0,
             connected: AtomicUsize::new(0),
             player: RwLock::new(None),
@@ -246,6 +248,7 @@ impl App {
             "subtitle-list": config.subtitle_list,
             "player": config.player,
             "keys": config.keys,
+            "tracking": {"button": config.tracking.button},
             "anki": {"enabled": config.anki.enabled, "profile": config.anki.profile},
             "hidden": *self.hidden.lock().unwrap(),
             "ocr": !config.ocr.command.is_empty(),

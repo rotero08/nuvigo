@@ -124,8 +124,12 @@ def last():
     since = time.monotonic()
     nuvio.click("Alpha 720p")
     plays("the chosen stream plays", since, "Alpha/ck1:1:1/720p")
+    log = nuvio.mod / "data" / "log.txt"
+    known = lambda: log.read_text(encoding="utf-8").count("tracking: another video plays")
+    check("Nuvio says what is watched, for the trackers", until(lambda: known() == 1, 6), known)
     leave()
     plays("the next episode plays from the same kind", episode(2), "Alpha/ck1:1:2/720p")
+    check("and says when it is another episode", until(lambda: known() == 2, 6), known)
     leave()
     since = episode(2)
     plays("a video that was open plays again", since, "Alpha/ck1:1:2/720p")

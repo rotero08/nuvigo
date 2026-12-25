@@ -34,6 +34,8 @@ choice!(ImageFormat { Jpg, Webp, Png });
 choice!(AudioFormat { Mp3, Opus, Ogg, M4a, Flac, Wav });
 choice!(Encoder { Auto, Mpv, Ffmpeg });
 choice!(UpdateMode { Auto, Notify, Off });
+choice!(LogAt { Outro, Percent });
+choice!(LoggedTime { Watched, Episode });
 
 macro_rules! section {
     ($(#[$meta:meta])* $name:ident { $($(#[$about:meta])* $field:ident : $type:ty),+ $(,)? }) => {
@@ -51,6 +53,7 @@ section!(Config {
     subtitle_list: SubtitleList,
     player: Player,
     streams: Streams,
+    tracking: Tracking,
     keys: BTreeMap<String, KeyValue>,
     audio: Audio,
     anki: Anki,
@@ -146,6 +149,9 @@ section!(SubtitleList { side: Side, width: f64, text_size: f64, timestamps: bool
 
 section!(Player { hide_pause_screen: bool, button: bool, settings_button: bool });
 section!(Streams { search_ahead: bool });
+section!(Tracking { at: LogAt, percent: f64, button: bool, nihongotracker: NihongoTracker, anilist: AniList });
+section!(NihongoTracker { enabled: bool, key: String, time: LoggedTime, japanese_sound: bool, private: bool });
+section!(AniList { enabled: bool, token: String });
 
 /// One key, several keys, or the table of keys that run mpv commands, in the order of the file.
 #[derive(Clone, Debug, Serialize, Deserialize)]

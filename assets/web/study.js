@@ -54,6 +54,7 @@ const ICONS = {
   list: '<path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20M4.2 6.5h.01M4.2 12h.01M4.2 17.5h.01"/>',
   player: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10.2 9.2 4.6 2.8-4.6 2.8z"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M10.3 4.6a1.8 1.8 0 0 1 3.4 0 1.8 1.8 0 0 0 2.6 1.1 1.8 1.8 0 0 1 2.4 2.4 1.8 1.8 0 0 0 1.1 2.6 1.8 1.8 0 0 1 0 3.4 1.8 1.8 0 0 0-1.1 2.6 1.8 1.8 0 0 1-2.4 2.4 1.8 1.8 0 0 0-2.6 1.1 1.8 1.8 0 0 1-3.4 0 1.8 1.8 0 0 0-2.6-1.1 1.8 1.8 0 0 1-2.4-2.4 1.8 1.8 0 0 0-1.1-2.6 1.8 1.8 0 0 1 0-3.4 1.8 1.8 0 0 0 1.1-2.6 1.8 1.8 0 0 1 2.4-2.4 1.8 1.8 0 0 0 2.6-1.1Z"/>',
+  log: '<circle cx="12" cy="12" r="8.2"/><path d="m8.3 12.3 2.6 2.6 4.9-5.4"/>',
   update: '<path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.7 3.8v4h-4"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.list}</svg>`;
@@ -1149,16 +1150,32 @@ const openSubtitleMenu = (x, y) => {
 const barButton = (name, label, title) => el("button", { type: "button", className: "action", ariaLabel: title, title, html: `${icon(name)}<span>${label}</span>` });
 const button = barButton("menu", "Words", "Second subtitle and word tools");
 const gear = barButton("gear", "Settings", "Settings of the study tools");
+const logger = barButton("log", "Log", "Log this video in NihongoTracker or AniList");
+/** What of this video can be logged now. */
+const openLogMenu = async () => {
+  const { left, top } = logger.getBoundingClientRect();
+  const about = await ask("tracking").catch(error => toast(error.message, "error"));
+  if (!about) return;
+  const settings = { label: "Settings", run: () => { panel.page = "tracking"; if (!panel.open) run["open-config"](); else refresh(); } };
+  if (!about.nihongotracker && !about.anilist) return openMenu(left, top, [{ heading: "Neither NihongoTracker nor AniList is connected" }, settings]);
+  if (!about.name) return openMenu(left, top, [{ heading: "Nuvio has not said yet what this video is" }, settings]);
+  const whole = about.film ? "The whole film" : "The whole episode";
+  openMenu(left, top, [
+    { heading: about.name },
+    about.nihongotracker && { label: "What you have watched", note: about.watched ? `${about.watched} min` : "Nothing new yet", run: () => tell("track") },
+    { label: whole, note: about.counted ? "Logged already" : about.nihongotracker ? `${about.length} min` : "", on: about.counted, run: () => tell("track", { whole: true }) },
+  ].filter(Boolean));
+};
 /** Next to Nuvio's button for the subtitles. */
 const placeButtons = () => {
   let next = nuvio.querySelector('.action-pill [data-command="subtitles"]');
-  for (const [node, wanted] of [[button, config?.player.button], [gear, config?.player["settings-button"]]]) {
+  for (const [node, wanted] of [[button, config?.player.button], [gear, config?.player["settings-button"]], [logger, config?.tracking?.button]]) {
     if (!wanted || !next) { node.remove(); continue; }
     if (next.nextElementSibling !== node) next.after(node);
     next = node;
   }
 };
-const onOurs = event => [button, gear].find(node => event.composedPath().includes(node));
+const onOurs = event => [button, gear, logger].find(node => event.composedPath().includes(node));
 
 // ---- The place at the side ----
 
@@ -2671,6 +2688,7 @@ window.addEventListener("click", event => {
     const wasOpen = menu.open;
     closeMenu();
     if (ours === gear) run["open-config"]();
+    else if (ours === logger) wasOpen || openLogMenu();
     else if (!wasOpen) openSubtitleMenu(button.getBoundingClientRect().left, button.getBoundingClientRect().top);
     return;
   }
