@@ -972,6 +972,7 @@ impl Describe<'_> {
                     self.choice("updates.nuvio", "Nuvio", &modes).note("A new Nuvio is used from the next start, once Nuvigo works with it."),
                     self.number("updates.check-every-hours", "Look every", 1.0, 168.0, 1.0)
                         .unit("hours")
+                        .note("While Nuvigo is open. It also looks at every start.")
                         .only_if(c.app != UpdateMode::Off || c.nuvio != UpdateMode::Off),
                     self.text("nuvio.path", "Which Nuvio to start")
                         .code()

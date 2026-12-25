@@ -303,17 +303,27 @@ pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Looks for updates now and then, for as long as Nuvio is open.
+/// Not again this soon after a look, even at a start: whoever opens Nuvio ten times in a row gets one look.
+const RECENT: u64 = 600;
+
+/// Whether it is time to look. At a start it nearly always is, or a release would wait for hours in a Nuvio that is
+/// only open for one video at a time.
+fn due(start: bool, last: u64, now: u64, every_hours: f64) -> bool {
+    let wait = if start { RECENT } else { (every_hours.max(0.25) * 3600.0) as u64 };
+    last > now || now - last >= wait
+}
+
+/// Looks for updates soon after the start, and then now and then for as long as Nuvio is open.
 pub async fn in_background(app: Arc<App>) {
     // Nuvio starts first.
     tokio::time::sleep(Duration::from_secs(if cfg!(debug_assertions) { 2 } else { 15 })).await;
+    let mut start = true;
     loop {
         let settings = app.config();
-        let wait = (settings.updates.check_every_hours.max(0.25) * 3600.0) as u64;
-        let last = State::load(&app.paths).checked;
-        if last > now() || now() - last >= wait {
+        if due(start, State::load(&app.paths).checked, now(), settings.updates.check_every_hours) {
             in_the_background(&app, &settings).await;
         }
+        start = false;
         tokio::time::sleep(Duration::from_secs(900)).await;
     }
 }
@@ -393,6 +403,16 @@ mod tests {
             "assets": [{"name": format!("{start}{tag}{end}"), "browser_download_url": "x", "digest": "sha256:00"}],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn every_start_looks_for_updates() {
+        let hours = |h: u64| 1_000_000 - h * 3600;
+        assert!(due(true, hours(1), 1_000_000, 6.0));
+        assert!(!due(false, hours(1), 1_000_000, 6.0));
+        assert!(due(false, hours(6), 1_000_000, 6.0));
+        assert!(!due(true, 1_000_000 - 60, 1_000_000, 6.0));
+        assert!(due(false, 1_000_001, 1_000_000, 6.0), "the clock was wrong once");
     }
 
     #[test]
