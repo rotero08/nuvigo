@@ -181,19 +181,19 @@ jobs:
             gh release create phones files/* --target "$GITHUB_SHA" --latest=false --title "$VERSION" --notes-file notes.md
           fi
           gh release edit phones --latest=false --title "$VERSION" --notes-file notes.md
-          gh issue list --search 'in:title "Phone version:"' --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
+          gh issue list --search 'in:title "Phone version:"' --json number,title --jq '.[] | select(.title | startswith("Phone version:")) | .number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
 
+  # A job that hung until its time limit counts as cancelled, not as failed, so the script looks for itself.
   report:
     name: Tell the result
-    needs: [look, android, iphone, check]
-    if: failure() && github.event_name == 'schedule'
+    needs: [look, android, iphone, check, release]
+    if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
+      actions: read
+      contents: read
       issues: write
-    env:
-      TITLE: "Phone version: an update is needed for Nuvio ${{ needs.look.outputs.nuvio }}"
-      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - run: |
-          if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
-          gh issue create --title "$TITLE" --body "The [check]($RUN) with this version of Nuvio's mobile app failed. Phones stay with the version before until there is an update for it."
+      - uses: actions/checkout@v7
+      - run: python3 .github/report.py "Phone version" "${{ needs.look.outputs.nuvio }}" "Phones stay with the version before until there is an update for it."

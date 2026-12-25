@@ -8,9 +8,9 @@ on:
     branches: [main]
     tags: ["v*"]
     # The versions for TVs and phones have workflows of their own. Tags are built whatever has changed.
-    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "android/**", "tests/android/**", ".github/workflows/android.yml", "mobile/**", "tests/mobile/**", ".github/workflows/mobile.yml", "*.md"]
+    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "android/**", "tests/android/**", ".github/workflows/android.yml", "mobile/**", "tests/mobile/**", ".github/workflows/mobile.yml", ".github/report.py", "*.md"]
   pull_request:
-    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "android/**", "tests/android/**", ".github/workflows/android.yml", "mobile/**", "tests/mobile/**", ".github/workflows/mobile.yml", "*.md"]
+    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "android/**", "tests/android/**", ".github/workflows/android.yml", "mobile/**", "tests/mobile/**", ".github/workflows/mobile.yml", ".github/report.py", "*.md"]
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
