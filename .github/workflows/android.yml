@@ -1,0 +1,152 @@
+# Nuvigo for Android TV and Fire TV. Every change is built, and its shrunk build is tried on a virtual TV with the real
+# AnkiDroid. Once a day so is the newest version of Nuvio's Android TV app. Whatever is new and passes becomes the
+# release "android-tv", from which the devices update themselves. As long as a new Nuvio does not pass, an issue is open
+# and they keep what they have. On the branch "android" nothing fails and nothing is released: it is for trying things.
+name: Android
+
+on:
+  push:
+    branches: [main, android]
+    paths: ["android/**", "tests/android/**", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", ".github/workflows/android.yml"]
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    name: Build for Android TV
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      nuvio: ${{ steps.look.outputs.nuvio }}
+      source: ${{ steps.look.outputs.source }}
+      skip: ${{ steps.look.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+      # A release is needed when Nuvio or our part of it is not what the last one was made of.
+      - id: look
+        run: |
+          nuvio=$(gh api repos/NuvioMedia/NuvioTV/releases/latest --jq .tag_name)
+          source=$(git rev-parse HEAD:android HEAD:tv/app HEAD:tv/build.py HEAD:assets/brand HEAD:assets/deinflect | sha256sum | cut -c1-16)
+          release=$(gh release view android-tv --json name,body 2>/dev/null || echo '{"name":"","body":""}')
+          if jq -e --arg made "Nuvio $nuvio, $source" '.body | contains($made)' <<< "$release" > /dev/null; then made=true; else made=false; fi
+          number=$(python3 tv/next.py "$nuvio" "$(jq -r .name <<< "$release")")
+          version=$(PYTHONPATH=tv python3 -c 'import build, sys; print(build.version(sys.argv[1], int(sys.argv[2])))' "$nuvio" "$number")
+          { echo "nuvio=$nuvio"; echo "source=$source"; echo "number=$number"; } >> "$GITHUB_OUTPUT"
+          if [ "$made" = false ]; then echo "version=$version" >> "$GITHUB_OUTPUT"; fi
+          echo "Nuvio $nuvio: $([ "$made" = true ] && echo "released already" || echo "becomes $version")"
+          if [ "$made" = true ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.look.outputs.skip != 'true'
+        uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - if: steps.look.outputs.skip != 'true'
+        uses: gradle/actions/setup-gradle@v6
+      - if: steps.look.outputs.skip != 'true'
+        env:
+          KEY: ${{ secrets.ANDROID_KEY }}
+          NUVIO_RELEASE_KEY_ALIAS: nuvigo
+          NUVIO_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          NUVIO_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          NUVIO_RELEASE_STORE_FILE: ${{ runner.temp }}/nuvigo.p12
+        run: |
+          set -o pipefail; mkdir -p out packages
+          kotlinc android/tv/kotlin/StudyLines.kt tests/android/lines/Lines.kt -include-runtime -d "$RUNNER_TEMP/lines.jar" 2>&1 | grep -v "^warning" || true
+          java -jar "$RUNNER_TEMP/lines.jar" | tee out/lines.txt
+          base64 -d <<< "$KEY" > "$NUVIO_RELEASE_STORE_FILE"
+          pip install --quiet pillow
+          python3 android/build.py tv "$RUNNER_TEMP/nuvio" --nuvio "${{ steps.look.outputs.nuvio }}" --release "${{ steps.look.outputs.number }}" --check 2>&1 | tee out/build.txt
+          cd "$RUNNER_TEMP/nuvio"
+          [ ! -f native/usenet/scripts/fetch_prebuilts.py ] || python3 native/usenet/scripts/fetch_prebuilts.py
+          ./gradlew :app:assembleFullRelease :app:assembleFullBenchmark 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+          cp app/build/outputs/apk/full/benchmark/app-full-x86-benchmark.apk "$GITHUB_WORKSPACE/out/"
+          for kind in arm64-v8a armeabi-v7a x86 x86_64; do cp "app/build/outputs/apk/full/release/app-full-$kind-release.apk" "$GITHUB_WORKSPACE/packages/Nuvigo-AndroidTV-$kind.apk"; done
+          cp app/build/outputs/apk/full/release/app-full-universal-release.apk "$GITHUB_WORKSPACE/packages/Nuvigo-AndroidTV.apk"
+          tool=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$tool" verify --print-certs "$GITHUB_WORKSPACE/packages/Nuvigo-AndroidTV.apk" | grep "SHA-256" | tee "$GITHUB_WORKSPACE/out/signed.txt"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/nuvigo.p12"
+      - if: always() && steps.look.outputs.skip != 'true'
+        uses: actions/upload-artifact@v7
+        with: { name: build, path: out, retention-days: 7 }
+      - if: steps.look.outputs.skip != 'true'
+        uses: actions/upload-artifact@v7
+        with: { name: packages, path: packages, retention-days: 7 }
+
+  check:
+    name: On a virtual TV
+    needs: build
+    if: needs.build.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: build, path: built }
+      # A hiccup gets a second try.
+      - run: |
+          gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86.apk' -O anki.apk; export ANKI=$PWD/anki.apk
+          mkdir -p out; sudo apt-get update -qq; sudo apt-get install -qq ffmpeg > /dev/null
+          source tests/android/emulator.sh
+          set -o pipefail
+          adb install -g built/*.apk
+          try() { timeout -k 10 900 node tests/android/tv.mjs 2>&1 | tee out/check.txt; }
+          try || { adb uninstall com.ichi2.anki || true; adb uninstall com.nuvigo.tv.debug; adb install -g built/*.apk; try; }
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: check, path: out, retention-days: 7 }
+
+  release:
+    name: Release
+    needs: [build, check]
+    if: needs.build.outputs.version && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      NUVIO: ${{ needs.build.outputs.nuvio }}
+      SOURCE: ${{ needs.build.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: packages, path: files }
+      # The devices read the title, so it changes last. "Latest" stays the version for computers, which look there.
+      - run: |
+          sed -e "s/@VERSION@/$VERSION/g" -e "s/@NUVIO@/$NUVIO/g" -e "s/@SOURCE@/$SOURCE/g" android/release.md > notes.md
+          if gh release view android-tv > /dev/null 2>&1; then
+            gh release upload android-tv files/* --clobber
+          else
+            gh release create android-tv files/* --target "$GITHUB_SHA" --latest=false --title "$VERSION" --notes-file notes.md
+          fi
+          gh release edit android-tv --latest=false --title "$VERSION" --notes-file notes.md
+          gh issue list --search 'in:title "Android TV version:"' --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
+
+  report:
+    name: Tell the result
+    needs: [build, check]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      TITLE: "Android TV version: an update is needed for Nuvio ${{ needs.build.outputs.nuvio }}"
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
+          gh issue create --title "$TITLE" --body "The [check]($RUN) with this version of Nuvio's Android TV app failed. Devices stay with the version before until there is an update for it."

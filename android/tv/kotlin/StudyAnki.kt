@@ -1,0 +1,141 @@
+package com.nuvio.tv.nuvigo
+
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Cards for AnkiDroid, through the door that it has for other apps (FlashCardsContract in its source). */
+internal class StudyAnki(private val context: Context) {
+    private val resolver = context.applicationContext.contentResolver
+
+    /** What `anki.js` asks for, and the answer. It can take a while, so it never runs on the main thread. */
+    fun ask(text: String): String = try {
+        val ask = JSONObject(text)
+        when (ask.optString("action")) {
+            "state" -> state()
+            "allow" -> allow()
+            "add" -> add(ask)
+            else -> error("unknown")
+        }.toString()
+    } catch (problem: Exception) {
+        JSONObject().put("error", problem.message ?: "$problem").toString()
+    }
+
+    private fun installed() = context.packageManager.resolveContentProvider(HOME, 0) != null
+    private fun allowed() = context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    private fun state(): JSONObject {
+        val answer = JSONObject().put("installed", installed()).put("allowed", allowed())
+        if (!installed() || !allowed()) return answer
+        // It has no collection before its first steps are done, and no way to say so.
+        val ready = runCatching { resolver.query(uri("decks"), arrayOf("deck_name"), null, null, null)?.use { it.count > 0 } }.getOrNull()
+        if (ready != true) error("Open AnkiDroid and finish its first steps")
+        val decks = JSONArray()
+        rows("decks", "deck_name") { decks.put(it.getString(0)) }
+        val notes = JSONArray()
+        rows("models", "name", "field_names") {
+            notes.put(JSONObject().put("name", it.getString(0)).put("fields", JSONArray(it.getString(1).split(BETWEEN))))
+        }
+        return answer.put("decks", decks).put("notes", notes)
+    }
+
+    /** Android asks the user. The page looks at the state again afterwards. */
+    private fun allow(): JSONObject {
+        var own: Context? = context
+        while (own is ContextWrapper && own !is Activity) own = own.baseContext
+        val activity = own as? Activity ?: error("there is no window to ask in")
+        activity.runOnUiThread { activity.requestPermissions(arrayOf(PERMISSION), 1) }
+        return JSONObject()
+    }
+
+    /** `fields` has a text for each field of the note type, by its name. */
+    private fun add(ask: JSONObject): JSONObject {
+        if (!installed()) error("AnkiDroid is not installed")
+        if (!allowed()) error("AnkiDroid does not let Nuvigo in yet")
+        val fields = ask.getJSONObject("fields")
+        val note = ask.getString("note")
+        val (model, names) = model(note) ?: if (note == OWN) create() else error("Anki has no note type \"$note\"")
+        val texts = names.map { fields.optString(it) }
+        if (texts.first().isBlank()) error("the first field of \"$note\" would be empty")
+        if (known(note, names.first(), texts.first())) return JSONObject().put("known", true)
+
+        val deck = deck(ask.getString("deck"))
+        val made = resolver.insert(uri("notes"), ContentValues().apply {
+            put("mid", model)
+            put("flds", texts.joinToString(BETWEEN))
+            put("tags", "nuvigo")
+        }) ?: error("AnkiDroid did not take the card")
+        // A new card is in the deck of its note type, and has to be moved.
+        val cards = Uri.withAppendedPath(made, "cards")
+        val numbers = ArrayList<String>()
+        resolver.query(cards, null, null, null, null)?.use {
+            val at = it.getColumnIndex("ord")
+            while (at >= 0 && it.moveToNext()) numbers += it.getString(at)
+        }
+        for (number in numbers) {
+            resolver.update(Uri.withAppendedPath(cards, number), ContentValues().apply { put("deck_id", deck) }, null, null)
+        }
+        return JSONObject().put("added", true).put("id", made.lastPathSegment)
+    }
+
+    private fun known(note: String, field: String, text: String): Boolean {
+        val plain = text.replace(Regex("""([\\"*_:])"""), """\\$1""")
+        var found = false
+        resolver.query(uri("notes"), arrayOf("_id", "flds"), "\"note:$note\" \"$field:$plain\"", null, null)?.use {
+            while (it.moveToNext()) found = found || it.getString(1).substringBefore(BETWEEN) == text
+        }
+        return found
+    }
+
+    private fun model(name: String): Pair<Long, List<String>>? {
+        var found: Pair<Long, List<String>>? = null
+        rows("models", "name", "_id", "field_names") {
+            if (it.getString(0) == name) found = it.getLong(1) to it.getString(2).split(BETWEEN)
+        }
+        return found
+    }
+
+    private fun deck(name: String): Long {
+        var found: Long? = null
+        rows("decks", "deck_name", "deck_id") { if (it.getString(0) == name) found = it.getLong(1) }
+        found?.let { return it }
+        val made = resolver.insert(uri("decks"), ContentValues().apply { put("deck_name", name) })
+        return made?.lastPathSegment?.toLongOrNull() ?: error("Anki has no deck \"$name\"")
+    }
+
+    /** A note type of our own, for those who have none for Japanese. */
+    private fun create(): Pair<Long, List<String>> {
+        val names = listOf("Word", "Reading", "Meaning", "Sentence", "Pitch", "Frequency")
+        val made = resolver.insert(uri("models"), ContentValues().apply {
+            put("name", OWN)
+            put("field_names", names.joinToString(BETWEEN))
+            put("num_cards", 1)
+            put("css", ".card { font-size: 24px; text-align: center; } .word { font-size: 52px; } .small { opacity: 0.6; font-size: 18px; } ul { display: inline-block; text-align: left; }")
+        }) ?: error("AnkiDroid did not take the note type")
+        resolver.update(Uri.withAppendedPath(made, "templates/0"), ContentValues().apply {
+            put("card_template_name", "Card 1")
+            put("question_format", "<div class=word>{{Word}}</div><p>{{Sentence}}</p>")
+            put("answer_format", "{{FrontSide}}<hr id=answer><p>{{Reading}} {{Pitch}}</p>{{Meaning}}<p class=small>{{Frequency}}</p>")
+        }, null, null)
+        return (made.lastPathSegment?.toLongOrNull() ?: error("AnkiDroid did not take the note type")) to names
+    }
+
+    private fun rows(path: String, vararg columns: String, use: (android.database.Cursor) -> Unit) {
+        resolver.query(uri(path), columns, null, null, null)?.use { while (it.moveToNext()) use(it) }
+            ?: error("AnkiDroid does not answer. Open it once.")
+    }
+
+    private fun uri(path: String) = Uri.parse("content://$HOME/$path")
+
+    private companion object {
+        const val HOME = "com.ichi2.anki.flashcards"
+        const val PERMISSION = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
+        const val BETWEEN = "\u001f"
+        const val OWN = "Nuvigo"
+    }
+}
