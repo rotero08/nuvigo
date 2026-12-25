@@ -122,29 +122,19 @@ jobs:
           gh release edit tv --latest=false --title "$VERSION" --notes-file notes.md
           # A TV may be fetching the version before, so that one stays until the next.
           gh release view tv --json assets --jq '.assets | sort_by(.createdAt) | .[:-8] | .[].name' | xargs -rn1 gh release delete-asset tv --yes
-          gh issue list --search 'in:title "TV version:"' --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
+          gh issue list --search 'in:title "TV version:"' --json number,title --jq '.[] | select(.title | startswith("TV version:")) | .number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
 
+  # A job that hung until its time limit counts as cancelled, not as failed, so the script looks for itself.
   report:
     name: Tell the result
-    needs: build
-    if: failure() && github.event_name == 'schedule'
+    needs: [build, release]
+    if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
+      actions: read
+      contents: read
       issues: write
-    env:
-      TITLE: "TV version: an update is needed for Nuvio ${{ needs.build.outputs.nuvio }}"
-      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: check
-          path: check
-      - run: |
-          if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
-          {
-            echo "The [check]($RUN) with this version of Nuvio's TV app failed. TVs stay with the version before until there is an update for it."
-            printf '\n```\n'
-            tail -40 check/result.txt
-            printf '```\n'
-          } > issue.md
-          gh issue create --title "$TITLE" --body-file issue.md
+      - uses: actions/checkout@v7
+      - run: python3 .github/report.py "TV version" "${{ needs.build.outputs.nuvio }}" "TVs stay with the version before until there is an update for it."

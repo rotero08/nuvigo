@@ -136,19 +136,19 @@ jobs:
             gh release create android-tv files/* --target "$GITHUB_SHA" --latest=false --title "$VERSION" --notes-file notes.md
           fi
           gh release edit android-tv --latest=false --title "$VERSION" --notes-file notes.md
-          gh issue list --search 'in:title "Android TV version:"' --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
+          gh issue list --search 'in:title "Android TV version:"' --json number,title --jq '.[] | select(.title | startswith("Android TV version:")) | .number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
 
+  # A job that hung until its time limit counts as cancelled, not as failed, so the script looks for itself.
   report:
     name: Tell the result
-    needs: [build, check]
-    if: failure() && github.event_name == 'schedule'
+    needs: [build, check, release]
+    if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
+      actions: read
+      contents: read
       issues: write
-    env:
-      TITLE: "Android TV version: an update is needed for Nuvio ${{ needs.build.outputs.nuvio }}"
-      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - run: |
-          if [ -n "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then exit 0; fi
-          gh issue create --title "$TITLE" --body "The [check]($RUN) with this version of Nuvio's Android TV app failed. Devices stay with the version before until there is an update for it."
+      - uses: actions/checkout@v7
+      - run: python3 .github/report.py "Android TV version" "${{ needs.build.outputs.nuvio }}" "Devices stay with the version before until there is an update for it."
