@@ -17,6 +17,7 @@ Subject: [PATCH] Study tools over the player, in the settings and among the
  .../player/PlayerScreenRuntimeEffects.kt      |  2 ++
  .../features/player/PlayerScreenRuntimeUi.kt  |  7 +++++++
  .../player/PlayerSettingsRepository.kt        |  9 ++++----
+ .../features/player/SubtitleAudioModels.kt    |  2 +-
  .../app/features/settings/SettingsRootPage.kt |  3 +++
  .../settings/TrackingProviderCards.kt         | 20 +++++++++++++++++-
  .../features/settings/TrackingSettingsPage.kt |  3 +++
@@ -24,7 +25,7 @@ Subject: [PATCH] Study tools over the player, in the settings and among the
  .../app/features/player/PlayerEngine.ios.kt   |  3 ++-
  iosApp/iosApp/Info.plist                      |  1 +
  iosApp/iosApp/Player/MPVPlayerBridge.swift    |  9 +++++---
- 19 files changed, 90 insertions(+), 25 deletions(-)
+ 20 files changed, 91 insertions(+), 26 deletions(-)
 
 diff --git a/androidApp/src/main/AndroidManifest.xml b/androidApp/src/main/AndroidManifest.xml
 index a73b22a..c123529 100644
@@ -365,6 +366,19 @@ index 15206cf..ba1f7b8 100644
          secondaryPreferredSubtitleLanguage =
              normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredSubtitleLanguage())
          subtitleStyle = SubtitleStyleState(
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt
+index 0118688..4e35d74 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt
+@@ -96,7 +96,7 @@ data class SubtitleStyleState(
+     val fontSizeSp: Int = 18,
+     val bottomOffset: Int = 20,
+     val stripSdh: Boolean = false,
+-    val useForcedSubtitles: Boolean = true,
++    val useForcedSubtitles: Boolean = false, // who learns wants the lines in the language of the sound
+     val showOnlyPreferredLanguages: Boolean = false,
+     val appearance: SubtitleAppearance = SubtitleAppearance(),
+ ) {
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
 index 6b434ac..6999bb8 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
