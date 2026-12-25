@@ -23,7 +23,7 @@ const ok = (what, right, seen) => {
   console.log(`${right ? "ok   " : "WRONG"} ${what}${right ? "" : `: ${JSON.stringify(seen)}`}`);
 };
 // Kotlin: it keeps the last state, and what was asked of the player.
-const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else if (name === "accounts") window.accounts = v; else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
+const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else if (name === "accounts") window.accounts = v; else if (name === "loaded") window.whole = Boolean(window.NuvigoTV?.panel && window.NuvigoTV.trackingRows); else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
   ask(id, json) { const { address, method, headers, body } = JSON.parse(json); fetch0(address, { method, headers, body: body || undefined }).then(async (a) => Nuvigo.asked(id, { status: a.status, body: await a.text() }), () => Nuvigo.asked(id, {})); },
   anki(id, json) { const q = JSON.parse(json); asked.push(q); const a = q.action === "state" ? { installed: true, allowed: true, decks: ["Default", "Mining"], notes: [{ name: "Mine", fields: ["Expression", "Sentence", "Kana", "Glossary", "Audio"] }] } : q.action === "add" ? (cards.has(q.fields[q.first ?? Object.keys(q.fields)[0]]) ? { known: true } : (cards.add(Object.values(q.fields)[0]), { added: true })) : {}; setTimeout(() => Nuvigo.answer(id, a), 30); } }; window.asked = []; window.cards = new Set();`;
 const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: archives, pictures, before: KOTLIN });
@@ -35,6 +35,14 @@ const press = async (name) => {
 const state = (test, seconds = 4) => tv.until(`(() => { const s = last; return ${test}; })()`, seconds, test).then(() => true, () => false);
 try {
   await tv.until("globalThis.NuvigoTV?.ready", 10, "the study tools");
+  // Kotlin opens a page of the settings as soon as it hears that.
+  ok("it says that it is loaded once all of it is there", (await tv.js("window.whole")) === true, await tv.js("String(window.whole)"));
+  for (const page of ["anilist", "tracking", "main"]) {
+    await tv.js(`Nuvigo.settings("${page}"); 0`);
+    ok(`the settings open at ${page}`, (await state("s.open")) && (await tv.js(`document.querySelectorAll(".nuvigo-panel .nuvigo-row").length`)) > 0);
+    await press("back");
+    ok("and Back closes them", await state("!s.open"));
+  }
   ok("without a subtitle no key is taken", await state("s.words === false"), await tv.js("last"));
   await tv.js(`Nuvigo.look({ size: 0.05, bottom: 0.09, color: "#ffffff", bold: false }); Nuvigo.clock(60000, true); Nuvigo.line(${JSON.stringify(LINES[3])}); 0`);
   ok("without a dictionary the key shows how to get one", await state("s.words"), await tv.js("last"));
