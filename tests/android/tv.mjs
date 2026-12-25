@@ -139,11 +139,13 @@ async function words(kind) {
   ok(`${kind}: OK goes on with the video`, true);
 }
 
-/** A key that stays down for a while, from the virtual remote itself: `input` lets it go at once. */
-function hold(ms) {
-  const devices = adb("shell", "getevent", "-pl").split(/add device \d+: /).slice(1);
-  const remote = devices.find((d) => /\bKEY_ENTER\b/.test(d)).split("\n")[0].trim();
-  adb("shell", `sendevent ${remote} 1 28 1; sendevent ${remote} 0 0 0; sleep ${ms / 1000}; sendevent ${remote} 1 28 0; sendevent ${remote} 0 0 0`);
+/** OK that stays down for a while. `input` lets it go at once unless this Android knows --duration, and then the console of the virtual TV does it. */
+async function hold(ms) {
+  const help = spawnSync("adb", ["shell", "input"], { encoding: "utf8", timeout: 30000 });
+  if (/--duration/.test(`${help.stdout}${help.stderr}`)) return void adb("shell", "input", "keyevent", "--duration", String(ms), "DPAD_CENTER");
+  console.log("      the console holds the key:", adb("emu", "event", "send", "EV_KEY:28:1", "EV_SYN:0:0").trim());
+  await sleep(ms);
+  adb("emu", "event", "send", "EV_KEY:28:0", "EV_SYN:0:0");
 }
 
 /** Cards in the real AnkiDroid, in a new collection. ANKI is its package. */
@@ -172,7 +174,7 @@ async function anki() {
   press("DPAD_UP");
   await until(OPEN, 5, "the words after Up");
   for (const [end, what] of [["now", "holding OK makes a card"], ["already", "AnkiDroid has it, and it is not added twice"]]) {
-    hold(900);
+    await hold(900);
     await until("document.querySelector('.nuvigo-said')", 15, "the word about the card").catch(() => {});
     const said = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
     picture(`anki-${end}`);
