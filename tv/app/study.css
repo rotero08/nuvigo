@@ -51,6 +51,7 @@
 .nuvigo-popup ol.one li::before { content: ""; left: .3em; top: .56em; width: .3em; height: .3em; border: calc(2 * var(--u)) solid var(--muted); border-radius: 50%; }
 .nuvigo-popup em { font-style: normal; font-size: .8em; color: var(--muted); }
 .nuvigo-popup .other { overflow: hidden; margin-top: calc(5 * var(--u)); font-size: calc(25 * var(--u)); color: var(--tag); white-space: nowrap; text-overflow: ellipsis; }
+.nuvigo-popup section + section { margin-top: calc(14 * var(--u)); padding-top: calc(10 * var(--u)); border-top: 1px solid var(--line); }
 .nuvigo-popup section + .other { margin-top: calc(12 * var(--u)); padding-top: calc(9 * var(--u)); border-top: 1px solid var(--line); }
 .nuvigo-popup .other b { font-weight: 500; color: var(--text); }
 .nuvigo-popup .other .reading { margin-right: .7em; }

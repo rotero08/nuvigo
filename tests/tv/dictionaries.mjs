@@ -49,6 +49,12 @@ const japanese = [
   explains("助ける", "たすける", "力をかして、苦しみや危険からのがれさせる"),
   explains("剣", "けん", "両側に刃のある刀"),
   explains("形見", "かたみ", "死んだ人や別れた人を思い出す品物"),
+  // It has no 存分に, 持って来る and 上がる, but shorter words that these begin with.
+  explains("存分", "ぞんぶん", "思いのままであること"),
+  explains("持つ", "もつ", "手に取る"),
+  explains("上", "うえ", "高いところ"),
+  explains("一緒", "いっしょ", "一つになること"),
+  explains("一緒に", "いっしょに", "ともに"),
 ];
 
 const often = (word, reading, value, kana) => [[word, "freq", reading ? { reading, frequency: { value, displayValue: String(value) } } : value], ...(kana ? [[word, "freq", { reading, frequency: { value: kana, displayValue: `${kana}㋕` } }]] : [])];

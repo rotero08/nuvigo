@@ -94,7 +94,7 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 - `second.js` reads and draws the second subtitle, and `menu.js` puts it into Nuvio's own menu: while "Second" is marked there, Nuvio's functions for the menu get our answers, and only during a key or a drawing. Words belong to the subtitle that is chosen: the main one, or the second one when only that is in the language that is learned.
 - `tv/older/` makes the study tools run on TVs from 2020 on. Browsers before Chromium 103 cannot unpack dictionaries, so they get pako for it. What `add.js` writes as a text for its worker is not translated, and has to do without newer words.
 - An LG has the same page, but plays in a video element, reaches its service over a bridge, and has an ID of its own, which `build.py` writes at the end (`space.nuvigo.webos`). `phone.js` asks Nuvio for the port of that service.
-- One dictionary says where words begin and end, JMdict if it is there, and every one that is switched on explains them, in the user's order. `languages.js` does it for languages with spaces, the same way as `src/dict/search.rs`, so a change belongs into both.
+- One dictionary says where words begin and end, JMdict if it is there, and every one that is switched on explains them, in the user's order. One that does not have the whole word tells what it has about a shorter one that the word begins with, 存分 for 存分に (`inner` and `complete`). `languages.js` does it for languages with spaces, the same way as `src/dict/search.rs`, so a change belongs into both.
 
 ```sh
 python3 tv/build.py                          # the newest Nuvio with its tests. The package is in target/tv/out
@@ -120,6 +120,8 @@ A video that is played on a real TV lands in "Continue watching" of the account,
 What a TV does and the stand-in may not show:
 
 - The player starts only at key pictures, and takes the next one after the place that it is asked for. With ten seconds between them, "ten seconds back" can end where it began, so `avplayJumps.js` asks further back.
+- So a jump can land seconds before its target, which is known only at `seeked`. Whatever was placed for the target has to be placed again then: the drawing of styled subtitles goes only forward by itself, and lines may be on their way for a later moment.
+- A server can refuse a request, and after a jump there are no lines to go on with. So a subtitle track that has worked before is asked again, less and less often, and not given up.
 - After a jump it waits until `PLAYER_BUFFER_FOR_RESUME` is full, ten seconds of video by default. The value counts only when it is set before `prepareAsync`, and the TV keeps it for later videos and starts of the app. How far it reads ahead does not depend on it.
 - Its list of tracks does not say where in the file they are. `getEmbeddedSubtitleTrackForAvPlayTrack` finds the one in Nuvio's own list, a few seconds after the start.
 - Subtitles inside of a file are read by Nuvio's service on the TV, one request for each line. Addresses of addons forward to the file, and the service competes with the player for the connection, so each request that is saved counts.

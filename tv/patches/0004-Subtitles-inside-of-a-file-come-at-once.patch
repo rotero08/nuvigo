@@ -10,10 +10,11 @@ reads what is needed, and learns the index while the video opens.
 ---
  .../localMediaEmbeddedSubtitleRepository.js   |  25 ++
  ...se-current-engine-fs-stream-best-effort.js |   2 +
- ...ad-web-os-embedded-text-subtitle-window.js |  20 +-
+ ...ad-web-os-embedded-text-subtitle-window.js |  77 +++++-
  scripts/test-embedded-text-requests.mjs       | 248 ++++++++++++++++++
+ .../test-tizen-embedded-subtitle-fallback.mjs |  82 +++++-
  services/webos/src/bitmapSubtitles.js         | 183 ++++++++++---
- 5 files changed, 434 insertions(+), 44 deletions(-)
+ 6 files changed, 558 insertions(+), 59 deletions(-)
  create mode 100644 scripts/test-embedded-text-requests.mjs
 
 diff --git a/js/data/repository/localMediaEmbeddedSubtitleRepository.js b/js/data/repository/localMediaEmbeddedSubtitleRepository.js
@@ -73,19 +74,31 @@ index a59c5af..1f94695 100644
      shouldUseEmbeddedSubtitleTracks() {
        if (!this.canDiscoverEmbeddedSubtitleTracks() || this.embeddedSubtitleTracks.length <= 0) {
 diff --git a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
-index 01056e8..89830ff 100644
+index 01056e8..faab6f2 100644
 --- a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
 +++ b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
-@@ -35,6 +35,8 @@ export function shouldPreserveWebOsEmbeddedHtmlSubtitleRenderer({
+@@ -35,6 +35,20 @@ export function shouldPreserveWebOsEmbeddedHtmlSubtitleRenderer({
    return hasReusableHtmlWindow;
  }
  
 +const EMBEDDED_TEXT_SUBTITLE_FIRST_WINDOW_SECONDS = 15;
 +
++// A track that has given lines before is asked again after a failure, less and less often. A jump is where the
++// server of the video is busiest, and one refusal there must not cost the subtitles of the rest of the video.
++const EMBEDDED_TEXT_SUBTITLE_RETRY_MS = [2000, 5000, 10000, 20000, 30000];
++
++export function embeddedTextSubtitleRetryDelayMs({ hasWorked, failureCount }) {
++  if (!hasWorked) {
++    return 5000;
++  }
++  const last = EMBEDDED_TEXT_SUBTITLE_RETRY_MS.length - 1;
++  return EMBEDDED_TEXT_SUBTITLE_RETRY_MS[Math.min(last, Math.max(0, Number(failureCount || 1) - 1))];
++}
++
  export function createPlayerScreenMethods44() {
    const {
      PlayerController,
-@@ -83,15 +85,25 @@ export function createPlayerScreenMethods44() {
+@@ -83,19 +97,33 @@ export function createPlayerScreenMethods44() {
        // can leave the last successfully rendered window in place while retrying.
        let windowRequestCompleted = false;
        const subtitleTime = Math.max(0, Number(timeSeconds || 0));
@@ -103,6 +116,7 @@ index 01056e8..89830ff 100644
 +        ? Math.max(0, Math.floor(subtitleTime) - 1)
 +        : Math.floor(subtitleTime / EMBEDDED_TEXT_SUBTITLE_WINDOW_BUCKET_SECONDS) * EMBEDDED_TEXT_SUBTITLE_WINDOW_BUCKET_SECONDS;
 +      const windowSeconds = nothingYet ? EMBEDDED_TEXT_SUBTITLE_FIRST_WINDOW_SECONDS : EMBEDDED_TEXT_SUBTITLE_WINDOW_SECONDS;
++      this.webOsEmbeddedTextSubtitleLoadingFrom = startSeconds;
        try {
          const windowData = await localMediaEmbeddedSubtitleRepository.getWindow({
            url: sourceUrl,
@@ -114,15 +128,102 @@ index 01056e8..89830ff 100644
            includeAssBody:
              this.webOsEmbeddedTextSubtitleUsingAss || isAssSubtitleCodec(track?.codec) || isAssSubtitleCodec(track?.codec_name)
          });
-@@ -110,7 +122,7 @@ export function createPlayerScreenMethods44() {
+         windowRequestCompleted = true;
++        if (isTizenExtractorTrack) {
++          this.webOsEmbeddedTextSubtitleWorkedTrack = track;
++        }
+         if (requestToken !== this.webOsEmbeddedTextSubtitleLoadToken || this.webOsEmbeddedTextSubtitleTrack !== track) {
+           return false;
+         }
+@@ -109,9 +137,7 @@ export function createPlayerScreenMethods44() {
+         }
  
          this.webOsEmbeddedTextSubtitleWindowStart = Number(windowData.windowStartSeconds || startSeconds);
-         this.webOsEmbeddedTextSubtitleWindowEnd = Number(
+-        this.webOsEmbeddedTextSubtitleWindowEnd = Number(
 -          windowData.windowEndSeconds || startSeconds + EMBEDDED_TEXT_SUBTITLE_WINDOW_SECONDS
-+          windowData.windowEndSeconds || startSeconds + windowSeconds
-         );
+-        );
++        this.webOsEmbeddedTextSubtitleWindowEnd = Number(windowData.windowEndSeconds || startSeconds + windowSeconds);
          const assBody = String(windowData.assBody || "");
          // Select the renderer from stable track metadata. The advanced-tag flag
+         // is local to this extraction window and can otherwise switch from the
+@@ -252,6 +278,8 @@ export function createPlayerScreenMethods44() {
+           const isTizenAssFallback = isTizenAssEmbeddedSubtitleTrack(track);
+           const isTizenFallbackTrack = Environment.isTizen() && (isTizenEmbeddedTextSubtitleFallbackTrack(track) || isTizenAssFallback);
+           const isTizenSubRipFallback = isTizenFallbackTrack && isTizenSubRipEmbeddedSubtitleTrack(track);
++          const hasWorked =
++            isTizenExtractorTrack && !windowRequestCompleted && !isRangeUnavailable && this.webOsEmbeddedTextSubtitleWorkedTrack === track;
+           const hasExistingRenderer =
+             !windowRequestCompleted && (this.webOsEmbeddedTextSubtitleUsingAss || this.webOsEmbeddedTextSubtitleUsingHtml);
+           const hasExistingWebOsRenderer = Environment.extractsEmbeddedSubtitles() && hasExistingRenderer;
+@@ -297,13 +325,15 @@ export function createPlayerScreenMethods44() {
+           const preferAvPlayHtmlCallbacks = isTizenSubRipFallback && !hadActiveHtmlWindow;
+           const tizenFallbackExhausted =
+             isTizenFallbackTrack &&
++            !hasWorked &&
+             !preserveExistingTizenRenderer &&
+             (isRangeUnavailable || preferAvPlayHtmlCallbacks || tizenFailureCount >= WEBOS_EMBEDDED_TEXT_SUBTITLE_MAX_TRANSIENT_FAILURES);
+           if (
+-            isRangeUnavailable ||
+-            preferAvPlayHtmlCallbacks ||
+-            tizenFallbackExhausted ||
+-            (transientFailureCount >= WEBOS_EMBEDDED_TEXT_SUBTITLE_MAX_TRANSIENT_FAILURES && !preserveExistingWebOsRenderer)
++            !hasWorked &&
++            (isRangeUnavailable ||
++              preferAvPlayHtmlCallbacks ||
++              tizenFallbackExhausted ||
++              (transientFailureCount >= WEBOS_EMBEDDED_TEXT_SUBTITLE_MAX_TRANSIENT_FAILURES && !preserveExistingWebOsRenderer))
+           ) {
+             this.webOsEmbeddedTextSubtitleFallbackUnavailable = true;
+           }
+@@ -335,7 +365,7 @@ export function createPlayerScreenMethods44() {
+             details: error?.details || null,
+             error: error?.message || String(error || "")
+           });
+-          if (isTx3gSubtitleTrack(track) || (isTizenAssFallback && !preserveExistingTizenRenderer)) {
++          if (isTx3gSubtitleTrack(track) || (isTizenAssFallback && !hasWorked && !preserveExistingTizenRenderer)) {
+             this.markEmbeddedTextSubtitleUnsupported(track);
+           }
+           if (isTizenEmbeddedTextSubtitleFallbackTrack(track)) {
+@@ -346,7 +376,12 @@ export function createPlayerScreenMethods44() {
+             // that would draw nothing and stop the callbacks.
+             const nativeTrackIndex = Number(this.selectedSubtitleTrackIndex);
+             const renderMode = isTizenSubRipFallback || preserveExistingTizenRenderer ? "html" : "native";
+-            if (!hadActiveHtmlWindow && nativeTrackIndex >= 0 && typeof PlayerController.setAvPlaySubtitleTrack === "function") {
++            if (
++              !hadActiveHtmlWindow &&
++              !hasWorked &&
++              nativeTrackIndex >= 0 &&
++              typeof PlayerController.setAvPlaySubtitleTrack === "function"
++            ) {
+               PlayerController.setAvPlaySubtitleTrack(nativeTrackIndex, { renderMode });
+             } else {
+               PlayerController.applyAvPlaySubtitleRenderMode?.(renderMode);
+@@ -372,8 +407,24 @@ export function createPlayerScreenMethods44() {
+       const approachingWindowEnd =
+         this.webOsEmbeddedTextSubtitleWindowEnd > 0 &&
+         subtitleTime >= this.webOsEmbeddedTextSubtitleWindowEnd - EMBEDDED_TEXT_SUBTITLE_PREFETCH_SECONDS;
++      // A jump back can land before the place that it was asked for, and lines from there on are of no use then.
++      const loadsLaterLines =
++        outsideWindow &&
++        this.webOsEmbeddedTextSubtitleLoading &&
++        isTizenEmbeddedTextExtractorTrack(track) &&
++        subtitleTime < Number(this.webOsEmbeddedTextSubtitleLoadingFrom || 0);
++      if (loadsLaterLines) {
++        this.webOsEmbeddedTextSubtitleLoadToken = Number(this.webOsEmbeddedTextSubtitleLoadToken || 0) + 1;
++        this.webOsEmbeddedTextSubtitleLoading = false;
++      }
+       if ((outsideWindow || approachingWindowEnd) && !this.webOsEmbeddedTextSubtitleLoading) {
+-        const retryAllowed = !this.webOsEmbeddedTextSubtitleLastErrorAt || Date.now() - this.webOsEmbeddedTextSubtitleLastErrorAt >= 5000;
++        const retryAllowed =
++          !this.webOsEmbeddedTextSubtitleLastErrorAt ||
++          Date.now() - this.webOsEmbeddedTextSubtitleLastErrorAt >=
++            embeddedTextSubtitleRetryDelayMs({
++              hasWorked: this.webOsEmbeddedTextSubtitleWorkedTrack === track,
++              failureCount: this.webOsEmbeddedTextSubtitleWindowFailureCount
++            });
+         if (retryAllowed) {
+           void this.loadWebOsEmbeddedTextSubtitleWindow(subtitleTime);
+         }
 diff --git a/scripts/test-embedded-text-requests.mjs b/scripts/test-embedded-text-requests.mjs
 new file mode 100644
 index 0000000..dcb848a
@@ -377,6 +478,126 @@ index 0000000..dcb848a
 +    assert.ok(said(piece).includes(7));
 +  });
 +});
+diff --git a/scripts/test-tizen-embedded-subtitle-fallback.mjs b/scripts/test-tizen-embedded-subtitle-fallback.mjs
+index 7295199..62cdb98 100644
+--- a/scripts/test-tizen-embedded-subtitle-fallback.mjs
++++ b/scripts/test-tizen-embedded-subtitle-fallback.mjs
+@@ -355,7 +355,7 @@ test("Tizen SubRip late transient window failure preserves the active HTML windo
+   assert.equal(screen.webOsEmbeddedTextSubtitleWindowEnd, 210);
+ });
+ 
+-test("Tizen SubRip late exhausted failures hand off to AVPlay onsubtitlechange callbacks", async () => {
++test("Tizen SubRip late failures hand off to AVPlay onsubtitlechange callbacks until the extractor answers again", async () => {
+   let call = 0;
+   const harness = await createHarness({
+     track: { subrip: true, sourceTrackId: 4, sourceTrackOrdinal: 0 },
+@@ -386,10 +386,10 @@ test("Tizen SubRip late exhausted failures hand off to AVPlay onsubtitlechange c
+     assert.equal(screen.webOsEmbeddedTextSubtitleFallbackUnavailable, false);
+   }
+ 
+-  // Past the grace period, exhausted retries release extractor ownership but stay in html mode.
++  // Past the grace period, retries release extractor ownership but stay in html mode.
+   harness.setPlaybackSeconds(160);
+   assert.equal(await screen.loadWebOsEmbeddedTextSubtitleWindow(160), false);
+-  assert.equal(screen.webOsEmbeddedTextSubtitleFallbackUnavailable, true);
++  assert.equal(screen.webOsEmbeddedTextSubtitleFallbackUnavailable, false);
+   assert.equal(screen.webOsEmbeddedTextSubtitleUsingHtml, false);
+   assert.equal(harness.currentRenderMode, "html");
+   assert.equal(harness.avPlayRenderModes.includes("native"), false);
+@@ -445,7 +445,7 @@ test("Tizen SubRip late RANGE_UNAVAILABLE immediately hands off to AVPlay onsubt
+   assert.equal(harness.renderedOverlayCues[0][0].text, "Fallback cue");
+ });
+ 
+-test("Tizen ASS preserves the active renderer on transient late failures and cleans up after exhaustion", async () => {
++test("Tizen ASS preserves the active renderer on transient late failures and keeps asking after them", async () => {
+   let call = 0;
+   const harness = await createHarness({
+     track: { ass: true, codec: "S_TEXT/ASS", sourceTrackId: 7, sourceTrackOrdinal: 0 },
+@@ -481,12 +481,82 @@ test("Tizen ASS preserves the active renderer on transient late failures and cle
+   }
+ 
+   assert.equal(await screen.loadWebOsEmbeddedTextSubtitleWindow(160), false);
+-  assert.equal(screen.webOsEmbeddedTextSubtitleFallbackUnavailable, true);
++  assert.equal(screen.webOsEmbeddedTextSubtitleFallbackUnavailable, false);
+   assert.equal(screen.webOsEmbeddedTextSubtitleUsingAss, false);
+-  assert.equal(harness.unsupportedMarks, 1);
++  assert.equal(harness.unsupportedMarks, 0);
+   assert.equal(harness.destroyAssCalls, 1);
+ });
+ 
++for (const kind of ["ass", "subrip"]) {
++  test(`Tizen ${kind} comes back when requests fail after a jump`, async () => {
++    let fails = 0;
++    const harness = await createHarness({
++      track: {
++        [kind]: true,
++        codec: kind === "ass" ? "S_TEXT/ASS" : "S_TEXT/UTF8",
++        sourceTrackId: 7,
++        sourceTrackOrdinal: 0
++      },
++      assResult: { applied: true },
++      parseCues: () => [{ start: 10, end: 15, text: "Line" }],
++      getWindow: async ({ startSeconds, endSeconds }) => {
++        if (fails-- > 0)
++          throw Object.assign(new Error("Upstream HTTP 503"), { code: "RANGE_HTTP_ERROR" });
++        return {
++          body: "WEBVTT",
++          assBody: kind === "ass" ? "[Events]" : "",
++          windowStartSeconds: startSeconds,
++          windowEndSeconds: endSeconds
++        };
++      }
++    });
++    const { screen } = harness;
++    assert.equal(await screen.loadWebOsEmbeddedTextSubtitleWindow(300), true);
++
++    // What prepareWebOsEmbeddedTextSubtitleForSeek leaves behind.
++    screen.webOsEmbeddedTextSubtitleWindowStart = 0;
++    screen.webOsEmbeddedTextSubtitleWindowEnd = 0;
++    screen.webOsEmbeddedTextSubtitleUsingAss = false;
++    fails = 5;
++    for (let attempt = 0; attempt < 5; attempt += 1)
++      assert.equal(await screen.loadWebOsEmbeddedTextSubtitleWindow(30), false);
++    assert.equal(harness.unsupportedMarks, 0);
++    assert.equal(harness.avPlaySelections.length, 0);
++    assert.equal(await screen.loadWebOsEmbeddedTextSubtitleWindow(30), true);
++    assert.equal(screen.webOsEmbeddedTextSubtitleWindowFailureCount, 0);
++  });
++}
++
++test("Lines that are being loaded for a later place give way when a jump back lands before them", async () => {
++  const asked = [];
++  const harness = await createHarness({
++    track: { ass: true, codec: "S_TEXT/ASS", sourceTrackId: 7, sourceTrackOrdinal: 0 },
++    assResult: { applied: true },
++    getWindow: ({ startSeconds, endSeconds }) => {
++      asked.push(startSeconds);
++      if (asked.length === 1) return new Promise(() => {});
++      return Promise.resolve({
++        body: "WEBVTT",
++        assBody: "[Events]",
++        windowStartSeconds: startSeconds,
++        windowEndSeconds: endSeconds
++      });
++    }
++  });
++  const { screen } = harness;
++  harness.setPlaybackSeconds(100);
++  screen.renderWebOsEmbeddedTextSubtitleAtCurrentTime();
++  harness.setPlaybackSeconds(105);
++  screen.renderWebOsEmbeddedTextSubtitleAtCurrentTime();
++  assert.deepEqual(asked, [99]);
++  harness.setPlaybackSeconds(94);
++  screen.renderWebOsEmbeddedTextSubtitleAtCurrentTime();
++  assert.deepEqual(asked, [99, 93]);
++  await new Promise((resolve) => setImmediate(resolve));
++  assert.equal(screen.webOsEmbeddedTextSubtitleWindowStart, 93);
++  assert.equal(screen.webOsEmbeddedTextSubtitleUsingAss, true);
++});
++
+ test("webOS first-window failures keep the existing native visibility fallback", async () => {
+   const harness = await createHarness({
+     isTizen: false,
 diff --git a/services/webos/src/bitmapSubtitles.js b/services/webos/src/bitmapSubtitles.js
 index 4cdc9e4..67723d0 100644
 --- a/services/webos/src/bitmapSubtitles.js
