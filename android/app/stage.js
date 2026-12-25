@@ -1,0 +1,107 @@
+// Plays the part of Nuvio's TV app for the study tools of the Samsung version, on top of an Android player.
+//
+// Kotlin (Study.kt) says what is on the screen: `Nuvigo.line`, `.clock`, `.look`, `.key`. It hears what the study
+// tools want through `NuvigoApp.tell(name, json)`: "state" says whether they are open and whether there are words to
+// open, so that it can decide on a key at once, without asking the page.
+(() => {
+  "use strict";
+  const tell = (name, value = null) => globalThis.NuvigoApp?.tell(name, JSON.stringify(value));
+  const clock = { at: 0, since: performance.now(), playing: false, speed: 1 };
+  const box = document.getElementById("playerHtmlSubtitles");
+  const seconds = () => (clock.at + (clock.playing ? (performance.now() - clock.since) * clock.speed : 0)) / 1000;
+
+  // ---- The player, as far as the study tools know it ----
+
+  const player = {
+    controlsVisible: false,
+    getPlaybackCurrentSeconds: seconds,
+    getPlaybackControlPaused: () => !clock.playing,
+    togglePause() {
+      clock.at = seconds() * 1000;
+      clock.since = performance.now();
+      clock.playing = !clock.playing;
+      tell("play", clock.playing);
+    },
+    setControlsVisible(visible) {
+      if (visible) tell("controls");
+    },
+    seekPlaybackSeconds(to) {
+      Object.assign(clock, { at: to * 1000, since: performance.now() });
+      tell("seek", Math.round(to * 1000));
+    },
+    cleanup() {},
+    getControlDefinitions: () => [],
+    performControlAction() {},
+    collectSubtitleOptionItems: () => [],
+    renderHtmlSubtitleOverlayCue() {},
+    scheduleHtmlSubtitleOverlayRender() {},
+    parseSubtitleCues: () => [],
+    fetchSubtitleRawBody: async () => null,
+    getTrackProbeUrl: () => "",
+  };
+  const known = { player: { PlayerScreen: player } };
+  globalThis.NuvioRouteChunks = { getRegistered: (name) => known[name], register: (name, exports) => (known[name] = exports) };
+  globalThis.__NUVIO_SHARED_MODULES__ = { "js/ui/navigation/routerState.js": { Router: { getCurrentScreen: () => player, getCurrent: () => "player" } } };
+
+  // ---- What Kotlin says ----
+
+  let told = "";
+  /** `open`: every key is for the page. `words`: the key for words has something to open. */
+  function state() {
+    const study = globalThis.NuvigoTV;
+    if (!study?.inPlayer?.()) return;
+    const open = Boolean(study.state?.open || study.panel?.isOpen?.() || study.addOpen?.());
+    const words = Boolean(study.ready && !open && (study.current() || (study.empty() && Number(study.settings.explained ?? 0) < 3)));
+    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, button: study.settings.button };
+    const text = JSON.stringify(now);
+    if (text === told) return;
+    told = text;
+    tell("state", now);
+  }
+
+  globalThis.Nuvigo = {
+    /** The subtitle that is drawn now, or nothing. */
+    line(text) {
+      const same = box.textContent === (text ?? "");
+      if (same && box.classList.contains("hidden") === !text) return;
+      box.replaceChildren();
+      box.classList.toggle("hidden", !text);
+      if (text) {
+        const cue = document.createElement("div");
+        cue.className = "player-html-subtitle-cue";
+        const glyphs = document.createElement("span");
+        glyphs.className = "player-html-subtitle-glyphs";
+        glyphs.textContent = text;
+        cue.append(glyphs);
+        box.append(cue);
+      }
+      setTimeout(state);
+    },
+    /** Where the video is, in milliseconds, and whether it plays. */
+    clock(at, playing, speed = 1) {
+      Object.assign(clock, { at, playing, speed, since: performance.now() });
+    },
+    /** How Nuvio draws the subtitle, in parts of the height of the picture. */
+    look({ size, bottom, color, bold }) {
+      const { style } = document.documentElement;
+      if (size) style.setProperty("--line-size", `${size * 100}vh`);
+      if (bottom !== undefined) style.setProperty("--line-bottom", `${bottom * 100}vh`);
+      if (color) style.setProperty("--line-color", color);
+      if (bold !== undefined) style.setProperty("--line-weight", bold ? 700 : 500);
+    },
+    /** A key of the remote, with the number that it has in a page. */
+    key(code, down, repeat) {
+      const event = new KeyboardEvent(down ? "keydown" : "keyup", { bubbles: true, cancelable: true, repeat });
+      Object.defineProperty(event, "keyCode", { value: code });
+      document.body.dispatchEvent(event);
+      setTimeout(state);
+    },
+    settings(page) {
+      globalThis.NuvigoTV.panel.open(page);
+      state();
+    },
+    state: () => ((told = ""), state()),
+  };
+  setInterval(state, 250);
+  tell("loaded");
+})();

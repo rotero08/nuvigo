@@ -283,6 +283,7 @@
   const goTo = (id) => (panel.at = Math.max(0, rows().filter((o) => !o.group && !o.info).findIndex((o) => idOf(o) === id)));
 
   study.panel = {
+    isOpen: () => Boolean(panel.node),
     /** `after` runs when it is closed. */
     open(page = "main", after = null) {
       if (panel.node) return;

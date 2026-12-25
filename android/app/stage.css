@@ -1,0 +1,9 @@
+/* The line is where Nuvio's own player draws it, which says how large it is and how far from the edge. It is only
+   seen while its words are chosen: until then Nuvio draws the subtitle itself. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: #fff; font-family: sans-serif; -webkit-user-select: none; user-select: none; }
+.player-html-subtitles { position: absolute; inset: 0; z-index: 12; color: var(--line-color, #fff); font-size: var(--line-size, 4.4vh); font-weight: var(--line-weight, 500); line-height: normal; text-align: center; pointer-events: none; }
+.player-html-subtitles.hidden { display: none; }
+.player-html-subtitle-cue { position: absolute; right: 5vw; left: 5vw; bottom: var(--line-bottom, 8vh); display: flex; flex-direction: column; align-items: center; max-width: 90vw; }
+.player-html-subtitle-glyphs { white-space: pre-wrap; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 4px #000; }
+#playerHtmlSubtitles { visibility: hidden; }
+.nuvigo-choosing.nuvigo-live #playerHtmlSubtitles { visibility: visible; }
