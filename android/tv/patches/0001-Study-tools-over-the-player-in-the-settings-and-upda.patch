@@ -1,0 +1,266 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+rotero08@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:24:39 -0500
+Subject: [PATCH] Study tools over the player, in the settings, and updates
+ from Nuvigo's own release
+
+---
+ app/build.gradle.kts                          |  4 +--
+ .../com/nuvio/tv/updater/UpdateRepository.kt  | 27 ++++---------------
+ .../tv/data/local/PlayerSettingsDataStore.kt  |  4 +--
+ .../tv/data/remote/api/GitHubReleaseApi.kt    |  7 +++++
+ .../player/NuvioAssMatroskaExtractor.kt       |  1 +
+ .../ui/screens/player/NuvioMpvSurfaceView.kt  |  5 ++++
+ .../PlayerRuntimeControllerPlaybackEvents.kt  |  3 ++-
+ .../tv/ui/screens/player/PlayerScreen.kt      | 10 +++++++
+ .../tv/ui/screens/settings/SettingsCatalog.kt |  1 +
+ .../tv/ui/screens/settings/SettingsScreen.kt  |  6 +++++
+ 10 files changed, 41 insertions(+), 27 deletions(-)
+
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index bc5add0..d2020ea 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -131,7 +131,7 @@ android {
+     ndkVersion = "29.0.14206865"
+ 
+     defaultConfig {
+-        applicationId = "com.nuvio.tv"
++        applicationId = "com.nuvigo.tv"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         minSdk = 24
+         targetSdk = 36
+@@ -365,7 +365,7 @@ android {
+ androidComponents {
+     onVariants(selector().withBuildType("debug")) { variant ->
+         val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
+-        variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuviodebug.com")
++        variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuvigo.tv.debug")
+     }
+     // Only the full flavor ships the in-app updater.
+     onVariants(selector().withFlavor("distribution" to "full")) { variant ->
+diff --git a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
+index 135fb6a..df1d8fb 100644
+--- a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
++++ b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
+@@ -1,6 +1,5 @@
+ package com.nuvio.tv.updater
+ 
+-import com.nuvio.tv.BuildConfig
+ import com.nuvio.tv.data.remote.api.GitHubReleaseApi
+ import com.nuvio.tv.updater.model.AppUpdate
+ import javax.inject.Inject
+@@ -16,25 +15,10 @@ class UpdateRepository @Inject constructor(
+ 
+     suspend fun getLatestUpdate(channel: UpdateChannel): Result<AppUpdate> {
+         return runCatching {
+-            val owner = BuildConfig.GITHUB_OWNER
+-            val repo = BuildConfig.GITHUB_REPO
+-
+-            val releases = when (channel) {
+-                UpdateChannel.STABLE -> {
+-                    val response = gitHubReleaseApi.getLatestRelease(owner = owner, repo = repo)
+-                    if (!response.isSuccessful) {
+-                        error("GitHub API error: ${response.code()}")
+-                    }
+-                    listOf(response.body() ?: error("Empty GitHub release response"))
+-                }
+-                UpdateChannel.BETA -> {
+-                    val response = gitHubReleaseApi.getReleases(owner = owner, repo = repo)
+-                    if (!response.isSuccessful) {
+-                        error("GitHub API error: ${response.code()}")
+-                    }
+-                    response.body() ?: error("Empty GitHub release response")
+-                }
+-            }
++            // Nuvigo has one release for Android TV, whose files are replaced. Its title is the version.
++            val response = gitHubReleaseApi.getRelease(owner = "rotero08", repo = "nuvigo", tag = "android-tv")
++            if (!response.isSuccessful) error("GitHub API error: ${response.code()}")
++            val releases = listOf(response.body() ?: error("Empty GitHub release response"))
+             val releaseWithAsset = ReleaseSelector
+                 .eligibleReleases(releases, channel)
+                 .firstNotNullOfOrNull { release ->
+@@ -45,8 +29,7 @@ class UpdateRepository @Inject constructor(
+                 ?: throw NoEligibleUpdateException(channel)
+             val (dto, asset) = releaseWithAsset
+ 
+-            val tag = dto.tagName?.takeIf { it.isNotBlank() }
+-                ?: dto.name?.takeIf { it.isNotBlank() }
++            val tag = dto.name?.takeIf { it.isNotBlank() }
+                 ?: error("Release has no tag/name")
+ 
+             AppUpdate(
+diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
+index 21ffe3c..6da85a6 100644
+--- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
++++ b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
+@@ -1155,7 +1155,7 @@ class PlayerSettingsDataStore @Inject constructor(
+                         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O,
+                 subtitleStyle = run {
+                     val resolvedPreferredLanguage = resolveSubtitlePreferredLanguage(
+-                        prefs[subtitlePreferredLanguageKey],
++                        prefs[subtitlePreferredLanguageKey] ?: "ja",
+                         prefs[subtitleSecondaryLanguageKey]
+                     )
+                     SubtitleStyleSettings(
+@@ -1164,7 +1164,7 @@ class PlayerSettingsDataStore @Inject constructor(
+                         secondaryPreferredLanguage = prefs[subtitleSecondaryLanguageKey]
+                             ?.let(::normalizeSelectableLanguageCode)
+                             ?.takeUnless { it == SUBTITLE_LANGUAGE_FORCED },
+-                        useForcedSubtitles = (prefs[subtitleUseForcedSubtitlesKey] ?: true) ||
++                        useForcedSubtitles = (prefs[subtitleUseForcedSubtitlesKey] ?: false) ||
+                             prefs[subtitlePreferredLanguageKey]?.let(::normalizeSelectableLanguageCode) == SUBTITLE_LANGUAGE_FORCED ||
+                             prefs[subtitleSecondaryLanguageKey]?.let(::normalizeSelectableLanguageCode) == SUBTITLE_LANGUAGE_FORCED,
+                         showOnlyPreferredLanguages = prefs[subtitleShowOnlyPreferredLanguagesKey] ?: false,
+diff --git a/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt b/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
+index cabc356..d23fa51 100644
+--- a/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
++++ b/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
+@@ -9,6 +9,13 @@ import retrofit2.http.Query
+ 
+ interface GitHubReleaseApi {
+ 
++    @GET("repos/{owner}/{repo}/releases/tags/{tag}")
++    suspend fun getRelease(
++        @Path("owner") owner: String,
++        @Path("repo") repo: String,
++        @Path("tag") tag: String
++    ): Response<GitHubReleaseDto>
++
+     @GET("repos/{owner}/{repo}/releases/latest")
+     suspend fun getLatestRelease(
+         @Path("owner") owner: String,
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
+index f12b092..63a1446 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
+@@ -204,6 +204,7 @@ private class NuvioAssTrackOutput(
+                         offset = lineIndex,
+                         limit = sampleLimit
+                     )
++                    com.nuvio.tv.nuvigo.StudyLines.add(trackId, timeUs / 1000, durationUs / 1000, dialogue)
+ 
+                     assHandler.readTrackDialogue(
+                         trackId = trackId,
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
+index 6e9b4ab..fc462bd 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
+@@ -562,6 +562,11 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
+         }
+     }
+ 
++    /** The study tools draw the line themselves while its words are chosen. */
++    fun hideSubtitlesForStudy(hide: Boolean) {
++        if (initialized) runCatching { mpv.setPropertyBoolean("sub-visibility", !hide) }
++    }
++
+     fun disableSubtitles(): Boolean {
+         if (!initialized) return false
+         return runCatching {
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
+index ad04f62..831b1d5 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
+@@ -1391,7 +1391,8 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
+         val anyPanelOpen = s.showSubtitleOverlay || s.showSubtitleStylePanel ||
+             s.showSpeedDialog || s.showMoreDialog || s.showEpisodesPanel ||
+             s.showSourcesPanel || s.showChaptersPanel || s.showAudioOverlay || s.showStreamInfoOverlay ||
+-            s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel
++            s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel ||
++            com.nuvio.tv.nuvigo.Study.open
+         if (!s.isPlaying && s.pauseOverlayEnabled && s.error == null && !anyPanelOpen) {
+             _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
+         }
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
+index 76a60db..73aafe3 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
+@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
+ 
+ import com.nuvio.tv.ui.theme.NuvioTheme
+ import com.nuvio.tv.ui.theme.accentBrush
++import com.nuvio.tv.nuvigo.StudyOverlay
++import com.nuvio.tv.nuvigo.freeForStudy
+ 
+ import android.util.Log
+ import android.view.KeyEvent
+@@ -234,6 +236,7 @@ fun PlayerScreen(
+     val context = LocalContext.current
+     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+     val containerFocusRequester = remember { FocusRequester() }
++    val study = com.nuvio.tv.nuvigo.rememberStudy()
+     val playPauseFocusRequester = remember { FocusRequester() }
+     val progressBarFocusRequester = remember { FocusRequester() }
+     val episodesFocusRequester = remember { FocusRequester() }
+@@ -667,6 +670,9 @@ fun PlayerScreen(
+             .focusRequester(containerFocusRequester)
+             .focusable(enabled = uiState.error == null)
+             .onPreviewKeyEvent { keyEvent ->
++                if (study.key(keyEvent.nativeKeyEvent, free = uiState.freeForStudy() && !postPlayRecommendationState.isVisible)) {
++                    return@onPreviewKeyEvent true
++                }
+                 // Consume the confirm KEY_UP that opened the subtitle timing dialog before
+                 // the newly focused "Sync" button can treat it as a second click. Preview
+                 // is required: after open, focus moves into the dialog so onKeyEvent on
+@@ -1351,6 +1357,10 @@ fun PlayerScreen(
+             )
+         }
+ 
++        if (!exitDispatched && !postPlayRecommendationState.isVisible) {
++            StudyOverlay(study, viewModel.controller, uiState, Modifier.fillMaxSize().zIndex(2.45f))
++        }
++
+         PauseOverlay(
+             visible = uiState.showPauseOverlay && uiState.error == null &&
+                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
+index e7df433..b85cfeb 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
+@@ -16,6 +16,7 @@ internal enum class SettingsCategory(val group: SettingsRailGroup) {
+     LAYOUT(SettingsRailGroup.LOOK),
+     CONTENT_DISCOVERY(SettingsRailGroup.WATCH),
+     PLAYBACK(SettingsRailGroup.WATCH),
++    STUDY(SettingsRailGroup.WATCH),
+     INTEGRATION(SettingsRailGroup.SERVICES),
+     TRACKING(SettingsRailGroup.SERVICES),
+     ADVANCED(SettingsRailGroup.SYSTEM),
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
+index 9f75a94..6ac8cdc 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
+@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.People
+ import androidx.compose.material.icons.filled.Person
+ import androidx.compose.material.icons.filled.Settings
+ import androidx.compose.material.icons.filled.Sync
++import androidx.compose.material.icons.filled.Translate
+ import androidx.compose.material.icons.filled.Tune
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+@@ -161,6 +162,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
+     SettingsCategory.LAYOUT -> SettingsSectionSpec(category, stringResource(R.string.settings_layout), Icons.Default.GridView, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.CONTENT_DISCOVERY -> SettingsSectionSpec(category, stringResource(R.string.settings_content_discovery), Icons.Default.Explore, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.PLAYBACK -> SettingsSectionSpec(category, stringResource(R.string.settings_playback), Icons.Rounded.PlayArrow, destination = SettingsSectionDestination.Inline)
++    SettingsCategory.STUDY -> SettingsSectionSpec(category, "Study tools", Icons.Default.Translate, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.INTEGRATION -> SettingsSectionSpec(category, stringResource(R.string.settings_integration), Icons.Default.Link, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.TRACKING -> SettingsSectionSpec(category, stringResource(R.string.settings_tracking_title), Icons.Default.Sync, destination = SettingsSectionDestination.Inline)
+     SettingsCategory.ADVANCED -> SettingsSectionSpec(category, stringResource(R.string.settings_advanced), Icons.Default.Build, destination = SettingsSectionDestination.Inline)
+@@ -235,6 +237,7 @@ fun SettingsScreen(
+             SettingsCategory.INTEGRATION to FocusRequester(),
+             SettingsCategory.TRACKING to FocusRequester(),
+             SettingsCategory.PLAYBACK to FocusRequester(),
++            SettingsCategory.STUDY to FocusRequester(),
+             SettingsCategory.ADVANCED to FocusRequester(),
+             SettingsCategory.ABOUT to FocusRequester(),
+             SettingsCategory.ACCOUNT to FocusRequester()
+@@ -910,6 +913,9 @@ private fun SettingsDetailPane(
+                 }
+             )
+         }
++        SettingsCategory.STUDY -> com.nuvio.tv.nuvigo.StudySettingsContent(
++            initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.STUDY] else null
++        )
+         SettingsCategory.ADVANCED -> if (isEssentialMode) {
+             EssentialAdvancedSettingsContent(
+                 experienceModeViewModel = experienceModeViewModel,

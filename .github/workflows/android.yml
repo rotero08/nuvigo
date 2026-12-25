@@ -1,4 +1,4 @@
-# An experiment on the branch "android": does AnkiDroid take cards on an Android TV?
+# On the branch "android": Nuvigo for Android TV, built and tried on a virtual TV, and AnkiDroid on such a TV.
 # Nothing in it fails the run, so nobody gets an email. The answers are in the files that it leaves.
 name: Android
 
@@ -14,6 +14,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build:
+    name: Android TV
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+      - continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -o pipefail; mkdir -p out
+          pip install --quiet pillow
+          python3 android/build.py tv "$RUNNER_TEMP/nuvio" --check
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -alias test -keypass android -dname CN=Test -keyalg RSA -keysize 2048 -validity 100
+          export NUVIO_RELEASE_STORE_FILE="$RUNNER_TEMP/test.jks" NUVIO_RELEASE_KEY_ALIAS=test NUVIO_RELEASE_KEY_PASSWORD=android NUVIO_RELEASE_STORE_PASSWORD=android
+          cd "$RUNNER_TEMP/nuvio"
+          [ ! -f native/usenet/scripts/fetch_prebuilts.py ] || python3 native/usenet/scripts/fetch_prebuilts.py
+          ./gradlew :app:assembleFullDebug 2>&1 | grep -vE "^w: " | tail -150 | tee "$GITHUB_WORKSPACE/out/build.txt"
+          cp app/build/outputs/apk/full/debug/app-full-x86-debug.apk "$GITHUB_WORKSPACE/out/"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: build, path: out, retention-days: 7 }
+
+  check:
+    name: On a virtual TV
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: build, path: built }
+      - continue-on-error: true
+        run: |
+          mkdir -p out; sudo apt-get install -qq ffmpeg > /dev/null
+          timeout -k 10 1200 bash -c 'source tests/android/emulator.sh; adb install -g built/*.apk; node tests/android/tv.mjs; adb emu kill' 2>&1 | tee out/check.txt
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: check, path: out, retention-days: 7 }
+
   anki:
     name: AnkiDroid on an Android TV
     runs-on: ubuntu-latest
