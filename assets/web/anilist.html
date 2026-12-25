@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Where the browser arrives after AniList (docs/anilist/index.html): it gives the text from there to Nuvigo. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nuvigo and AniList</title>
+<style>
+body { margin: 0 auto; max-width: 620px; padding: 48px 18px; background: #111113; color: #f2f2f4; font: 16px/1.5 system-ui, sans-serif; }
+h1 { margin: 0 0 8px; font-size: 24px; }
+p { margin: 0; color: #a9a9b0; }
+</style>
+</head>
+<body>
+<h1>One moment…</h1>
+<p></p>
+<script>
+const show = (title, text) => {
+  document.querySelector("h1").textContent = title;
+  document.querySelector("p").textContent = text;
+};
+const token = new URLSearchParams(location.hash.slice(1)).get("anilist");
+history.replaceState(null, "", location.pathname);
+if (!token) show("Something is missing", "Press “Connect AniList” in Nuvigo again.");
+else
+  fetch(location.pathname, { method: "POST", headers: { "Content-Type": "text/plain" }, body: token }).then(
+    (answer) => (answer.ok ? show("AniList is connected", "You can close this page and go back to Nuvigo.") : show("That did not work", "Press “Connect AniList” in Nuvigo again.")),
+    () => show("Nuvigo does not answer", "Is it still open? Press “Connect AniList” there again."),
+  );
+</script>
+</body>
+</html>

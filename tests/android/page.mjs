@@ -37,11 +37,14 @@ try {
   await tv.until("globalThis.NuvigoTV?.ready", 10, "the study tools");
   // Kotlin opens a page of the settings as soon as it hears that.
   ok("it says that it is loaded once all of it is there", (await tv.js("window.whole")) === true, await tv.js("String(window.whole)"));
-  for (const page of ["anilist", "tracking", "main"]) {
-    await tv.js(`Nuvigo.settings("${page}"); 0`);
-    ok(`the settings open at ${page}`, (await state("s.open")) && (await tv.js(`document.querySelectorAll(".nuvigo-panel .nuvigo-row").length`)) > 0);
+  const rows = `document.querySelectorAll(".nuvigo-panel .nuvigo-row").length > 0`;
+  const CONNECTED = `NuvigoTV.set("trackToken", "made-up-token")`;
+  for (const [page, before, there] of [["anilist", "0", `/Connect AniList/.test(document.querySelector(".nuvigo-code")?.innerText)`], ["anilist", CONNECTED, rows], ["tracking", "0", rows], ["main", "0", rows]]) {
+    await tv.js(`${before}; Nuvigo.settings("${page}"); 0`);
+    ok(`the settings open at ${page}${before === CONNECTED ? " when it is connected" : ""}`, (await state("s.open")) && (await tv.js(there)));
     await press("back");
     ok("and Back closes them", await state("!s.open"));
+    await tv.js(`NuvigoTV.set("trackToken", ""); 0`);
   }
   ok("without a subtitle no key is taken", await state("s.words === false"), await tv.js("last"));
   await tv.js(`Nuvigo.look({ size: 0.05, bottom: 0.09, color: "#ffffff", bold: false }); Nuvigo.clock(60000, true); Nuvigo.line(${JSON.stringify(LINES[3])}); 0`);

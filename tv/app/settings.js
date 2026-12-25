@@ -267,13 +267,25 @@
       }
     };
 
-  /** AniList in the list of its services. Below that list is what opens with it, as for the other ones. */
+  /** AniList in the list of its services. One press shows the code, as for MDBList, or asks whether to disconnect. */
   const service = apart((screen) => {
     const { on, text } = study.anilistState();
-    if (on && screen.contentFocusKey === `${TRACKING}:connect:AniList`) screen.contentFocusKey = `${TRACKING}:anilist`;
     screen.actionMap.set(`${TRACKING}:anilist`, () => {
-      screen.expandedProvider = screen.expandedProvider === "anilist" ? null : "anilist";
-      return screen.render({ refreshModel: false });
+      if (!on) return void study.showAccounts("AniList");
+      screen.openOptionDialog({
+        title: "AniList",
+        message: `${text}. ${study.anilistAbout}.`,
+        options: [
+          { id: "disconnect", label: "Disconnect" },
+          { id: "cancel", label: "Cancel" },
+        ],
+        selectedId: "cancel",
+        returnFocusKey: `${TRACKING}:anilist`,
+        onSelect: ({ id }) => {
+          if (id === "disconnect") study.set("trackToken", "");
+          return true;
+        },
+      });
     });
     return screen.renderActionRow({ focusKey: `${TRACKING}:anilist`, leadingIconSrc: `${study.folder}/anilist.svg`, title: "AniList", subtitle: text, value: on ? "Connected" : "Not connected", classes: on ? "is-tracking-connected" : "" });
   });
@@ -287,12 +299,9 @@
       for (const row of study.trackingRows()) row.group ? found.push({ title: row.group, rows: [] }) : found.at(-1).rows.push(row);
       return found;
     };
-    return (
-      (screen.expandedProvider === "anilist" ? card("AniList account", "", draw(study.anilistRows)) : "") +
-      parts()
-        .map(({ title }, at) => card(at ? title : "Study tool trackers", at ? "" : "What you have watched to learn the language", draw(() => parts()[at]?.rows ?? [])))
-        .join("")
-    );
+    return parts()
+      .map(({ title }, at) => card(at ? title : "Study tool trackers", at ? "" : "What you have watched to learn the language", draw(() => parts()[at]?.rows ?? [])))
+      .join("");
   });
 
   const redraws = new Set();

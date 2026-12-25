@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Tv, sleep } from "./tv.mjs";
-import { KEY, TOKEN, trackers } from "./trackers.mjs";
+import { KEY, TOKEN, anilistWeb, trackers } from "./trackers.mjs";
 import { DICTIONARIES, OTHERS } from "./dictionaries.mjs";
 import { CHINESE, CHROMIUM, ENGLISH, GERMAN, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
 
@@ -644,15 +644,17 @@ const parts = {
       check.ok("it is not connected", /Not connected/.test(await focus()), await focus());
       await tv.picture("services");
       await check.keys("ok");
-      await sleep(300);
-      check.ok("OK opens its account", (await cards())[1] === "AniList account", await cards());
-      await to("Connect AniList");
-      await check.keys("ok");
-      const list = await fromPhone(tv, "anilist");
-      check.ok("the page for the phone has only AniList", await list.alone());
-      check.ok("the text from AniList is taken", /as lister/.test(await list.send(TOKEN)) && (await tv.js("NuvigoTV.settings.trackToken")) === TOKEN);
-      await list.leave();
-      await check.keys("ok");
+      const seen = [];
+      await tv.until(`document.querySelector(".nuvigo-address")?.textContent.includes(":")`, 8, "the code after one press");
+      await tv.picture("connect-anilist");
+      const typed = await tv.js(`document.querySelector(".nuvigo-address").textContent`);
+      const phone = await tv.page(`http://${typed.replace(/^[^:]+/, "127.0.0.1")}`, anilistWeb(seen));
+      const said = await phone.until(`document.querySelector("#anilist output")?.textContent.startsWith("Connected") && document.querySelector("#anilist output").textContent`, 12, "the phone to come back from AniList").catch(async (e) => `${e.message}: ${await phone.js("location.href + document.body.innerText")}`);
+      check.ok("a phone goes to AniList and back by itself, and the TV is connected", /as lister/.test(said) && (await tv.js("NuvigoTV.settings.trackToken")) === TOKEN, [said, seen]);
+      check.ok("the key does not stay in the address", !(await phone.js("location.href")).includes(TOKEN), await phone.js("location.href"));
+      check.ok("and is in no request to the web", !seen.some((address) => address.includes(TOKEN)), seen);
+      await phone.leave();
+      await tv.until(`!document.querySelector(".nuvigo-address")`, 5, "the code to go away").then(() => check.ok("the code goes away by itself", true), (e) => check.ok("the code goes away by itself", false, e.message));
       await sleep(400);
       const shown = () => tv.js(`document.querySelector(".settings-tracking-panel")?.innerText ?? ""`);
       check.ok("the page says whose list it is", /AniList\s+Connected as lister\s+Connected/.test(await shown()), await shown());
@@ -661,9 +663,9 @@ const parts = {
       await to("Connect NihongoTracker");
       await check.keys("ok");
       const logs = await fromPhone(tv, "nihongotracker");
-      check.ok("NihongoTracker is connected the same way", /as tester/.test(await logs.send(KEY)));
+      check.ok("NihongoTracker is connected with its key", /as tester/.test(await logs.send(KEY)));
       await logs.leave();
-      await check.keys("ok");
+      await tv.until(`!document.querySelector(".nuvigo-address")`, 5, "the code to go away");
       await sleep(400);
       check.ok("the remote stays there, too", (await focus()).startsWith("Log in NihongoTracker"), await focus());
       await to("Private logs");
@@ -677,10 +679,14 @@ const parts = {
       await check.keys("up ok");
       await sleep(400);
       check.ok("and its lists", (await tv.js("NuvigoTV.settings.trackPercent")) === 85, await tv.js("NuvigoTV.settings.trackPercent"));
-      await to("Disconnect AniList", "up");
+      await to("AniList", "up");
       await check.keys("ok");
       await sleep(400);
-      check.ok("AniList can be disconnected", (await tv.js("NuvigoTV.settings.trackToken")) === "" && (await focus()).startsWith("Connect AniList"), await focus());
+      await tv.picture("services-disconnect");
+      check.ok("another press asks before it disconnects", (await focus()) === "Cancel", await focus());
+      await check.keys("up ok");
+      await sleep(500);
+      check.ok("AniList can be disconnected", (await tv.js("NuvigoTV.settings.trackToken")) === "" && /^AniList.*Not connected/.test(await focus()), await focus());
       // The same on the page of the study tools, without AniList.
       await check.keys("left");
       for (let i = 0; i < 25 && (await tv.js(`document.activeElement?.dataset?.section`)) !== "nuvigo"; i++) await check.keys("down");
@@ -938,7 +944,7 @@ const parts = {
     };
     try {
       await tv.until(`fetch("http://127.0.0.1:2711/health").then((r) => r.ok)`, 8, "Nuvio's service");
-      await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); NuvigoTV.anilistClient = "1"; { const { watching } = NuvigoTV; NuvigoTV.watching = () => { const v = watching(); return v && { ...v, speed: __tv.speed || 1 }; }; } if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); 0`);
+      await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); { const { watching } = NuvigoTV; NuvigoTV.watching = () => { const v = watching(); return v && { ...v, speed: __tv.speed || 1 }; }; } if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); 0`);
 
       // The key comes from a phone.
       await tv.js(`NuvigoTV.showAccounts("NihongoTracker"); 0`);

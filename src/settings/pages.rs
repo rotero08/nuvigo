@@ -952,7 +952,7 @@ impl Describe<'_> {
             vec![
                 self.account("tracking.anilist.account", &self.facts.config.tracking.anilist.token, &self.facts.trackers.anilist),
                 Item::action("tracking.anilist.page", "Where you get the token", "Open", json!({"do": "open", "what": "anilist"})),
-                Item { secret: true, ..self.text("tracking.anilist.token", "Token") }.code().note("The text that AniList shows after you have allowed Nuvigo there."),
+                Item { secret: true, ..self.text("tracking.anilist.token", "Token") }.code().note("Only if the browser does not come back to Nuvigo by itself: the text that it shows then."),
             ],
         );
         Page { elsewhere: true, ..page }

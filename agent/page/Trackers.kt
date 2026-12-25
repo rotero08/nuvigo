@@ -116,15 +116,9 @@ fun AniListCard(guard: suspend (suspend () -> Unit) -> Unit) {
                     Quiet("Asking AniList")
                 }
                 waiting -> {
-                    Text("Finish on AniList", color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                    Quiet("Allow Nuvigo in your browser. AniList then shows a long text. Copy it, and come back here.")
-                    Filled("Paste it") {
-                        val text = runCatching { clipboard.getText()?.text }.getOrNull().orEmpty().trim()
-                        when {
-                            token == null -> Unit
-                            text.length < 40 || text.any { it.isWhitespace() } -> problem = "Copy the text from AniList's page first."
-                            else -> Settings.set(token, JsonPrimitive(text)) { problem = it }
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        NuvioLoadingIndicator(Modifier.size(18.dp), Color.White)
+                        Quiet("Allow Nuvigo in your browser. It connects by itself then.")
                     }
                     OutlinedButton(
                         onClick = { waiting = false; problem = null },
@@ -134,7 +128,12 @@ fun AniListCard(guard: suspend (suspend () -> Unit) -> Unit) {
                     ) { Text("Cancel") }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Small("Open the page again", connect)
-                        Small("Type it in") { typing = true }
+                        Small("Paste a text instead") {
+                            val text = runCatching { clipboard.getText()?.text }.getOrNull().orEmpty().trim()
+                            // What is no such text is typed in, or pasted there.
+                            if (token == null || text.length < 40 || text.any { it.isWhitespace() }) typing = true
+                            else Settings.set(token, JsonPrimitive(text)) { problem = it }
+                        }
                     }
                 }
                 link == Link.REFUSED -> {

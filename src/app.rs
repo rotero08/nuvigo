@@ -83,6 +83,8 @@ pub struct App {
     preview: Mutex<Option<Instant>>,
     pub settings: settings::Memory,
     pub tracking: crate::tracking::Tracking,
+    /// The way back from AniList: a code that only the browser knows that was opened for it, and since when.
+    pub anilist_code: Mutex<Option<(String, Instant)>>,
     /// Messages for every connected page.
     pub pages: broadcast::Sender<Arc<str>>,
     /// How many there are.
@@ -124,6 +126,7 @@ impl App {
             preview: Mutex::default(),
             settings: settings::Memory::default(),
             tracking: Default::default(),
+            anilist_code: Mutex::default(),
             pages: broadcast::channel(512).0,
             connected: AtomicUsize::new(0),
             player: RwLock::new(None),

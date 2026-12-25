@@ -138,8 +138,7 @@ def study(folder):
     converter = (HERE / "app/convert.js").read_text()
     adding = (HERE / "app/add.html").read_text().replace("/* convert.js */", converter)
     offers = json.loads((ROOT / "assets/dictionaries.json").read_text())
-    client = (ROOT / "assets/anilist-client.txt").read_text().strip()
-    texts = {"accountsPage": (HERE / "app/accounts.html").read_text().replace("/* client */", client), "anilistClient": client, "phonePage": (HERE / "app/phone.html").read_text(), "addPage": adding, "converter": converter, "offers": offers}
+    texts = {"accountsPage": (HERE / "app/accounts.html").read_text(), "phonePage": (HERE / "app/phone.html").read_text(), "addPage": adding, "converter": converter, "offers": offers}
     head = f"Object.assign((globalThis.NuvigoTV ??= {{}}), {json.dumps(texts, ensure_ascii=False)});\n"
     # An own scope and an own try for each part: Nuvio always starts.
     (folder / "study.js").write_text(head + "\n".join((HERE / "app" / part).read_text() for part in PARTS))

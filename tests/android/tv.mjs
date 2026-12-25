@@ -187,16 +187,16 @@ async function tracking() {
   picture("tracking");
   press("DPAD_CENTER");
   await connect();
-  await until(`/Connect AniList/.test(document.querySelector(".nuvigo-panel")?.innerText)`, 30, "the page for AniList");
+  await until(`document.querySelector(".nuvigo-address")?.textContent.includes(":")`, 30, "the code for AniList");
   await sleep(500);
   picture("tracking-anilist");
-  ok("OK opens AniList's page", true);
+  ok("one press on AniList shows the code to connect it", true);
   // No account: the name is made up, and nobody is asked for it.
-  await js(`NuvigoTV.accountOf = async () => "lister"; NuvigoTV.set("trackToken", "made-up-token"); NuvigoTV.redraw(); 0`);
-  await until(`/Connected as lister/.test(document.querySelector(".nuvigo-panel").innerText)`, 5, "the account");
-  await sleep(1000);
-  press("BACK");
-  await see("Back leads to Nuvio's page, which says whose list it is", (texts) => texts.includes("Connected as lister") && texts.includes("NihongoTracker"));
+  await js(`NuvigoTV.accountOf = async () => "lister"; NuvigoTV.set("trackToken", "made-up-token"); NuvigoTV.connections(); NuvigoTV.anilistState(); 0`);
+  await until(`/lister/.test(NuvigoTV.anilistState().text)`, 5, "the account");
+  await sleep(700);
+  await js("NuvigoTV.closeCode(0); 0");
+  await see("then Nuvio's page is there again, and says whose list it is", (texts) => texts.includes("Connected as lister") && texts.includes("NihongoTracker"));
   picture("tracking-connected");
   press("DPAD_DOWN");
   await sleep(500);

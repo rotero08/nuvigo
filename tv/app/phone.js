@@ -87,6 +87,12 @@
     own.after?.();
   }
 
+  /** Closes it when it has done its work, with a moment to read what it says. */
+  study.closeCode = (ms) => {
+    const own = screen;
+    setTimeout(() => own && screen === own && close(), ms);
+  };
+
   function key(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
