@@ -9,4 +9,3 @@ echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n tv -
 adb start-server # makes the key that the emulator lets in, which has to be there before it starts
 emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 3072 > out/emulator.txt 2>&1 &
 timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done' || { echo "the TV does not start"; adb devices; exit 1; }
-adb root; sleep 3; timeout 60 adb wait-for-device

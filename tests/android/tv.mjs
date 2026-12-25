@@ -145,14 +145,18 @@ async function words(kind) {
 /** The other track of the file as a second subtitle, at both ends of the picture. */
 async function two(kind) {
   const second = "document.getElementById('nuvigoSecondSubtitles').textContent";
-  await js("NuvigoTV.set('second', true); 0");
+  const tops = () => js(`["playerHtmlSubtitles", "nuvigoSecondSubtitles"].map((id) => document.querySelector("#" + id + " .player-html-subtitle-glyphs").getBoundingClientRect().top < innerHeight / 2)`);
+  // The web view saves a setting some seconds later, and the last app may have been ended before that.
+  await js("NuvigoTV.set('original', 'bottom'); NuvigoTV.set('second', true); 0");
   await until(`${second} !== ''`, 25, "the second subtitle").catch(() => {});
   await sleep(1000);
   const [one, other] = await js(`[document.getElementById('playerHtmlSubtitles').textContent, ${second}]`);
   ok(`${kind}: the second subtitle says the same`, LINES.includes(one) && ENGLISH[LINES.indexOf(one)] === other, [one, other, await js("NuvigoTV.second.id")]);
+  ok(`${kind}: it is at the top`, `${await tops()}` === "false,true" && !(await js("NuvigoTV.second.drawsFirst()")), await tops());
   picture(`${kind}-two`);
   await js("NuvigoTV.set('original', 'top'); 0");
   await sleep(1500);
+  ok(`${kind}: they change places`, `${await tops()}` === "true,false" && (await js("NuvigoTV.second.drawsFirst()")), await tops());
   picture(`${kind}-two-top`);
   await js("NuvigoTV.set('original', 'bottom'); NuvigoTV.set('second', false); 0");
   await sleep(500);
