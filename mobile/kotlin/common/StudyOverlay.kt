@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.player.PlayerScreenRuntime
 import com.nuvio.app.features.player.currentPlaybackPositionMs
 import com.nuvio.app.features.player.normalizeLanguageCode
@@ -102,6 +103,7 @@ internal fun PlayerScreenRuntime.StudyOverlay(study: Study, modifier: Modifier) 
             StudyWindow.log = false
         }
     }
+    PlatformBackHandler(enabled = state.open) { study.back() }
     val style = playerSettingsUiState.subtitleStyle
     LaunchedEffect(loaded, style, size) {
         if (!loaded || size.height <= 0) return@LaunchedEffect

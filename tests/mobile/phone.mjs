@@ -81,9 +81,15 @@ async function words(kind) {
   await tap(await word());
   await until(OPEN, 5, "the words again");
   press("BACK");
-  await until(`!${OPEN}`, 5, "the end of the popup after Back");
+  await until(`!${OPEN}`, 5, "the end of the popup after Back").catch((error) => {
+    if (!adb("shell", "dumpsys", "activity", "activities").includes("StudyCheckActivity")) throw new Error("Back left the player");
+    throw error;
+  });
   ok(`${kind}: Back closes the popup and not the player`, adb("shell", "dumpsys", "activity", "activities").includes("StudyCheckActivity"));
   await sleep(500);
+  // Nuvio hides its controls soon, and nobody can read a screen that moves. Over a video that waits they stay.
+  press("MEDIA_PAUSE");
+  await sleep(600);
   await tap([0.5, 0.35]);
   const nodes = await see(`${kind}: a tap on the picture is Nuvio's, and its controls have the study tools`, (texts) => texts.some((t) => /^Study/.test(t)));
   picture(`${kind}-controls`);
