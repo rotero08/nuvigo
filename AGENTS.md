@@ -137,12 +137,15 @@ node tests/android/tv.mjs                    # Nuvio's real player on a virtual 
 
 Building needs about 10 GB of memory, so it happens on GitHub. `.github/workflows/android.yml` builds it, tries the shrunk build on a virtual TV with the real AnkiDroid, and on `main` publishes the release `android-tv`, whose title is the version. Push to the branch `android` to try something without a release: no failure there sends an email.
 
+To find a mistake, a virtual TV on this computer is much quicker. It needs 5 GB of free memory, starts as in `tests/android/emulator.sh`, and takes the test build that a run on GitHub leaves behind (`gh run download`). A changed page from `android/build.py page FOLDER` can be put into that build, which is then signed with any key.
+
 The secrets `ANDROID_KEY` and `ANDROID_KEY_PASSWORD` sign it. Android refuses an update with another key, so that key stays the same for good. Its owner has it outside of this folder.
 
 What Android does and the source does not tell at once:
 
 - Nuvio's reader of MKV files hands over the lines of all tracks, chosen or not, as far as the video is loaded. Other files, and the other player (mpv), give only the chosen one.
 - Nuvio can draw a subtitle only at the bottom. At the top, the page draws it, as plain text.
+- The study tools find the player some milliseconds after their scripts have run. `stage.js` says "loaded" only then, because Kotlin opens a page of the settings right after it.
 - A web view saves `localStorage` some seconds later. An app that is ended before that forgets the last change.
 - `input keyevent` cannot hold a key on every Android, so the test build holds OK itself (`StudyCheckActivity.kt`).
 
