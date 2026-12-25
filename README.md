@@ -76,6 +76,16 @@ There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https:
 
 After that it updates itself from here. It has been tried on one TV so far, an S90F from 2025.
 
+## On Android TV and Fire TV
+
+There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words and a second subtitle, and it makes Anki cards: hold **OK** on a word. It is an app of its own, so Nuvio can stay.
+
+1. Get [Nuvigo-AndroidTV.apk](https://github.com/rotero08/nuvigo/releases/download/android-tv/Nuvigo-AndroidTV.apk) onto the TV. The easiest way is the app *Downloader* from the TV's store, which opens this address and installs the file. Android asks once whether Downloader may install apps.
+2. Open *Study tools > Dictionaries* in the app's settings and add some, as on a Samsung TV.
+3. For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) the same way, open it once and allow what it asks for. Then switch on *Make cards* in *Study tools*.
+
+It tells you when there is an update here. Fire TV sticks with Vega OS, like the 4K Select, cannot run Android apps. So far it has only been tried on a virtual TV. If something is off on yours, please open an [issue](https://github.com/rotero08/nuvigo/issues).
+
 ## Settings
 
 Open them with the gear in the player or `Ctrl+,`, where the picture shows each change at once, or under **Study tools** in the app's settings.
