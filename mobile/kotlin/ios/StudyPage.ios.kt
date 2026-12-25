@@ -51,6 +51,7 @@ import platform.darwin.dispatch_get_main_queue
 
 private const val SCHEME = "nuvigo-page" // every address with it is answered by the app itself
 private const val HOME = "$SCHEME://study"
+private val TYPES = mapOf("html" to "text/html; charset=utf-8", "js" to "text/javascript; charset=utf-8", "css" to "text/css; charset=utf-8", "json" to "application/json", "svg" to "image/svg+xml")
 
 internal actual fun studyKept(name: String): String = NSUserDefaults.standardUserDefaults.stringForKey("nuvigo.$name").orEmpty()
 
@@ -174,10 +175,6 @@ private class Files : NSObject(), WKURLSchemeHandlerProtocol {
         task.didReceiveResponse(NSHTTPURLResponse(address, status, "HTTP/1.1", headers))
         data?.let(task::didReceiveData)
         task.didFinish()
-    }
-
-    private companion object {
-        val TYPES = mapOf("html" to "text/html; charset=utf-8", "js" to "text/javascript; charset=utf-8", "css" to "text/css; charset=utf-8", "json" to "application/json", "svg" to "image/svg+xml")
     }
 }
 

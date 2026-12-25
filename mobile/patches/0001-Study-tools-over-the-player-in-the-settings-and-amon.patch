@@ -12,7 +12,7 @@ Subject: [PATCH] Study tools over the player, in the settings and among the
  .../features/player/SubtitleCuePresenter.kt   |  2 ++
  .../kotlin/com/nuvio/app/MainAppContent.kt    |  3 +++
  .../nuvio/app/core/deeplink/AppUrlBridge.kt   |  2 ++
- .../features/player/PlayerControlActions.kt   |  3 ++-
+ .../features/player/PlayerControlActions.kt   |  2 ++
  .../app/features/player/PlayerControls.kt     |  3 +++
  .../player/PlayerScreenRuntimeEffects.kt      |  2 ++
  .../features/player/PlayerScreenRuntimeUi.kt  |  7 +++++++
@@ -25,7 +25,7 @@ Subject: [PATCH] Study tools over the player, in the settings and among the
  .../app/features/player/PlayerEngine.ios.kt   |  3 ++-
  iosApp/iosApp/Info.plist                      |  1 +
  iosApp/iosApp/Player/MPVPlayerBridge.swift    |  9 +++++---
- 20 files changed, 91 insertions(+), 26 deletions(-)
+ 20 files changed, 91 insertions(+), 25 deletions(-)
 
 diff --git a/androidApp/src/main/AndroidManifest.xml b/androidApp/src/main/AndroidManifest.xml
 index a73b22a..c123529 100644
@@ -218,7 +218,7 @@ index 5f8e33f..9823491 100644
  
      ensureTrackingProvidersRegistered()
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
-index df9e8c0..3d6b3f2 100644
+index df9e8c0..31e213e 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
 @@ -53,6 +53,7 @@ import com.nuvio.app.core.ui.AppIconResource
@@ -229,15 +229,14 @@ index df9e8c0..3d6b3f2 100644
  import nuvio.composeapp.generated.resources.*
  import org.jetbrains.compose.resources.stringResource
  
-@@ -303,7 +304,7 @@ internal fun playerControlActions(
-                 icon = Icons.Rounded.Flag,
-             )
-         },
--    )
-+    ) + studyActions()
- 
- internal data class PlayerControlAction(
-     val description: String,
+@@ -255,6 +256,7 @@ internal fun playerControlActions(
+             stringResource(Res.string.compose_player_audio), onAudioClick,
+             painter = appIconPainter(AppIconResource.PlayerAudioFilled),
+         ),
++        *studyActions().toTypedArray(),
+         onChaptersClick?.let {
+             PlayerControlAction(
+                 stringResource(Res.string.compose_player_chapters), it,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
 index f9a8cc5..5805d9d 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
