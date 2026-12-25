@@ -16,8 +16,8 @@ const work = mkdtempSync(path.join(tmpdir(), "nuvigo-android-"));
 const out = path.resolve("out");
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 1 << 26 });
-const picture = (name) => writeFileSync(path.join(out, `${name}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26 }));
+const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 120000 });
+const picture = (name) => writeFileSync(path.join(out, `${name}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26, timeout: 60000 }));
 const press = (key) => adb("shell", "input", "keyevent", `KEYCODE_${key}`);
 
 let failed = 0;
@@ -73,9 +73,10 @@ async function connect() {
   }
   throw new Error("the page is not there");
 }
-async function js(code) {
+async function js(code, seconds = 30) {
   const own = ++id;
-  const answer = await new Promise((done) => {
+  const answer = await new Promise((done, fail) => {
+    setTimeout(() => fail(new Error(`no answer in ${seconds} s to ${code.slice(0, 120)}`)), seconds * 1000).unref();
     const hear = ({ data }) => {
       const message = JSON.parse(data);
       if (message.id !== own) return;
@@ -191,7 +192,7 @@ const parts = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass"];
 try {
   await play(parts[0]);
   await js("NuvigoTV.set('explained', 3); NuvigoTV.set('hints', 3); 0");
-  const problem = await js(`(async () => { const item = { id: "JMdict", url: "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip", bytes: 2e7 }; await NuvigoTV.download(item); return item.problem || ""; })()`);
+  const problem = await js(`(async () => { const item = globalThis.item = { id: "JMdict", url: "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip", bytes: 2e7 }; await NuvigoTV.download(item); return item.problem || ""; })()`, 240).catch(async (error) => `${error.message}: ${await js("JSON.stringify(item)")}`);
   ok("JMdict downloads from the internet", problem === "", problem);
   await js("void NuvigoTV.showAdd(); 0");
   const link = await until("/:81\\d\\d\\//.test(document.body.innerText)", 10, "the address for a phone").then(() => js("document.body.innerText.match(/:(81\\d\\d\\/[a-z]+)/)[1]"));
