@@ -41,7 +41,32 @@
   };
   const known = { player: { PlayerScreen: player } };
   globalThis.NuvioRouteChunks = { getRegistered: (name) => known[name], register: (name, exports) => (known[name] = exports) };
-  globalThis.__NUVIO_SHARED_MODULES__ = { "js/ui/navigation/routerState.js": { Router: { getCurrentScreen: () => player, getCurrent: () => "player" } } };
+  globalThis.__NUVIO_SHARED_MODULES__ = {
+    "js/ui/navigation/routerState.js": { Router: { getCurrentScreen: () => player, getCurrent: () => "player" } },
+    "js/core/qr/qrCodeGenerator.js": { QrCodeGenerator: { generate: drawCode } },
+  };
+  globalThis.NuvigoTV = { android: true }; // the study tools leave out what Android cannot do yet
+
+  /** A QR code: Kotlin says which squares are black. */
+  function drawCode(canvas, text, size) {
+    const rows = NuvigoApp.code(text).split("\n");
+    const edge = 3;
+    const step = Math.max(1, Math.floor(size / (rows.length + 2 * edge)));
+    canvas.width = canvas.height = step * (rows.length + 2 * edge);
+    const paint = canvas.getContext("2d");
+    paint.fillStyle = "#fff";
+    paint.fillRect(0, 0, canvas.width, canvas.height);
+    paint.fillStyle = "#000";
+    rows.forEach((row, y) => [...row].forEach((on, x) => on === "1" && paint.fillRect((x + edge) * step, (y + edge) * step, step, step)));
+  }
+
+  // The service that shows pages to a phone is a part of the app here, and not a server of its own.
+  const { fetch } = globalThis;
+  globalThis.fetch = async (address, options) => {
+    if (typeof address !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/phone-config$/.test(address)) return fetch(address, options);
+    const answer = NuvigoApp.phone(options.body);
+    return new Response(answer, { status: JSON.parse(answer).error ? 500 : 200 });
+  };
 
   // ---- What Kotlin says ----
 
@@ -94,7 +119,8 @@
       const event = new KeyboardEvent(down ? "keydown" : "keyup", { bubbles: true, cancelable: true, repeat });
       Object.defineProperty(event, "keyCode", { value: code });
       document.body.dispatchEvent(event);
-      setTimeout(state);
+      // Kotlin has guessed that a key opens something, so it hears the state again even when that is the same.
+      setTimeout(() => ((told = ""), state()));
     },
     settings(page) {
       globalThis.NuvigoTV.panel.open(page);

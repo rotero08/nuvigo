@@ -1,0 +1,236 @@
+package com.nuvio.tv.nuvigo
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/**
+ * The study tools: a transparent page over the player, made of the same files as those of the Samsung version. This
+ * class owns the page, talks to it, and decides which keys are for it. Whatever fails here leaves Nuvio as it is.
+ */
+internal class Study(private val context: Context) {
+    data class State(
+        val open: Boolean = false,
+        val choosing: Boolean = false,
+        val words: Boolean = false,
+        val button: String = "up"
+    )
+
+    val state = MutableStateFlow(State())
+    val loaded = MutableStateFlow(false)
+    var onPlay: (Boolean) -> Unit = {}
+    var onSeek: (Long) -> Unit = {}
+    var onControls: () -> Unit = {}
+
+    private val main = Handler(Looper.getMainLooper())
+    private val phone = StudyPhone(context.applicationContext)
+    private val held = HashSet<Int>()
+    private var ended = false
+
+    /** Null where the device has no web view, as on some of the cheapest boxes. */
+    val view: WebView? = runCatching { create() }.onFailure { Log.w(TAG, "no web view", it) }.getOrNull()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun create() = WebView(context).apply {
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setBackgroundColor(Color.TRANSPARENT)
+        // The remote stays with Nuvio, which hands over the keys that are for us.
+        isFocusable = false
+        isFocusableInTouchMode = false
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            textZoom = 100
+        }
+        webViewClient = Client()
+        addJavascriptInterface(Bridge(), "NuvigoApp")
+        loadUrl("$HOME/index.html")
+    }
+
+    fun end() {
+        ended = true
+        open = false
+        phone.stop()
+        view?.runCatching {
+            (parent as? ViewGroup)?.removeView(this)
+            destroy()
+        }
+    }
+
+    // ---- What the page hears ----
+
+    private fun run(code: String) {
+        if (!ended && loaded.value) view?.evaluateJavascript("$code;0", null)
+    }
+
+    fun line(text: String) = run("Nuvigo.line(${JSONObject.quote(text)})")
+    fun clock(ms: Long, playing: Boolean, speed: Float) = run("Nuvigo.clock($ms,$playing,$speed)")
+    fun settings() = run("Nuvigo.settings('main')")
+
+    /** Sizes are parts of the height of the picture. */
+    fun look(size: Float, bottom: Float, color: Int, bold: Boolean) =
+        run("Nuvigo.look({size:$size,bottom:$bottom,color:'#%06x',bold:$bold})".format(color and 0xFFFFFF))
+
+    // ---- Keys ----
+
+    /** Whether the key was for the study tools. `free` says that nothing of Nuvio's own is open over the video. */
+    fun key(event: KeyEvent, free: Boolean): Boolean {
+        val code = CODES[event.keyCode] ?: return false
+        if (event.action == KeyEvent.ACTION_UP) {
+            // The key that closed something goes up after that, and must not reach Nuvio then.
+            if (!held.remove(event.keyCode)) return false
+            run("Nuvigo.key($code,false,false)")
+            return true
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val now = state.value
+        val opens = free && now.words && event.repeatCount == 0 && code == BUTTONS[now.button]
+        if (!now.open && !opens) return event.keyCode in held
+        held += event.keyCode
+        if (opens && !now.open) change(now.copy(open = true)) // the next key can come before the page has answered
+        run("Nuvigo.key($code,true,${event.repeatCount > 0})")
+        return true
+    }
+
+    private fun change(next: State) {
+        state.value = next
+        open = next.open
+    }
+
+    // ---- What the page says ----
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun tell(name: String, json: String) {
+            main.post { if (!ended) runCatching { hear(name, json) }.onFailure { Log.w(TAG, name, it) } }
+        }
+
+        @JavascriptInterface
+        fun phone(json: String): String = phone.ask(json)
+
+        /** The squares of a QR code: one line of 0 and 1 for each row. */
+        @JavascriptInterface
+        fun code(text: String): String = runCatching {
+            val squares = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0)
+            (0 until squares.height).joinToString("\n") { y ->
+                (0 until squares.width).joinToString("") { x -> if (squares[x, y]) "1" else "0" }
+            }
+        }.getOrDefault("")
+    }
+
+    private fun hear(name: String, json: String) {
+        val value = JSONTokener(json).nextValue()
+        when (name) {
+            "loaded" -> loaded.value = true
+            "state" -> (value as JSONObject).let {
+                change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optString("button")))
+            }
+            "play" -> onPlay(value as Boolean)
+            "seek" -> onSeek((value as Number).toLong())
+            "controls" -> onControls()
+        }
+    }
+
+    // ---- The page's files ----
+
+    private inner class Client : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val address = request.url
+            if (address.scheme != "https") return null
+            return if ("https://${address.host}" == HOME) own(address.path.orEmpty()) else away(address.toString(), request.method)
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+        /** The page's process can end when memory is short. Nuvio must not end with it. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            Log.w(TAG, "the page has ended")
+            loaded.value = false
+            change(State())
+            end()
+            return true
+        }
+
+        private fun own(path: String): WebResourceResponse {
+            val file = path.trim('/')
+            val bytes = runCatching { context.assets.open("nuvigo/$file").use { it.readBytes() } }.getOrNull()
+                ?: return response(404, "text/plain", ByteArray(0))
+            return response(200, TYPES[file.substringAfterLast('.')] ?: "application/octet-stream", bytes)
+        }
+
+        /** Free dictionaries: their server does not let pages of others read them, so the app does it for ours. */
+        private fun away(address: String, method: String): WebResourceResponse? {
+            if (method != "GET") return null
+            return runCatching {
+                val link = URL(address).openConnection() as HttpURLConnection
+                link.connectTimeout = 15_000
+                link.readTimeout = 30_000
+                val status = link.responseCode
+                val body = if (status in 200..299) link.inputStream else ByteArrayInputStream(ByteArray(0))
+                WebResourceResponse(
+                    "application/octet-stream", null, if (status in 200..299) 200 else 502, "answer",
+                    mapOf("Access-Control-Allow-Origin" to HOME), body
+                )
+            }.getOrElse { response(502, "text/plain", ByteArray(0)) }
+        }
+
+        private fun response(status: Int, type: String, bytes: ByteArray) = WebResourceResponse(
+            type, "utf-8", status, if (status == 200) "OK" else "Error",
+            mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to HOME), ByteArrayInputStream(bytes)
+        )
+    }
+
+    companion object {
+        private const val TAG = "Nuvigo"
+        private const val HOME = "https://nuvigo.invalid" // no such server: every file of it comes from the app
+
+        /** Whether something of ours is open over the video, so that Nuvio does not cover it. */
+        @Volatile
+        @JvmStatic
+        var open = false
+            private set
+
+        private val TYPES = mapOf(
+            "html" to "text/html", "js" to "text/javascript", "css" to "text/css", "json" to "application/json",
+            "svg" to "image/svg+xml"
+        )
+
+        /** The numbers that keys have in a page, which are those of a Samsung remote. */
+        private val CODES = mapOf(
+            KeyEvent.KEYCODE_DPAD_LEFT to 37, KeyEvent.KEYCODE_DPAD_UP to 38,
+            KeyEvent.KEYCODE_DPAD_RIGHT to 39, KeyEvent.KEYCODE_DPAD_DOWN to 40,
+            KeyEvent.KEYCODE_DPAD_CENTER to 13, KeyEvent.KEYCODE_ENTER to 13,
+            KeyEvent.KEYCODE_NUMPAD_ENTER to 13, KeyEvent.KEYCODE_BUTTON_A to 13,
+            KeyEvent.KEYCODE_BACK to 10009, KeyEvent.KEYCODE_ESCAPE to 10009, KeyEvent.KEYCODE_BUTTON_B to 10009,
+            KeyEvent.KEYCODE_MEDIA_PLAY to 415, KeyEvent.KEYCODE_MEDIA_PAUSE to 19,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to 10252
+        )
+        private val BUTTONS = mapOf("up" to 38, "down" to 40)
+    }
+}
