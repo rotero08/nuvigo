@@ -1,4 +1,4 @@
-# On the branch "android": Nuvigo for Android TV, built and tried on a virtual TV, and AnkiDroid on such a TV.
+# On the branch "android": Nuvigo for Android TV, built, and tried on a virtual TV with AnkiDroid.
 # Nothing in it fails the run, so nobody gets an email. The answers are in the files that it leaves.
 name: Android
 
@@ -51,23 +51,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { name: build, path: built }
       - continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
+          gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86.apk' -O anki.apk; export ANKI=$PWD/anki.apk
           mkdir -p out; sudo apt-get install -qq ffmpeg > /dev/null
           timeout -k 10 1200 bash -c 'source tests/android/emulator.sh; adb install -g built/*.apk; node tests/android/tv.mjs; adb emu kill' 2>&1 | tee out/check.txt
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: check, path: out, retention-days: 7 }
-
-  anki:
-    name: AnkiDroid on an Android TV
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v7
-      - continue-on-error: true
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: timeout -k 10 900 bash tests/android/anki.sh
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with: { name: anki, path: out, retention-days: 7 }

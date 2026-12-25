@@ -7,6 +7,7 @@ Subject: [PATCH] Study tools over the player, in the settings, and updates
 ---
  app/build.gradle.kts                          |  4 +--
  .../com/nuvio/tv/updater/UpdateRepository.kt  | 27 ++++---------------
+ app/src/main/AndroidManifest.xml              |  2 ++
  .../tv/data/local/PlayerSettingsDataStore.kt  |  4 +--
  .../tv/data/remote/api/GitHubReleaseApi.kt    |  7 +++++
  .../player/NuvioAssMatroskaExtractor.kt       |  1 +
@@ -15,7 +16,7 @@ Subject: [PATCH] Study tools over the player, in the settings, and updates
  .../tv/ui/screens/player/PlayerScreen.kt      | 10 +++++++
  .../tv/ui/screens/settings/SettingsCatalog.kt |  1 +
  .../tv/ui/screens/settings/SettingsScreen.kt  |  6 +++++
- 10 files changed, 41 insertions(+), 27 deletions(-)
+ 11 files changed, 43 insertions(+), 27 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index bc5add0..d2020ea 100644
@@ -90,6 +91,22 @@ index 135fb6a..df1d8fb 100644
                  ?: error("Release has no tag/name")
  
              AppUpdate(
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index df93d3b..558ebee 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -8,9 +8,11 @@
+         <intent>
+             <action android:name="android.speech.RecognitionService" />
+         </intent>
++        <package android:name="com.ichi2.anki" />
+     </queries>
+ 
+     <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
+     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
+     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 index 21ffe3c..6da85a6 100644
 --- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt

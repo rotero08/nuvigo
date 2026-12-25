@@ -19,6 +19,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -43,6 +44,8 @@ internal class Study(private val context: Context) {
 
     private val main = Handler(Looper.getMainLooper())
     private val phone = StudyPhone(context.applicationContext)
+    private val anki = StudyAnki(context)
+    private val slow = Executors.newSingleThreadExecutor()
     private val held = HashSet<Int>()
     private var ended = false
 
@@ -77,6 +80,7 @@ internal class Study(private val context: Context) {
         ended = true
         open = false
         phone.stop()
+        slow.shutdown()
         view?.runCatching {
             (parent as? ViewGroup)?.removeView(this)
             destroy()
@@ -133,6 +137,16 @@ internal class Study(private val context: Context) {
 
         @JavascriptInterface
         fun phone(json: String): String = phone.ask(json)
+
+        @JavascriptInterface
+        fun anki(id: Int, json: String) {
+            runCatching {
+                slow.execute {
+                    val answer = anki.ask(json)
+                    main.post { run("Nuvigo.answer($id,$answer)") }
+                }
+            }
+        }
 
         /** The squares of a QR code: one line of 0 and 1 for each row. */
         @JavascriptInterface

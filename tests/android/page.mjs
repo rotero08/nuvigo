@@ -22,7 +22,8 @@ const ok = (what, right, seen) => {
   console.log(`${right ? "ok   " : "WRONG"} ${what}${right ? "" : `: ${JSON.stringify(seen)}`}`);
 };
 // Kotlin: it keeps the last state, and what was asked of the player.
-const KOTLIN = `window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); } };`;
+const KOTLIN = `window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
+  anki(id, json) { const q = JSON.parse(json); asked.push(q); const a = q.action === "state" ? { installed: true, allowed: true, decks: ["Default", "Mining"], notes: [{ name: "Mine", fields: ["Expression", "Sentence", "Kana", "Glossary", "Audio"] }] } : q.action === "add" ? (cards.has(q.fields[q.first ?? Object.keys(q.fields)[0]]) ? { known: true } : (cards.add(Object.values(q.fields)[0]), { added: true })) : {}; setTimeout(() => Nuvigo.answer(id, a), 30); } }; window.asked = []; window.cards = new Set();`;
 const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: archives, pictures, before: KOTLIN });
 const said = () => tv.js("said.splice(0)");
 const press = async (name) => {
@@ -61,7 +62,39 @@ try {
   await tv.picture("settings");
   await press("back");
   ok("Back closes them", await state("!s.open"));
-  await tv.js(`Nuvigo.line("Only English."); 0`);
+  // ---- Anki ----
+  ok("Anki is off at first", !(await tv.js("Boolean(NuvigoTV.settings.anki)")) && !(await tv.js("asked.some((q) => q.action === 'add')")));
+  await tv.js(`NuvigoTV.more().find((r) => r.id === "anki").flip(); 0`);
+  await tv.until("NuvigoTV.more().length === 4", 3, "the rows for Anki");
+  await tv.js(`NuvigoTV.set("ankiDeck", "Mining"); NuvigoTV.set("ankiNote", "Mine"); 0`);
+  await tv.js(`Nuvigo.settings("main"); 0`);
+  await press("up");
+  await tv.picture("anki-settings");
+  await press("back");
+  await tv.js(`Nuvigo.line(${JSON.stringify(LINES[3])}); 0`);
+  await state("s.words");
+  await press("up");
+  await state("s.choosing");
+  const hold = async () => {
+    await tv.js(`Nuvigo.key(13, true, false); 0`);
+    await sleep(600);
+    await tv.js(`Nuvigo.key(13, true, true); Nuvigo.key(13, false, false); 0`);
+    await sleep(250);
+  };
+  await hold();
+  const made = await tv.js(`asked.filter((q) => q.action === "add")`);
+  ok("holding OK makes one card", made.length === 1 && made[0].deck === "Mining" && made[0].note === "Mine", made);
+  const f = made[0]?.fields ?? {};
+  ok("each text is in its field", f.Expression === "食べる" && f.Sentence?.startsWith("<b>食べられなかった</b>ので") && f.Kana === "たべる" && /<li>/.test(f.Glossary) && !("Audio" in f), f);
+  ok("it says so and stays open", (await tv.js(`document.querySelector(".nuvigo-said")?.textContent`)) === "食べる is in Anki now" && (await tv.js("last.open")));
+  await tv.picture("card");
+  await hold();
+  ok("the same word is not added twice", (await tv.js(`document.querySelector(".nuvigo-said")?.textContent`)) === "食べる is in Anki already");
+  await press("ok");
+  ok("a short OK still goes on", await state("!s.open"));
+  await tv.js(`Nuvigo.line(""); 0`);
+  await sleep(400);
+  await tv.js(`Nuvigo.clock(200000, true); Nuvigo.line("Only English."); 0`);
   await sleep(500);
   ok("a line without Japanese has no words", (await tv.js("last.words")) === false);
   ok("nothing went wrong in the scripts", !tv.problems.length && !(await tv.js("NuvigoTV.problems ?? null")), [tv.problems, await tv.js("NuvigoTV.problems ?? null")]);

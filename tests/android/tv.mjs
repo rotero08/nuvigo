@@ -138,6 +138,53 @@ async function words(kind) {
   ok(`${kind}: OK goes on with the video`, true);
 }
 
+/** A key that stays down for a while, from the virtual remote itself: `input` lets it go at once. */
+function hold(ms) {
+  const devices = adb("shell", "getevent", "-pl").split(/add device \d+: /).slice(1);
+  const remote = devices.find((d) => /\bKEY_ENTER\b/.test(d)).split("\n")[0].trim();
+  adb("shell", `sendevent ${remote} 1 28 1; sendevent ${remote} 0 0 0; sleep ${ms / 1000}; sendevent ${remote} 1 28 0; sendevent ${remote} 0 0 0`);
+}
+
+/** Cards in the real AnkiDroid, in a new collection. ANKI is its package. */
+async function anki() {
+  adb("install", "-g", process.env.ANKI);
+  adb("shell", "monkey", "-p", "com.ichi2.anki", "1");
+  await sleep(12000);
+  press("DPAD_CENTER");
+  await sleep(1500);
+  press("DPAD_CENTER");
+  await sleep(8000);
+  picture("anki-new");
+  adb("shell", "pm", "grant", APP, "com.ichi2.anki.permission.READ_WRITE_DATABASE");
+  await play("srt");
+  const row = "NuvigoTV.more().find((r) => r.id === 'anki')";
+  await js("NuvigoTV.more(); 0");
+  await sleep(4000);
+  ok("anki: Nuvigo finds AnkiDroid", (await js(`${row}.about`)).startsWith("Hold OK"), await js(`${row}.about`));
+  await js(`${row}.flip(); 0`);
+  await until("NuvigoTV.more().length === 4", 20, "the decks of AnkiDroid");
+  console.log("      decks and note types:", JSON.stringify(await js("NuvigoTV.more().slice(2).map((r) => r.values.map(([v]) => v))")));
+  await until("!document.getElementById('playerHtmlSubtitles').classList.contains('hidden')", 40, "the subtitle");
+  await sleep(6000);
+  press("DPAD_UP");
+  await until(OPEN, 5, "the words after Up");
+  for (const [end, what] of [["now", "holding OK makes a card"], ["already", "AnkiDroid has it, and it is not added twice"]]) {
+    hold(900);
+    await until("document.querySelector('.nuvigo-said')", 15, "the word about the card").catch(() => {});
+    const said = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
+    picture(`anki-${end}`);
+    ok(`anki: ${what}`, said.includes(`Anki ${end}`), said);
+    await sleep(3000);
+  }
+  ok("anki: the popup stays open", await js(OPEN));
+  press("DPAD_CENTER");
+  await until(`!${OPEN}`, 5, "the video after a short OK");
+  adb("shell", "am", "force-stop", "com.ichi2.anki");
+  adb("shell", "monkey", "-p", "com.ichi2.anki", "1");
+  await sleep(8000);
+  picture("anki-decks");
+}
+
 const parts = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass"];
 try {
   await play(parts[0]);
@@ -155,6 +202,7 @@ try {
     await play(kind);
     await words(kind);
   }
+  if (process.env.ANKI) await anki();
   ok("nothing went wrong in the scripts", !(await js("NuvigoTV.problems ?? null")), await js("NuvigoTV.problems ?? null"));
 } catch (error) {
   ok("it runs to the end", false, error.message);
