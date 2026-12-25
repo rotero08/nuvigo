@@ -31,6 +31,8 @@ On Linux the checks use a real mouse and keyboard on a hidden display, which nee
 
 `python3 tests/player/moved.py` installs a release from before this was called Nuvigo and lets this build take over, which `src/before.rs` does.
 
+The **pictures and the video of the README** come from the real app, twice as sharp as its window: `tests/player/pictures.py` and `tests/settings/pictures.py` take them, and `tests/player/demo.py` makes `demo.webp` from the recording. Each says what it needs. They show a free film, free dictionaries and made-up accounts.
+
 A check that fails only on GitHub, most often on the Intel Mac, can show a real mistake that needs a slow computer. `systemd-run --user --scope -p CPUQuota=20% python3 tests/player/check.py --part 1/3` makes this one as slow.
 
 ## Repairing after a change in Nuvio

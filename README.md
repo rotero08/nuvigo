@@ -6,7 +6,7 @@
 </picture>
 
 **The media centre for learning languages from what you watch.**<br>
-Japanese, Chinese, English, French, German and Spanish. Point at a word in the subtitles to look it up, and turn it into an Anki card with one key.
+Japanese, Chinese, English, French, German and Spanish. Point at a word in the subtitles to look it up, turn it into an Anki card with one key, and have what you watch logged in NihongoTracker and AniList.
 
 [![Download](https://img.shields.io/badge/Download-FF5468?style=for-the-badge)](#install)
 [![All settings](https://img.shields.io/badge/All_settings-1D1836?style=for-the-badge)](assets/default-config.toml)
@@ -26,7 +26,10 @@ Japanese, Chinese, English, French, German and Spanish. Point at a word in the s
 
 <br>
 
-<img src=".github/assets/popup.jpg" width="880" alt="A film in the player. The pointer rests on a word of the Japanese subtitle, and a popup shows its reading and meaning">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/popup.jpg">
+  <img src=".github/assets/demo.webp" width="880" alt="A short video. The pointer rests on a word of the Japanese subtitle, and a popup shows its reading and meaning. One click makes an Anki card. Then the translation, the list of all lines, and the settings next to the video">
+</picture>
 
 </div>
 
@@ -37,6 +40,12 @@ Nuvigo is [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) with a player for 
 ### Looks words up
 
 Rest the pointer on a subtitle to see the word under it, in any form: *went* finds *go*, *ging … aus* finds *ausgehen*, and 食べられなかった finds 食べる. For Japanese there are pitch accents and kanji, too. It reads [Yomitan](https://yomitan.wiki) dictionaries, looks up words inside definitions, plays recordings of them, and can read text in the picture with an OCR program of your choice.
+
+<p>
+  <img src=".github/assets/de.jpg" width="32%" alt="A German subtitle. The popup for vergossen leads to vergießen">
+  <img src=".github/assets/fr.jpg" width="32%" alt="A French subtitle. The popup for souvienne leads to souvenir, to remember">
+  <img src=".github/assets/zh.jpg" width="32%" alt="A Chinese subtitle. The popup shows 寻找 with its pinyin and meaning">
+</p>
 
 ### Makes Anki cards
 
@@ -52,9 +61,16 @@ The second one appears when you point at its place, or always, or when paused. B
 
 A video opens with the stream you chose last, and the next episode with one of the same kind. Streams are looked for as soon as you open a film or series, so the list is mostly there before you ask for it.
 
-### Keeps your logs
+### Logs to NihongoTracker and AniList
 
-Connect [AniList](https://anilist.co) or [NihongoTracker](https://nihongotracker.app) in Nuvio's settings, under *Tracking*. An episode is logged when its outro starts, or at 90 % if nobody knows where that is, and you can change both. NihongoTracker gets the minutes you really watched, without pauses. If you want one, a button in the player logs what you have watched so far, or the whole episode. NihongoTracker is there while you learn Japanese, AniList for anime, and both work on the TVs, too.
+Connect your account once, and what you watch is logged by itself.
+
+- **[NihongoTracker](https://nihongotracker.app)** gets the minutes you really watched, without pauses, or the length of the episode if you prefer that. It is there while you learn Japanese, and by default only counts videos with Japanese sound.
+- **[AniList](https://anilist.co)** gets each anime episode you finish. It only ever adds to your list.
+
+An episode is logged when its outro starts, or at 90 % if nobody knows where that is, and you can change both. If you want one, a button in the player logs what you have watched so far, or the whole episode. Both are in the app's settings under *Tracking*, and work on TVs and phones, too. If your NihongoTracker account imports your AniList, connect only one of them here, or episodes count twice.
+
+<img src=".github/assets/tracking.jpg" alt="The page Tracking in the settings, with AniList connected and NihongoTracker switched on below it">
 
 ## Install
 
@@ -104,6 +120,8 @@ LG ends developer mode after a while, and removes the app with it. Nuvio's app k
 
 There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words and a second subtitle, and it makes Anki cards: hold **OK** on a word. It is an app of its own, so Nuvio can stay.
 
+<img src=".github/assets/tv.jpg" alt="The version for Android TV. The first word of the subtitle is marked, a short popup explains it, and a line at the top says what the keys of the remote do">
+
 <p>
 <a href="https://rotero08.github.io/nuvigo/obtainium/"><img src=".github/assets/badges/obtainium.png" height="48" alt="Get it on Obtainium"></a>
 <a href="https://github.com/rotero08/nuvigo/releases/download/android-tv/Nuvigo-AndroidTV.apk"><img src=".github/assets/badges/github.png" height="48" alt="Download from GitHub"></a>
@@ -118,6 +136,8 @@ It tells you when there is an update here. Fire TV sticks with Vega OS, like the
 ## On phones
 
 The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
+
+<img src=".github/assets/phone.jpg" alt="The phone version, after a tap on a word of the subtitle, with its popup and the translation at the top">
 
 ### Android
 
@@ -156,11 +176,34 @@ Open them with the gear in the player or `Ctrl+,`, where the picture shows each 
   <img src=".github/assets/settings.jpg" width="49%" alt="Study tools as the last entry in the app's settings, with their pages: looking words up, popup, subtitles, dictionaries, cards and more">
 </p>
 
-- **Dictionaries**: add your own Yomitan dictionaries, choose their order, and switch off or delete the ones you do not need.
-- **Cards**: with Anki open, switch on *Make cards with Anki*, and choose the deck, the note type and what goes in each field.
-- **Word audio**: choose where recordings come from, and try each source.
+Three things are worth a look at the start: your language under *Looking words up*, a dictionary under *Dictionaries*, and with Anki open, *Make cards with Anki* under *Cards*. The rest works as it is. This is what each page is for:
 
-All of it is kept in one file, `config.toml`, with [an explanation of every line](assets/default-config.toml). You can also edit it by hand: changes apply when you save.
+| Page | What you can choose there |
+| --- | --- |
+| **Looking words up** | The language you learn. Whether pointing is enough or a key has to be held, and for how long. Words are looked up while the video is paused, and here you can allow it during playback, or let the video pause when you point at the subtitle. Looking up words inside definitions. |
+| **Popup** | Size, dark, black or light, colors and fonts, and what is in it: conjugation, tags, frequencies, pitch accents. The word can be read aloud when it opens. |
+| **Subtitles** | Cutting out parts like names or sound effects, joining lines, copying each line, and a pause at the end of every line. |
+| **First and second subtitle** | For each one on its own: always there, only when you point at its place, or only when paused, and blurred until you point at it if you like. Place, size, font, colors, outline, and furigana. The second one has a list of languages to pick from by itself. |
+| **Dictionaries** | Your Yomitan dictionaries, or a free one for your language. Their order, which are off or folded, and which stay off your cards. |
+| **Cards** | Deck, note type and what goes into each field, with the markers of Yomitan. Tags, duplicates, and several profiles to switch between. |
+| **Pictures and sound for cards** | Formats and quality, some extra time before and after the line, and the same loudness on every card. |
+| **Word audio** | Where recordings come from, in which order, with a button to try each one. You can add sources of your own. |
+| **Keys** | Every shortcut, and keys for any command of mpv. |
+| **Player** | The list of lines, the buttons in the player, options and scripts for mpv, and the program that reads text in the picture. |
+| **Tracking** | NihongoTracker, when a video counts as watched, and the button for logging by hand. |
+| **Updates and files** | What updates itself, the settings file, and starting over. |
+
+The versions for TVs and phones have fewer settings, made for a remote and for fingers.
+
+On a computer, all of it is kept in one file, `config.toml`, with [an explanation of every line](assets/default-config.toml). You can also edit it by hand: changes apply when you save. For example, this hides the translation until you pause, and stops after each line:
+
+```toml
+[subtitle]
+pause-at-end = true
+
+[subtitle.secondary]
+visibility = "paused"
+```
 
 ## Build it
 
@@ -179,6 +222,6 @@ agent/build.sh && cargo build --release
 - JMdict and KANJIDIC are from the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html), packaged by [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
 - The free dictionaries for the other languages are from [Wiktionary](https://www.wiktionary.org), packaged by [wiktionary-to-yomitan](https://github.com/yomidevs/wiktionary-to-yomitan), and for Chinese from [CC-CEDICT](https://cc-cedict.org), packaged by [cc-cedict-yomitan](https://github.com/MarvNC/cc-cedict-yomitan). Both are [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
 - Recordings of words come from [Tofugu's collection for WaniKani](https://github.com/tofugu/japanese-vocabulary-pronunciation-audio) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the volunteers of [Wikimedia Commons](https://commons.wikimedia.org), and JapanesePod101.
-- The pictures show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- The pictures and the video show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 Nuvigo is a project of its own, not affiliated with Nuvio. [GPL-3.0-or-later](LICENSE).

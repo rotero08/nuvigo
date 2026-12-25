@@ -111,6 +111,7 @@ class Trackers:
     """NihongoTracker, AniList and the two services that know which episode is which. It keeps what it gets."""
 
     KEY, TOKEN = "test-key", "test-token"
+    NAMES = "tester", "lister"
 
     def __init__(self):
         # The logs by the name that each came with, and the user's list on AniList.
@@ -130,7 +131,7 @@ class Trackers:
                 path, asked = urlparse(self.path).path, parse_qs(urlparse(self.path).query)
                 if path == "/nihongotracker/users/me":
                     good = self.headers["X-API-Key"] == outer.KEY
-                    return self.say(200 if good else 401, {"username": "tester"} if good else {"message": "no"})
+                    return self.say(200 if good else 401, {"username": outer.NAMES[0]} if good else {"message": "no"})
                 if path.startswith("/nihongotracker/media/movie/m129"):
                     return self.say(200, {"contentId": "m129", "title": {"contentTitleNative": "映画", "contentTitleEnglish": "Film"}, "runtime": 125})
                 if path == "/arm/imdb":
@@ -157,7 +158,7 @@ class Trackers:
                 if ("mediaListEntry" in query or "mutation" in query or "Viewer" in query) and self.headers["Authorization"] != f"Bearer {outer.TOKEN}":
                     return self.say(400, {"errors": [{"message": "Invalid token"}], "data": None})
                 if "Viewer" in query:
-                    return self.say(200, {"data": {"Viewer": {"name": "lister"}}})
+                    return self.say(200, {"data": {"Viewer": {"name": outer.NAMES[1]}}})
                 if query.startswith("mutation"):
                     outer.list.setdefault(about["mediaId"], {"progress": 0, "repeat": 0}).update({k: v for k, v in about.items() if k != "mediaId"})
                     return self.say(200, {"data": {"SaveMediaListEntry": {"progress": about["progress"]}}})
