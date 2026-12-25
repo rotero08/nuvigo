@@ -71,7 +71,7 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 - A log has a random name (`Idempotency-Key`) and a body that is kept before it is sent. So the same log can go out again without being there twice.
 - NihongoTracker can import a list of AniList by itself, and then counts an episode twice that went to both. The settings say so.
 - Videos under 121 seconds are no episodes. Services for streams show such clips while they still fetch the file.
-- `assets/anilist-client.txt` has Nuvigo's number at AniList. While it is empty, nobody can get a token.
+- `assets/anilist-client.txt` has Nuvigo's number at AniList. It is no secret. Its owner made it under Settings > Developer there, with the redirect URL `https://anilist.co/api/v2/oauth/pin`.
 - **The checks never use an account.** `tests/player/standins.py` and `tests/tv/trackers.mjs` stand in for all four services. Development builds take their address from `STUDY_TOOLS_TRACKERS`.
 
 ## Publishing

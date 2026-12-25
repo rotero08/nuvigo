@@ -44,7 +44,7 @@ A video opens with the stream you chose last, and the next episode with one of t
 
 ### Keeps your logs
 
-Connect [NihongoTracker](https://nihongotracker.app) under *Study tools > Tracking*. An episode is logged when its outro starts, or at 90 % if nobody knows where that is, and you can change both. NihongoTracker gets the minutes you really watched, without pauses. If you want one, a button in the player logs what you have watched so far, or the whole episode. It is there while you learn Japanese, on the TVs, too. [AniList](https://anilist.co) follows as soon as Nuvigo is registered there.
+Connect [NihongoTracker](https://nihongotracker.app) or [AniList](https://anilist.co) under *Study tools > Tracking*. An episode is logged when its outro starts, or at 90 % if nobody knows where that is, and you can change both. NihongoTracker gets the minutes you really watched, without pauses. If you want one, a button in the player logs what you have watched so far, or the whole episode. NihongoTracker is there while you learn Japanese, AniList for anime, and both work on the TVs, too.
 
 ## Install
 
