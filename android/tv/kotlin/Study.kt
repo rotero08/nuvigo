@@ -15,12 +15,18 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.google.zxing.BarcodeFormat
+import com.nuvio.tv.core.player.SubtitleCharsetDetector
+import com.nuvio.tv.domain.model.Subtitle
 import com.google.zxing.qrcode.QRCodeWriter
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -33,6 +39,8 @@ internal class Study(private val context: Context) {
         val open: Boolean = false,
         val choosing: Boolean = false,
         val words: Boolean = false,
+        /** The page draws the first subtitle, because it is at the top. */
+        val first: Boolean = false,
         val button: String = "up"
     )
 
@@ -41,6 +49,14 @@ internal class Study(private val context: Context) {
     var onPlay: (Boolean) -> Unit = {}
     var onSeek: (Long) -> Unit = {}
     var onControls: () -> Unit = {}
+
+    /** The track of the second subtitle, or an empty name, and its delay in milliseconds. */
+    data class Second(val id: String = "", val delay: Long = 0)
+
+    @Volatile
+    var second = Second()
+        private set
+    private var files = emptyMap<String, Subtitle>()
 
     private val main = Handler(Looper.getMainLooper())
     private val phone = StudyPhone(context.applicationContext)
@@ -97,6 +113,55 @@ internal class Study(private val context: Context) {
     fun track(name: String) = run("Nuvigo.track(${JSONObject.quote(name)})")
     fun clock(ms: Long, playing: Boolean, speed: Float) = run("Nuvigo.clock($ms,$playing,$speed)")
     fun settings() = run("Nuvigo.settings('main')")
+    fun secondLine(text: String) = run("Nuvigo.second(${JSONObject.quote(text)})")
+    fun covered(on: Boolean) = run("Nuvigo.covered($on)")
+
+    /** The tracks that a second subtitle can be, and the first one. `addons` are the files behind those of addons. */
+    fun tracks(video: String, list: JSONArray, addons: Map<String, Subtitle>) {
+        files = addons
+        run("Nuvigo.tracks(${JSONObject.quote(video)},$list)")
+    }
+
+    private fun choose(next: Second) {
+        val same = next.id == second.id
+        second = next
+        val file = files[next.id] ?: return
+        if (same) return
+        runCatching {
+            slow.execute {
+                val lines = runCatching { StudyLines.put(next.id, read(file)) }.onFailure { Log.w(TAG, "second subtitle", it) }.getOrDefault(0)
+                if (lines == 0) main.post { run("Nuvigo.secondFailed(${JSONObject.quote(next.id)})") }
+            }
+        }
+    }
+
+    private fun read(file: Subtitle): String {
+        val link = URL(file.url).openConnection() as HttpURLConnection
+        link.connectTimeout = 15_000
+        link.readTimeout = 20_000
+        file.headers?.forEach { (name, value) -> link.setRequestProperty(name, value) }
+        try {
+            if (link.responseCode !in 200..299) error("the addon answers ${link.responseCode}")
+            var bytes = link.inputStream.use { it.readAtMost(LARGEST) }
+            if (bytes.size > 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
+                bytes = GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readAtMost(LARGEST) }
+            }
+            return SubtitleCharsetDetector.decode(bytes, languageHint = file.lang)
+        } finally {
+            link.disconnect()
+        }
+    }
+
+    private fun InputStream.readAtMost(most: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val piece = ByteArray(16 * 1024)
+        while (true) {
+            val count = read(piece)
+            if (count < 0) return out.toByteArray()
+            out.write(piece, 0, count)
+            if (out.size() > most) error("this is too large for a subtitle")
+        }
+    }
 
     /** Sizes are parts of the height of the picture. */
     fun look(size: Float, bottom: Float, color: Int, bold: Boolean) =
@@ -164,8 +229,9 @@ internal class Study(private val context: Context) {
         when (name) {
             "loaded" -> loaded.value = true
             "state" -> (value as JSONObject).let {
-                change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optString("button")))
+                change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optBoolean("first"), it.optString("button")))
             }
+            "second" -> (value as JSONObject).let { choose(Second(it.optString("id"), it.optLong("delay"))) }
             "play" -> onPlay(value as Boolean)
             "seek" -> onSeek((value as Number).toLong())
             "controls" -> onControls()
@@ -223,6 +289,7 @@ internal class Study(private val context: Context) {
 
     companion object {
         private const val TAG = "Nuvigo"
+        private const val LARGEST = 10_000_000 // bytes of a subtitle
         private const val HOME = "https://nuvigo.invalid" // no such server: every file of it comes from the app
 
         /** Whether something of ours is open over the video, so that Nuvio does not cover it. */

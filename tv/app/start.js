@@ -21,7 +21,9 @@
     part("settings", study.startSettings);
     part("pointer", study.startPointer);
     part("words", () => study.startWords());
-    part("second", study.startSecond);
-    if (!study.android) part("menu", study.startMenu);
+    if (!study.android) {
+      part("second", study.startSecond);
+      part("menu", study.startMenu);
+    }
   }, 60);
 })();

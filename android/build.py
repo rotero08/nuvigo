@@ -26,7 +26,7 @@ WRITTEN_FOR = "1.1.1"  # the release that android/tv/patches were made with
 def page(folder):
     folder.parent.mkdir(parents=True, exist_ok=True)
     tv.study(folder)
-    for file in ["index.html", "stage.js", "stage.css", "anki.js"]:
+    for file in ["index.html", "stage.js", "stage.css", "second.js", "anki.js"]:
         shutil.copy(HERE / "app" / file, folder / file)
 
 

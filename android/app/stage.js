@@ -79,7 +79,7 @@
     if (!study?.inPlayer?.()) return;
     const open = Boolean(study.state?.open || study.panel?.isOpen?.() || study.addOpen?.());
     const words = Boolean(study.ready && !open && (study.current() || (study.empty() && Number(study.settings.explained ?? 0) < 3)));
-    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, button: study.settings.button };
+    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, first: Boolean(study.second?.drawsFirst?.()), button: study.settings.button };
     const text = JSON.stringify(now);
     if (text === told) return;
     told = text;
