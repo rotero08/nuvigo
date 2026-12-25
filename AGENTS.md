@@ -100,6 +100,31 @@ What a TV does and the stand-in may not show:
 - Class names without `nuvigo-` meet Nuvio's own styles.
 - Styled subtitles draw two lines as two texts more often than not, each on a layer of its own and in any order.
 
+## The Android TV version
+
+`android/` makes Nuvigo for Android TV and Fire TV out of Nuvio's Android TV app (NuvioMedia/NuvioTV, Kotlin). Our part of it is a transparent web page over the player with the study tools of `tv/app/`, so a change there changes both versions.
+
+- `android/app/stage.js` plays the Nuvio that those tools know. `second.js` and `anki.js` are for Android only.
+- `android/tv/kotlin/` owns the page. `Study.kt` decides at once which keys are for it, `StudyOverlay.kt` tells it about the video, `StudyLines.kt` keeps the lines of every subtitle track, and `StudyAnki.kt` talks to AnkiDroid.
+- `android/tv/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version. The clone is wherever `android/build.py tv FOLDER` has put it.
+
+```sh
+node tests/android/page.mjs                  # the page in a browser, half a minute
+kotlinc android/tv/kotlin/StudyLines.kt tests/android/lines/Lines.kt -include-runtime -d lines.jar && java -jar lines.jar
+node tests/android/tv.mjs                    # Nuvio's real player on a virtual or real Android TV, through adb
+```
+
+Building needs about 10 GB of memory, so it happens on GitHub. `.github/workflows/android.yml` builds it, tries the shrunk build on a virtual TV with the real AnkiDroid, and on `main` publishes the release `android-tv`, whose title is the version. Push to the branch `android` to try something without a release: no failure there sends an email.
+
+The secrets `ANDROID_KEY` and `ANDROID_KEY_PASSWORD` sign it. Android refuses an update with another key, so that key stays the same for good. Its owner has it outside of this folder.
+
+What Android does and the source does not tell at once:
+
+- Nuvio's reader of MKV files hands over the lines of all tracks, chosen or not, as far as the video is loaded. Other files, and the other player (mpv), give only the chosen one.
+- Nuvio can draw a subtitle only at the bottom. At the top, the page draws it, as plain text.
+- A web view saves `localStorage` some seconds later. An app that is ended before that forgets the last change.
+- `input keyevent` cannot hold a key on every Android, so the test build holds OK itself (`StudyCheckActivity.kt`).
+
 ## Rules
 
 - Nuvio's files stay as they are. Changes happen in memory or in copies.

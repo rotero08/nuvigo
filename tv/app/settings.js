@@ -21,7 +21,7 @@
     { key: "second", title: "Second subtitle", about: "The same line in another language, at the other end of the picture", values: yes },
     { key: "secondLanguage", title: "Its language", values: [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]], when: () => study.settings.second },
     { key: "original", title: "Main subtitle", about: "The second one takes the other place", values: [["bottom", "At the bottom"], ["top", "At the top"]], when: () => study.settings.second },
-    { id: "track", title: "Another version", about: () => study.second.title || "There is none in this language for this video", act: () => study.nextSecond(), when: () => study.settings.second && study.inPlayer() },
+    { id: "track", title: "Another version", about: () => study.second.title || "There is none in this language for this video", act: () => study.nextSecond(), when: () => study.settings.second && study.inPlayer() && (study.second.hasVideo?.() ?? true) },
     { group: "Popup" },
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
@@ -46,7 +46,8 @@
   // ---- The pages ----
 
   // A page is a list of rows: a heading {group}, a text {info}, a choice {key, values}, a switch {flip, on}, or
-  // something to press {act}. `to` is the page that opens, and `up` the one that Back goes to.
+  // something to press {act}, where left and right can do more {step}. `to` is the page that opens, and `up` the one that Back goes to. `study.more` has rows of
+  // the Android version.
   const view = { page: "main", dictionary: null, sure: false };
   const KINDS = { words: "Meanings", names: "Names", frequency: "Frequency", pitch: "Pitch accent" };
   const LANGUAGES = { en: "Japanese to English", ja: "Japanese to Japanese" };
@@ -59,7 +60,7 @@
     main() {
       const on = list().filter((d) => d.on).length;
       const about = list().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
-      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.filter((o) => !o.when || o.when()).map((o) => (typeof o.about === "function" ? { ...o, about: o.about() } : o))];
+      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map((o) => (typeof o.about === "function" ? { ...o, about: o.about() } : o)), ...(study.more?.() ?? [])];
     },
 
     dictionaries() {
@@ -283,6 +284,7 @@
   const goTo = (id) => (panel.at = Math.max(0, rows().filter((o) => !o.group && !o.info).findIndex((o) => idOf(o) === id)));
 
   study.panel = {
+    isOpen: () => Boolean(panel.node),
     /** `after` runs when it is closed. */
     open(page = "main", after = null) {
       if (panel.node) return;
@@ -309,7 +311,8 @@
       if (code === 38 || code === 40) {
         panel.at = (panel.at + (code === 40 ? 1 : -1) + panel.rows.length) % panel.rows.length;
         view.sure = false;
-      } else if (press && option.action) return study.panel.close(), study.showPhone?.(), true;
+      } else if ((code === 37 || code === 39) && option.step) option.step(code === 37 ? -1 : 1);
+      else if (press && option.action) return study.panel.close(), study.showPhone?.(), true;
       else if (press && option.to) goTo(go(option.to, option.dictionary));
       else if (press && option.act) {
         const { page } = view;
