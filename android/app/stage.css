@@ -7,3 +7,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .player-html-subtitle-glyphs { white-space: pre-wrap; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 4px #000; }
 #playerHtmlSubtitles { visibility: hidden; }
 .nuvigo-choosing.nuvigo-live #playerHtmlSubtitles { visibility: visible; }
+
+/* What became of a card. */
+.nuvigo-said { z-index: 3; max-width: 60vw; background: #14361f; color: #fff; word-spacing: normal; }
+.nuvigo-said.wrong { background: #4a1c1c; }

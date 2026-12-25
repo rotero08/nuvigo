@@ -46,7 +46,8 @@
   // ---- The pages ----
 
   // A page is a list of rows: a heading {group}, a text {info}, a choice {key, values}, a switch {flip, on}, or
-  // something to press {act}. `to` is the page that opens, and `up` the one that Back goes to.
+  // something to press {act}. `to` is the page that opens, and `up` the one that Back goes to. `study.more` has rows of
+  // the Android version.
   const view = { page: "main", dictionary: null, sure: false };
   const KINDS = { words: "Meanings", names: "Names", frequency: "Frequency", pitch: "Pitch accent" };
   const LANGUAGES = { en: "Japanese to English", ja: "Japanese to Japanese" };
@@ -59,7 +60,7 @@
     main() {
       const on = list().filter((d) => d.on).length;
       const about = list().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
-      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.filter((o) => !o.when || o.when()).map((o) => (typeof o.about === "function" ? { ...o, about: o.about() } : o))];
+      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.filter((o) => !o.when || o.when()).map((o) => (typeof o.about === "function" ? { ...o, about: o.about() } : o)), ...(study.more?.() ?? [])];
     },
 
     dictionaries() {
