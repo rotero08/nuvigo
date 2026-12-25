@@ -159,6 +159,11 @@
     state: () => ((told = ""), state()),
   };
   setInterval(state, 250);
-  // The study tools are in the scripts after this one, and Kotlin asks for them as soon as it hears this.
-  addEventListener("DOMContentLoaded", () => tell("loaded"));
+  // The study tools are in the scripts after this one, and take a moment to find the player. Kotlin asks for them as
+  // soon as it hears this.
+  const wait = setInterval(() => {
+    if (!globalThis.NuvigoTV.inPlayer?.()) return;
+    clearInterval(wait);
+    tell("loaded");
+  }, 30);
 })();

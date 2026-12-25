@@ -2,6 +2,7 @@
 // It needs the test build (android/build.py tv FOLDER --check) installed, `adb`, `ffmpeg`, and the internet for JMdict.
 //
 //     node tests/android/tv.mjs [srt] [ass]
+//     node tests/android/tv.mjs tracking        only Nuvio's page for tracking
 import { execFileSync, spawnSync } from "node:child_process";
 import { createReadStream, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -164,7 +165,7 @@ async function two(kind) {
 
 /** Nuvio's own page for tracking: AniList is one of its services, and the trackers of the study tools are below. */
 async function tracking() {
-  adb("shell", "am", "force-stop", APP);
+  adb("shell", "pm", "clear", APP); // the test build, which may still have the account of the last time
   adb("shell", "am", "start", "-W", "-n", ENTRY, "--es", "url", "tracking");
   const shown = () => {
     adb("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
@@ -205,7 +206,7 @@ async function tracking() {
   await sleep(500);
   picture("tracking-nihongotracker");
   press("BACK");
-  await see("Back leads from NihongoTracker to Nuvio's page, too", (texts) => texts.includes("MDBList") || texts.includes("AniList"));
+  await see("Back leads from NihongoTracker to Nuvio's page, too", (texts) => texts.includes("NihongoTracker") && texts.includes("Sources"));
 }
 
 /** OK that stays down for a while. `input` lets it go at once, so the test build's window does it. */
@@ -259,7 +260,8 @@ async function anki() {
 }
 
 const parts = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass"];
-try {
+/** Words in a video, with a free dictionary. */
+async function player() {
   await play(parts[0]);
   await js("NuvigoTV.set('explained', 3); NuvigoTV.set('hints', 3); 0");
   const problem = await js(`(async () => { const item = globalThis.item = { id: "JMdict", url: "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip", bytes: 2e7 }; await NuvigoTV.download(item); return item.problem || ""; })()`, 240).catch(async (error) => `${error.message}: ${await js("JSON.stringify(item)")}`);
@@ -278,6 +280,10 @@ try {
   }
   if (process.env.ANKI) await anki();
   ok("nothing went wrong in the scripts", !(await js("NuvigoTV.problems ?? null")), await js("NuvigoTV.problems ?? null"));
+}
+
+try {
+  if (parts[0] !== "tracking") await player();
   await tracking();
 } catch (error) {
   ok("it runs to the end", false, error.message);
