@@ -11,6 +11,7 @@ import path from "node:path";
 const APP = "com.nuvigo.tv.debug";
 const ENTRY = `${APP}/com.nuvio.tv.nuvigo.StudyCheckActivity`;
 const LINES = ["食べられなかったので、お腹が空いた", "魔王を倒すまでは、国に帰れない", "涼宮さん、放課後ちょっといいかな"];
+const ENGLISH = ["I could not eat, so I am hungry", "I cannot go home until I beat the demon king", "Do you have a moment after school?"];
 const LONG = 20; // seconds of each line
 const work = mkdtempSync(path.join(tmpdir(), "nuvigo-android-"));
 const out = path.resolve("out");
@@ -29,11 +30,13 @@ const ok = (what, right, seen) => {
 // ---- The videos ----
 
 const time = (s, dot) => `${dot === "," ? "0" : ""}0:${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}${dot}00${dot === "," ? "0" : ""}`;
-writeFileSync(path.join(work, "a.srt"), LINES.map((l, i) => `${i + 1}\n${time(1 + i * LONG, ",")} --> ${time((i + 1) * LONG, ",")}\n${l}\n`).join("\n"));
-writeFileSync(path.join(work, "a.ass"), `[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,sans-serif,72,&H00FFFFFF,&H000000FF,&H00202020,&H80000000,0,0,0,0,100,100,0,0,1,4,2,2,60,60,60,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${LINES.map((l, i) => `Dialogue: 0,${time(1 + i * LONG, ".")},${time((i + 1) * LONG, ".")},Default,,0,0,0,,{\\fad(100,0)}${l}`).join("\n")}\n`);
+for (const [name, lines] of [["jpn", LINES], ["eng", ENGLISH]]) {
+  writeFileSync(path.join(work, `${name}.srt`), lines.map((l, i) => `${i + 1}\n${time(1 + i * LONG, ",")} --> ${time((i + 1) * LONG, ",")}\n${l}\n`).join("\n"));
+  writeFileSync(path.join(work, `${name}.ass`), `[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,sans-serif,72,&H00FFFFFF,&H000000FF,&H00202020,&H80000000,0,0,0,0,100,100,0,0,1,4,2,2,60,60,60,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${lines.map((l, i) => `Dialogue: 0,${time(1 + i * LONG, ".")},${time((i + 1) * LONG, ".")},Default,,0,0,0,,{\\fad(100,0)}${l}`).join("\n")}\n`);
+}
 for (const kind of ["srt", "ass"]) {
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x33414e:s=1280x720:r=24:d=62", "-f", "lavfi", "-i", "sine=f=220:d=62", "-i", path.join(work, `a.${kind}`),
-    "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "aac", "-c:s", kind, "-metadata:s:s:0", "language=jpn", "-metadata:s:a:0", "language=jpn", path.join(work, `${kind}.mkv`)]);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x33414e:s=1280x720:r=24:d=62", "-f", "lavfi", "-i", "sine=f=220:d=62", "-i", path.join(work, `jpn.${kind}`), "-i", path.join(work, `eng.${kind}`),
+    "-map", "0", "-map", "1", "-map", "2", "-map", "3", "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "aac", "-c:s", kind, "-metadata:s:s:0", "language=jpn", "-metadata:s:s:1", "language=eng", "-disposition:s:0", "default", "-disposition:s:1", "0", "-metadata:s:a:0", "language=jpn", path.join(work, `${kind}.mkv`)]);
 }
 const server = http.createServer((ask, answer) => {
   const file = path.join(work, path.basename(ask.url));
@@ -139,6 +142,22 @@ async function words(kind) {
   ok(`${kind}: OK goes on with the video`, true);
 }
 
+/** The other track of the file as a second subtitle, at both ends of the picture. */
+async function two(kind) {
+  const second = "document.getElementById('nuvigoSecondSubtitles').textContent";
+  await js("NuvigoTV.set('second', true); 0");
+  await until(`${second} !== ''`, 25, "the second subtitle").catch(() => {});
+  await sleep(1000);
+  const [one, other] = await js(`[document.getElementById('playerHtmlSubtitles').textContent, ${second}]`);
+  ok(`${kind}: the second subtitle says the same`, LINES.includes(one) && ENGLISH[LINES.indexOf(one)] === other, [one, other, await js("NuvigoTV.second.id")]);
+  picture(`${kind}-two`);
+  await js("NuvigoTV.set('original', 'top'); 0");
+  await sleep(1500);
+  picture(`${kind}-two-top`);
+  await js("NuvigoTV.set('original', 'bottom'); NuvigoTV.set('second', false); 0");
+  await sleep(500);
+}
+
 /** OK that stays down for a while. `input` lets it go at once, so the test build's window does it. */
 async function hold(ms) {
   adb("shell", "am", "broadcast", "-a", "nuvigo.hold", "--ei", "ms", String(ms));
@@ -205,6 +224,7 @@ try {
   for (const kind of parts) {
     await play(kind);
     await words(kind);
+    await two(kind);
   }
   if (process.env.ANKI) await anki();
   ok("nothing went wrong in the scripts", !(await js("NuvigoTV.problems ?? null")), await js("NuvigoTV.problems ?? null"));

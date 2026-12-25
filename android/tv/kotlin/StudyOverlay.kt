@@ -34,11 +34,14 @@ import com.nuvio.tv.R
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
+import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.onEvent
 import com.nuvio.tv.ui.screens.settings.SettingsActionRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
 
 @Composable
 internal fun rememberStudy(): Study {
@@ -83,6 +86,11 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
     LaunchedEffect(loaded, ui.selectedSubtitleTrackIndex, ui.selectedAddonSubtitle) {
         if (loaded) study.track("${ui.selectedSubtitleTrackIndex} ${ui.selectedAddonSubtitle?.url.orEmpty()}")
     }
+    LaunchedEffect(loaded, ui.currentVideoId, ui.currentStreamUrl, ui.subtitleTracks, ui.addonSubtitles, ui.selectedSubtitleTrackIndex, ui.selectedAddonSubtitle, ui.internalPlayerEngine) {
+        if (loaded) runCatching { tellTracks(study, ui) }
+    }
+    val free = ui.freeForStudy()
+    LaunchedEffect(loaded, free) { if (loaded) study.covered(!free) }
     LaunchedEffect(loaded, ui.isPlaying, ui.isBuffering, ui.playbackSpeed) {
         if (loaded) controller.playbackTimeline.collect {
             study.clock(it.currentPosition, now.isPlaying && !now.isBuffering, now.playbackSpeed)
@@ -91,23 +99,53 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
     LaunchedEffect(loaded) {
         if (!loaded) return@LaunchedEffect
         var last: String? = null
+        var second: Pair<String, String>? = null
         while (true) {
             val text = runCatching { shown(controller, now) }.getOrDefault("")
             if (text != last) study.line(text)
             last = text
+            val (id, late) = study.second
+            val other = if (id.isEmpty()) "" else StudyLines.at(id.removePrefix(INSIDE), (controller.exoPlayer?.currentPosition ?: controller.playbackTimeline.value.currentPosition) - late)
+            if (id to other != second) study.secondLine(other)
+            second = id to other
             delay(80)
         }
     }
-    LaunchedEffect(state.choosing) {
-        // While words are chosen the page draws the line, at the same place.
-        val visible = if (state.choosing) View.INVISIBLE else View.VISIBLE
+    val cue by controller.subtitleCueTracker.state.collectAsState()
+    // While words are chosen the page draws the line at the same place, and always when the line is at the top. It
+    // cannot draw pictures, and steps back when something of Nuvio's is over the video.
+    val hide = state.choosing || (state.first && free && !cue.hasBitmap)
+    LaunchedEffect(hide, controller.exoPlayerView, controller.mpvView) {
+        val visible = if (hide) View.INVISIBLE else View.VISIBLE
         controller.exoPlayerView?.let { player ->
             player.subtitleView?.visibility = visible
             player.findViewById<View>(R.id.libass_overlay_container_gl)?.visibility = visible
         }
-        controller.mpvView?.hideSubtitlesForStudy(state.choosing)
+        controller.mpvView?.hideSubtitlesForStudy(hide)
     }
     AndroidView(factory = { view }, modifier = modifier)
+}
+
+private const val INSIDE = "inside " // of the file, before the name of the track
+
+private fun tellTracks(study: Study, ui: PlayerUiState) {
+    val list = JSONArray()
+    fun tell(id: String, source: String, language: String?, title: String, forced: Boolean, selected: Boolean) {
+        list.put(
+            JSONObject().put("id", id).put("source", source).put("title", title).put("forced", forced).put("selected", selected)
+                .put("language", language?.takeIf { it.isNotBlank() && it != "und" }?.let(PlayerSubtitleUtils::normalizeLanguageCode).orEmpty())
+        )
+    }
+    val addon = ui.selectedAddonSubtitle
+    for (track in ui.subtitleTracks) {
+        val selected = addon == null && track.index == ui.selectedSubtitleTrackIndex
+        // Pictures, files that are no MKV and the other player have no lines for us.
+        val ours = ui.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER && track.trackId != null && StudyLines.has(track.trackId)
+        if (selected || ours) tell("$INSIDE${track.trackId}", "file", track.language, track.name, track.isForced, selected)
+    }
+    val files = ui.addonSubtitles.associateBy { "addon ${it.url}" }
+    for ((id, file) in files) tell(id, "addon", file.lang, "${file.getDisplayLanguage()}, ${file.addonName}", false, file.url == addon?.url)
+    study.tracks(ui.currentVideoId ?: ui.currentStreamUrl?.hashCode()?.toString().orEmpty(), list, files)
 }
 
 /** The subtitle that is on the screen now. */

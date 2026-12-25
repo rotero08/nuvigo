@@ -10,13 +10,13 @@ Subject: [PATCH] Study tools over the player, in the settings, and updates
  app/src/main/AndroidManifest.xml              |  2 ++
  .../tv/data/local/PlayerSettingsDataStore.kt  |  4 +--
  .../tv/data/remote/api/GitHubReleaseApi.kt    |  7 +++++
- .../player/NuvioAssMatroskaExtractor.kt       |  1 +
+ .../player/NuvioAssMatroskaExtractor.kt       | 10 +++++++
  .../ui/screens/player/NuvioMpvSurfaceView.kt  |  5 ++++
  .../PlayerRuntimeControllerPlaybackEvents.kt  |  3 ++-
  .../tv/ui/screens/player/PlayerScreen.kt      | 10 +++++++
  .../tv/ui/screens/settings/SettingsCatalog.kt |  1 +
  .../tv/ui/screens/settings/SettingsScreen.kt  |  6 +++++
- 11 files changed, 43 insertions(+), 27 deletions(-)
+ 11 files changed, 52 insertions(+), 27 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index bc5add0..d2020ea 100644
@@ -148,10 +148,28 @@ index cabc356..d23fa51 100644
      suspend fun getLatestRelease(
          @Path("owner") owner: String,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
-index f12b092..63a1446 100644
+index f12b092..23033a7 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
-@@ -204,6 +204,7 @@ private class NuvioAssTrackOutput(
+@@ -174,6 +174,7 @@ private class NuvioAssTrackOutput(
+ ) : TrackOutput by delegate {
+ 
+     private var isAss = false
++    private var isPlain = false
+     private var trackId: String? = null
+ 
+     override fun format(format: Format) {
+@@ -181,6 +182,9 @@ private class NuvioAssTrackOutput(
+             isAss = true
+             trackId = format.id
+         }
++        isPlain = !isAss && (format.sampleMimeType == MimeTypes.APPLICATION_SUBRIP || format.sampleMimeType == MimeTypes.TEXT_VTT)
++        if (isPlain) trackId = format.id
++        if (isAss || isPlain) com.nuvio.tv.nuvigo.StudyLines.open(trackId)
+         delegate.format(format)
+     }
+ 
+@@ -204,6 +208,7 @@ private class NuvioAssTrackOutput(
                          offset = lineIndex,
                          limit = sampleLimit
                      )
@@ -159,6 +177,18 @@ index f12b092..63a1446 100644
  
                      assHandler.readTrackDialogue(
                          trackId = trackId,
+@@ -216,6 +221,11 @@ private class NuvioAssTrackOutput(
+                 }
+             }
+         }
++        if (isPlain && timeUs.isValidTs) {
++            val sample = extractor.subtitleSample
++            val text = SubtitleCharsetDetector.decode(sample.data, 0, sample.limit())
++            com.nuvio.tv.nuvigo.StudyLines.plain(trackId, timeUs / 1000, text)
++        }
+         delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+     }
+ 
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
 index 6e9b4ab..fc462bd 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt

@@ -28,6 +28,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           set -o pipefail; mkdir -p out
+          (kotlinc android/tv/kotlin/StudyLines.kt tests/android/lines/Lines.kt -include-runtime -d "$RUNNER_TEMP/lines.jar" && java -jar "$RUNNER_TEMP/lines.jar") 2>&1 | tee out/lines.txt || true
           pip install --quiet pillow
           python3 android/build.py tv "$RUNNER_TEMP/nuvio" --check
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -alias test -keypass android -dname CN=Test -keyalg RSA -keysize 2048 -validity 100

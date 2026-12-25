@@ -6,7 +6,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .player-html-subtitle-cue { position: absolute; right: 5vw; left: 5vw; bottom: var(--line-bottom, 8vh); display: flex; flex-direction: column; align-items: center; max-width: 90vw; }
 .player-html-subtitle-glyphs { white-space: pre-wrap; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 4px #000; }
 #playerHtmlSubtitles { visibility: hidden; }
-.nuvigo-choosing.nuvigo-live #playerHtmlSubtitles { visibility: visible; }
+.nuvigo-choosing.nuvigo-live #playerHtmlSubtitles, .nuvigo-original-top:not(.nuvigo-covered) #playerHtmlSubtitles { visibility: visible; }
+
+/* The second subtitle has the other end of the picture. Nuvio draws the first one only at the bottom. */
+.nuvigo-second .player-html-subtitle-cue, .nuvigo-original-top #playerHtmlSubtitles .player-html-subtitle-cue, .nuvigo-original-top .nuvigo-line .player-html-subtitle-cue { top: 6vh; bottom: auto; }
+.nuvigo-original-top .nuvigo-second .player-html-subtitle-cue { top: auto; bottom: var(--line-bottom, 8vh); }
+.nuvigo-covered .nuvigo-second:not(.nuvigo-line) { visibility: hidden; }
 
 /* What became of a card. */
 .nuvigo-said { z-index: 3; max-width: 60vw; background: #14361f; color: #fff; word-spacing: normal; }
