@@ -1,12 +1,14 @@
 //! The config file: its shape, its defaults, reading it and writing single values back.
 
 use crate::edit::Edit;
+use crate::dict::language::Language;
 use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 pub const DEFAULT: &str = include_str!("../assets/default-config.toml");
 
@@ -63,6 +65,7 @@ section!(Config {
 });
 
 section!(Search {
+    language: Language,
     method: SearchMethod,
     modifier: Modifier,
     delay: u32,
@@ -164,6 +167,9 @@ pub struct AudioSource {
     pub kind: SourceType,
     #[serde(default)]
     pub skip_md5: String,
+    /// The languages that it has words of. Empty: any.
+    #[serde(default)]
+    pub languages: Vec<Language>,
 }
 
 fn file_type() -> SourceType {
@@ -228,6 +234,7 @@ section!(Dictionaries {
     collapsed: Vec<String>,
     not_on_cards: Vec<String>,
     sort_by_frequency: String,
+    explained_in: String,
 });
 
 section!(Mpv { config_file: String, scripts: Vec<String>, options: IndexMap<String, toml::Value> });
@@ -325,6 +332,39 @@ impl Default for Config {
 impl Config {
     pub fn anki_profile(&self) -> Option<&AnkiProfile> {
         self.anki.profiles.get(&self.anki.profile)
+    }
+
+    /// Whoever learns English has no use for a second subtitle in it, which is what the default asks for.
+    pub fn second_languages(&self) -> Vec<String> {
+        let own = &self.subtitle.secondary.languages;
+        let explained = &self.dictionaries.explained_in;
+        match self.search.language {
+            Language::English if *own == Config::default().subtitle.secondary.languages && explained != "en" => vec![explained.clone()],
+            Language::English if *own == Config::default().subtitle.secondary.languages => Vec::new(),
+            _ => own.clone(),
+        }
+    }
+
+    /// The sources of recordings for the language that is learned.
+    pub fn sources(&self) -> Vec<AudioSource> {
+        static OURS: LazyLock<Vec<AudioSource>> = LazyLock::new(|| Config::default().audio.sources);
+        // Files from before there were several languages do not say it for the sources that came with them.
+        let languages = |s: &AudioSource| match OURS.iter().find(|o| s.languages.is_empty() && o.url == s.url) {
+            Some(own) => own.languages.clone(),
+            None => s.languages.clone(),
+        };
+        let fits = |s: &&AudioSource| {
+            let own = languages(s);
+            own.is_empty() || own.contains(&self.search.language)
+        };
+        self.audio.sources.iter().filter(fits).cloned().collect()
+    }
+
+    /// The page about a word, with a place for the language. Files from before there were several have the Japanese one.
+    pub fn website(&self) -> Option<String> {
+        let page = self.audio.website.trim();
+        let any = page.strip_suffix("/#ja").filter(|p| p.starts_with("https://forvo.com/")).map(|p| format!("{p}/#{{language}}"));
+        (!page.is_empty()).then(|| any.unwrap_or_else(|| page.into()))
     }
 
     /// The keys that run a command of mpv, with the command.

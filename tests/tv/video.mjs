@@ -1,4 +1,4 @@
-// What the checks play: a video that is only a picture, with Japanese subtitles as SRT and as ASS.
+// What the checks play: a video that is only a picture, with Japanese subtitles as SRT and as ASS, and some in others.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
@@ -27,6 +27,8 @@ const clock = (seconds, dot) => `0${Math.floor(seconds / 3600)}:${String(Math.fl
 const asSrt = (lines) => lines.map((line, i) => `${i + 1}\n${clock(at(i), ",000")} --> ${clock(at(i) + SHOWN, ",000")}\n${line}\n`).join("\n");
 const srt = asSrt(LINES);
 export const ENGLISH = LINES.map((_, i) => `This is line ${i + 1}.`);
+export const GERMAN = ["Er ging gestern mit Freunden aus.", "Er sah das Haus."];
+export const CHINESE = ["我们在学习中文。", "我们学习了。"];
 const ass = `[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
@@ -45,7 +47,7 @@ Dialogue: 0,0:00:09.00,0:00:12.00,Top,,0,0,0,,学校の前
   // Some files have the two lines of a subtitle as two, and the lower one can come first.
   .replace(/^(.*)魔王を倒すまでは、国に帰れない$/m, "$1国に帰れない\n$1魔王を倒すまでは、");
 const scene = path.join(PICTURES, "scene.jpg"); // any picture, to judge how readable things are over it
-export const files = { "/video.mkv": "", "/lines.srt": srt, "/lines.ass": ass, "/english.srt": asSrt(ENGLISH), "/other.srt": asSrt(ENGLISH.map((line) => `Again: ${line}`)), "/empty.srt": "", "/scene.jpg": existsSync(scene) ? readFileSync(scene) : "" };
+export const files = { "/video.mkv": "", "/lines.srt": srt, "/lines.ass": ass, "/english.srt": asSrt(ENGLISH), "/other.srt": asSrt(ENGLISH.map((line) => `Again: ${line}`)), "/empty.srt": "", "/german.srt": asSrt(GERMAN), "/chinese.srt": asSrt(CHINESE), "/scene.jpg": existsSync(scene) ? readFileSync(scene) : "" };
 
 const newest = () => {
   const out = path.join(WORK, "out");

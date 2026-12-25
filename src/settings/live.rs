@@ -423,7 +423,7 @@ async fn sample() {
     let text = text.replace("path = \"\"", "path = \"/not/here\"").replace("[keys.mpv]\n", "[keys.mpv]\n\"Ctrl+Shift+S\" = \"screenshot\"\n");
     let home = home("sample", &format!("colour = 1\n{text}"));
     let fonts = [("Noto Sans CJK JP", true), ("Noto Serif CJK JP", true), ("DejaVu Sans", false), ("Liberation Serif", false)];
-    let _ = home.settings.fonts.set(Arc::new(fonts.map(|(family, japanese)| fonts::Font { family: family.into(), japanese }).into()));
+    let _ = home.settings.fonts.set(Arc::new(fonts.map(|(family, japanese)| fonts::Font { family: family.into(), writes: if japanese { vec![Language::Japanese] } else { Vec::new() } }).into()));
     let _ = home.settings.memento.set(true);
     for (title, frequencies) in [("JMdict [2026-12-01]", false), ("KANJIDIC", false), ("Frequencies", true)] {
         home.add_archive(&dictionary(&home.folder, title, frequencies), &|_| ()).unwrap();

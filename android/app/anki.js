@@ -102,12 +102,14 @@
     const sentence = `${html(line.text.slice(0, start))}<b>${html(line.text.slice(start, token.end))}</b>${html(line.text.slice(token.end))}`.replace(/\n/g, "<br>");
     if (view.names) return { word: view.word, reading: view.names[0].reading, meaning: view.names.map((n) => html(n.kind)).join(", "), sentence, pitch: "", frequency: "" };
     const most = study.settings.meanings;
-    const meaning = view.parts
+    const kind = study.language().spaced && view.kind ? `<i>${html(view.kind)}</i>` : "";
+    const meaning = kind + view.parts
       .map((part) => `<ul>${part.senses.slice(0, most).map((sense) => `<li>${html(sense.meaning.join("; "))}</li>`).join("")}</ul>`)
       .join("");
     return {
       word: view.word,
-      reading: view.reading || view.word,
+      // Where words have no reading, the kind is worth knowing: "noun, feminine".
+      reading: view.reading || (study.language().spaced ? "" : view.word),
       meaning,
       sentence,
       pitch: view.pitch.map((p) => `[${p}]`).join(" "),

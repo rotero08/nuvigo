@@ -5,6 +5,8 @@ use super::anki::{Contact, guesses, strangers};
 use super::item::{Choice, Form, Item, Kind, Record, State, number, same};
 use super::{Facts, keys};
 use crate::config::{AudioFormat, CardModel, Config, ImageFormat, Nested, SearchMethod, SourceType, UpdateMode};
+use crate::dict::free;
+use crate::dict::language::Language;
 use crate::dict::store::matches;
 use crate::edit::{name, parts};
 use anyhow::{Result, bail};
@@ -180,10 +182,14 @@ impl Describe<'_> {
 
     fn font(&self, id: &str, title: &str) -> Item {
         let mut choices = vec![Choice { value: String::new(), title: "Automatic".into(), note: String::new() }];
-        choices.extend(self.facts.fonts.iter().map(|f| Choice {
+        // The ones that can write the language come first.
+        let language = self.facts.config.search.language;
+        let mut fonts: Vec<_> = self.facts.fonts.iter().map(|f| (f, f.writes.contains(&language))).collect();
+        fonts.sort_by_key(|(_, writes)| !writes);
+        choices.extend(fonts.into_iter().map(|(f, writes)| Choice {
             value: f.family.clone(),
             title: f.family.clone(),
-            note: if f.japanese { "Japanese".into() } else { String::new() },
+            note: if writes { language.name().into() } else { String::new() },
         }));
         Item { choices: Some(choices), free: true, fonts: true, ..self.item(Kind::Choice, id, title) }
     }
@@ -230,7 +236,17 @@ impl Describe<'_> {
     fn lookup(&self) -> Page {
         let c = &self.facts.config.search;
         let held = c.method == SearchMethod::Modifier || c.nested == Nested::Modifier;
-        Page::new("lookup", "Looking words up", "How a word is picked, and what is searched", "search")
+        let spaced = c.language.spaced();
+        let languages: Vec<(&str, &str)> = Language::ALL.iter().map(|l| (l.code(), l.name())).collect();
+        Page::new("lookup", "Looking words up", "The language you learn, and how a word is picked", "search")
+            .group(
+                "language",
+                "Language",
+                vec![
+                    self.choice("search.language", "Language you learn", &languages)
+                        .note("Its words are looked up, with the dictionaries and recordings for it. Choose its subtitle as the first one of a video."),
+                ],
+            )
             .group(
                 "pointer",
                 "Pointer",
@@ -276,9 +292,10 @@ impl Describe<'_> {
                     ),
                     self.number("search.max-length", "Longest text to search", 1.0, 100.0, 1.0)
                         .unit("characters")
-                        .note("Counted from the pointer. Expressions that are longer are not found."),
+                        .note("Counted from the pointer. Expressions that are longer are not found.")
+                        .only_if(!spaced),
                     self.number("search.max-results", "Most words in one popup", 1.0, 100.0, 1.0).unit("words"),
-                    self.switch("search.kanji", "Kanji details").note("What your kanji dictionaries know about the character under the pointer."),
+                    self.switch("search.kanji", "Kanji details").note("What your kanji dictionaries know about the character under the pointer.").only_if(!spaced),
                 ],
             )
     }
@@ -443,7 +460,7 @@ impl Describe<'_> {
                 self.font(&id("font"), "Font").only_if(on),
                 self.switch(&id("bold"), "Bold").only_if(on),
                 self.number(&id("line-spacing"), "Line spacing", 0.8, 3.0, 0.05).decimals(2).slider().only_if(on),
-                self.switch(&id("furigana"), "Furigana").note("Readings above the kanji.").only_if(on),
+                self.switch(&id("furigana"), "Furigana").note("Readings above the kanji, or pinyin for Chinese.").only_if(on && !self.facts.config.search.language.spaced()),
             ],
         )
         .group(
@@ -460,6 +477,7 @@ impl Describe<'_> {
 
     fn dictionaries(&self) -> Page {
         let c = &self.facts.config.dictionaries;
+        let language = self.facts.config.search.language;
         // One switch for a name in a list of the file.
         let listed = |list: &str, off: bool, title: &str, note: &str, dictionary: &str| {
             let place = format!("dictionaries.{list}");
@@ -472,7 +490,10 @@ impl Describe<'_> {
             Record {
                 id: d.title.clone(),
                 title: d.title.clone(),
-                note: d.contents.clone(),
+                note: match d.language.filter(|_| !d.used) {
+                    Some(language) => format!("Only for {}. {}", language.name(), d.contents),
+                    None => d.contents.clone(),
+                },
                 on: on.id.clone(),
                 items: vec![
                     on,
@@ -509,8 +530,9 @@ impl Describe<'_> {
                 "more",
                 "More dictionaries",
                 vec![
-                    Item::action("dictionaries.free", "Free dictionaries", "Download", json!({"do": "free-dictionaries"}))
-                        .note("JMdict for words and KANJIDIC for kanji, with English definitions.")
+                    self.choice("dictionaries.explained-in", "Explained in", &free::explained_in(language)).note("The language of the free ones. There is most in English."),
+                    Item::action("dictionaries.free", &format!("Free dictionaries for {}", language.name()), "Download", json!({"do": "free-dictionaries"}))
+                        .note(free::starter(language, &c.explained_in).about)
                         .only_if(!self.facts.busy.iter().any(|b| b == "free-dictionaries")),
                     Item::action("dictionaries.folder", "Dictionary folder", "Open", json!({"do": "open", "what": "dictionaries"}))
                         .note("Yomitan dictionaries (.zip) that you put there are added by themselves."),
@@ -687,6 +709,7 @@ impl Describe<'_> {
 
     fn audio(&self) -> Page {
         let sources = &self.facts.config.audio.sources;
+        let codes = Language::ALL.map(Language::code).join(", ");
         let records = sources.iter().enumerate().map(|(i, source)| {
             let id = |rest: &str| format!("audio.sources.{i}.{rest}");
             // A default belongs to the source it was written for, wherever that is now.
@@ -706,10 +729,11 @@ impl Describe<'_> {
                 ]);
             } else {
                 parts.extend([
-                    own(self.text(&id("url"), "Address")).code().note("{term} and {reading} are filled in.").checked(source_address),
+                    own(self.text(&id("url"), "Address")).code().note("{term}, {reading} and {language} are filled in.").checked(source_address),
                     own(self.choice(&id("type"), "The address gives", &[("file", "The recording"), ("json", "A list of recordings, as for Yomitan")])),
                     own(self.text(&id("skip-md5"), "Not a recording").code().note("The MD5 of the file that some sites send when they do not have the word."))
                         .checked(md5),
+                    own(self.lines(&id("languages"), "Only for these languages")).note(format!("One code per line: {codes}. Leave this empty to always ask it.")).checked(code),
                 ]);
             }
             Record {
@@ -742,7 +766,7 @@ impl Describe<'_> {
         }
         if !sources.is_empty() {
             items.push(
-                Item::action("audio.try", "Try the sources", "Try", json!({"do": "try-audio"})).note("Asks each of them for 食べる, and tells what it gives."),
+                Item::action("audio.try", "Try the sources", "Try", json!({"do": "try-audio"})).note(format!("Asks each of them for {}, and tells what it gives.", self.facts.config.search.language.example().0)),
             );
         }
         Page::new("audio", "Word audio", "Recordings of single words", "speaker")
@@ -755,7 +779,7 @@ impl Describe<'_> {
                     self.text("audio.website", "Page to look on")
                         .code()
                         .placeholder("None")
-                        .note("The menu of the speaker button opens it in the browser. {term} and {reading} are filled in.")
+                        .note("The menu of the speaker button opens it in the browser. {term}, {reading} and {language} are filled in.")
                         .checked(|text| if text.is_empty() { Ok(()) } else { source_address(text) }),
                 ],
             )
@@ -1003,7 +1027,7 @@ const KEYS: [(&str, &str, Keys); 5] = [
             ("larger-text", "Larger text", ""),
             ("move-up", "Move up", ""),
             ("move-down", "Move down", ""),
-            ("furigana", "Furigana", "Readings above the kanji of the first subtitle."),
+            ("furigana", "Furigana", "Readings above the characters of the first subtitle."),
         ],
     ),
     ("player", "Player", &[("hide-controls", "Hide the controls", ""), ("open-config", "Open these settings", "")]),
@@ -1062,6 +1086,13 @@ fn expression(text: &str) -> Result<()> {
 fn word(text: &str) -> Result<()> {
     if text.trim().contains(char::is_whitespace) {
         bail!("“{text}” has a space in it. Put each one on a line of its own");
+    }
+    Ok(())
+}
+
+fn code(text: &str) -> Result<()> {
+    if !Language::ALL.iter().any(|l| l.code() == text.trim()) {
+        bail!("“{text}” is not one of the codes: {}", Language::ALL.map(Language::code).join(", "));
     }
     Ok(())
 }

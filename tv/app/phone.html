@@ -20,7 +20,7 @@ button:disabled { background: #232327; color: #77777f; }
 </style>
 </head>
 <body>
-<div id="line" lang="ja"></div>
+<div id="line"></div>
 <div id="pad">Drag to move the pointer<br>Two fingers to scroll</div>
 <button id="go" disabled>Continue</button>
 <script>
@@ -47,6 +47,7 @@ function draw(state) {
   shown = key;
   const line = $("line");
   line.textContent = "";
+  line.lang = state.lang ?? "";
   for (const word of state.words) {
     const node = document.createElement(word.at === undefined ? "span" : "b");
     node.textContent = word.text;

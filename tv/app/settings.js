@@ -8,11 +8,15 @@
   const SECTION = "nuvigo";
   const yes = [[true, "On"], [false, "Off"]];
 
+  // What left and right pass over, to show what is meant.
+  const SMALL = { ja: "は, を, に", zh: "的, 了, 吗", en: "the, of, to", fr: "le, de, à", de: "der, zu, mit", es: "el, de, a" };
+  const LEARN = { key: "language", title: "Language you learn", about: "The words of its subtitles are looked up", values: Object.entries(study.languages).map(([code, { name }]) => [code, name]) };
+  const EXPLAINED = { key: "explainedIn", title: "Explained in", about: "The language of the dictionaries below", get values() { return study.explainedIn(); } };
   const OPTIONS = [
     { group: "Choosing words" },
     { key: "button", title: "Button on the remote", about: "Marks the first word of the subtitle", values: [["up", "Up"], ["down", "Down"], ["off", "None"]] },
     { key: "start", title: "Start with", about: "The word that is marked first", values: [["first", "The first word"], ["rare", "The rarest word"]] },
-    { key: "skip", title: "Skip particles", about: "Left and right pass over は, を, に and the like", values: yes },
+    { key: "skip", title: () => (study.learned() === "ja" ? "Skip particles" : "Skip small words"), about: () => `Left and right pass over ${SMALL[study.learned()]} and the like`, values: yes },
     { key: "pause", title: "Pause the video", about: "Otherwise it goes on while you look up words, and your line moves up for the next one", values: yes },
     { key: "again", title: "Play the line again", about: "After looking up a word, the video goes back to the start of the line", values: yes, when: () => study.settings.pause },
     { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]] },
@@ -26,7 +30,7 @@
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom" };
+  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom" };
 
   let saved = {};
   try {
@@ -34,6 +38,7 @@
   } catch (_) {}
   study.settings = { ...DEFAULTS, ...saved };
   study.set = (key, value) => {
+    const before = study.settings[key];
     study.settings[key] = value;
     saved[key] = value;
     localStorage.setItem(STORE, JSON.stringify(saved));
@@ -41,6 +46,19 @@
     for (const line of study.lines ?? []) for (const token of line.tokens ?? []) token.html = undefined;
     if (key === "pointer") study.pointerChanged?.();
     if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.(key);
+    if (key === "language" && value !== before) {
+      // The same language twice helps nobody.
+      if (study.settings.secondLanguage === value) study.set("secondLanguage", study.settings.explainedIn !== value ? study.settings.explainedIn : before);
+      careful(study.languageChanged?.());
+      careful(study.preferSubtitles?.(before, value));
+    }
+  };
+
+  /** Nuvio chooses subtitles in this language by itself, unless somebody has told it to take another one. */
+  study.preferSubtitles = (before, now) => {
+    const store = study.shared("data/local/playerSettingsStore")?.PlayerSettingsStore;
+    const style = store?.get?.()?.subtitleStyle;
+    if (style?.preferredLanguage === before) store.set({ subtitleLanguage: now, subtitleStyle: { ...style, preferredLanguage: now } });
   };
 
   // ---- The pages ----
@@ -50,51 +68,68 @@
   // the Android version.
   const view = { page: "main", dictionary: null, sure: false };
   const KINDS = { words: "Meanings", names: "Names", frequency: "Frequency", pitch: "Pitch accent" };
-  const LANGUAGES = { en: "Japanese to English", ja: "Japanese to Japanese" };
+  const nameOf = (code) => {
+    try {
+      return study.languages[code]?.name ?? new Intl.DisplayNames(["en"], { type: "language" }).of(code);
+    } catch (_) {
+      return code;
+    }
+  };
   const list = () => study.dictionaries ?? [];
-  const alike = (d) => list().filter((other) => other.kind === d.kind);
+  const own = () => list().filter(study.fits);
+  const alike = (d) => list().filter((other) => other.kind === d.kind && (other.of ?? "ja") === (d.of ?? "ja"));
   const count = (d) => `${d.words.toLocaleString("en-US")} ${d.kind === "names" ? "names" : "words"}`;
-  const describe = (d) => (d.kind === "words" ? `${LANGUAGES[d.language]}, ${count(d)}` : count(d));
+  const describe = (d) => (d.kind === "words" ? `${d.of === "" ? "To" : `${nameOf(d.of ?? "ja")} to`} ${nameOf(d.language || "en")}, ${count(d)}` : count(d));
+  /** Titles and texts of an option can depend on the language. */
+  const told = (o) => (typeof o.about === "function" || typeof o.title === "function" ? { ...o, title: typeof o.title === "function" ? o.title() : o.title, about: typeof o.about === "function" ? o.about() : o.about } : o);
+
 
   const pages = {
     main() {
-      const on = list().filter((d) => d.on).length;
-      const about = list().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
-      return [{ group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: list().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map((o) => (typeof o.about === "function" ? { ...o, about: o.about() } : o)), ...(study.more?.() ?? [])];
+      const on = own().filter((d) => d.on).length;
+      const about = own().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
+      return [{ group: "Language" }, LEARN, { group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: own().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map(told), ...(study.more?.() ?? [])];
     },
 
     dictionaries() {
       const rows = [{ id: "add", title: "Add dictionaries", about: "Yomitan files, from a phone or a computer", act: () => void study.showAdd() }];
-      if (!list().length) rows.unshift({ info: "There are no dictionaries yet", about: "Words can be looked up as soon as there is one. JMdict below is free and a good start." });
+      const offers = study.freeDictionaries();
+      if (!own().length) rows.unshift({ info: `There are no dictionaries for ${study.language().name} yet`, about: `Words can be looked up as soon as there is one. ${offers[0].id} below is free and a good start.` }, LEARN);
+      const row = (d) => ({ id: `one:${d.key}`, title: d.id, about: describe(d), value: d.on ? "On" : "Off", to: "one", dictionary: d.key });
       for (const [kind, group] of Object.entries(KINDS)) {
-        const own = list().filter((d) => d.kind === kind);
-        if (own.length) rows.push({ group }, ...own.map((d) => ({ id: `one:${d.key}`, title: d.id, about: describe(d), value: d.on ? "On" : "Off", to: "one", dictionary: d.key })));
+        const some = own().filter((d) => d.kind === kind);
+        if (some.length) rows.push({ group }, ...some.map(row));
       }
-      const missing = study.freeDictionaries.filter((f) => f.share !== undefined || !list().some((d) => d.id === f.id));
+      const missing = offers.filter((f) => f.share !== undefined || !list().some((d) => d.id === f.id));
+      // Those for other languages wait here until that language is learned again.
+      const others = list().filter((d) => !study.fits(d));
+      rows.push({ group: "Free, from the internet" }, EXPLAINED);
       if (missing.length) {
-        rows.push({ group: "Free, from the internet" });
         for (const item of missing) {
           const about = item.problem || (item.share !== undefined ? "This takes a minute or two. You can go on watching." : item.about);
           rows.push({ id: `free:${item.id}`, title: item.id, about, value: item.share === undefined ? "Download" : `${Math.round(item.share * 100)} %`, act: () => void study.download(item) });
         }
       }
+      const large = study.largeDictionary();
+      if (large && !own().some((d) => d.id === large.id)) rows.push({ info: large.id, about: `${large.about}. It is too large for the TV to download. "Add dictionaries" shows a page for your computer, which has it` });
+      if (others.length) rows.push({ group: "For other languages" }, ...others.map(row));
       return rows;
     },
 
     one() {
       const d = list().find((other) => other.key === view.dictionary);
       if (!d) return pages.dictionaries();
-      const own = alike(d);
-      const at = own.indexOf(d);
+      const same = alike(d);
+      const at = same.indexOf(d);
       const move = (step) => () => {
-        const other = own[at + step];
+        const other = same[at + step];
         if (!other) return;
         return study.changeDictionaries((all) => all.map((x) => (x.key === d.key ? all.find((y) => y.key === other.key) : x.key === other.key ? all.find((y) => y.key === d.key) : x)));
       };
       const first = { words: "The first one is at the top of the popup", names: "Only the first one is used", frequency: "The first one is shown first", pitch: "The first one that has the word is used" }[d.kind];
       const rows = [{ info: d.title, about: `${describe(d)}, ${(d.bytes / 1e6).toFixed(1)} MB` }, { id: "on", title: "Use it", flip: () => study.changeDictionaries((all) => all.map((x) => (x.key === d.key ? { ...x, on: !x.on } : x))), on: d.on }];
-      if (own.length > 1) {
-        rows.push({ id: "up", title: "Move up", about: first, value: `${at + 1} of ${own.length}`, act: move(-1) }, { id: "down", title: "Move down", value: `${at + 1} of ${own.length}`, act: move(1) });
+      if (same.length > 1) {
+        rows.push({ id: "up", title: "Move up", about: first, value: `${at + 1} of ${same.length}`, act: move(-1) }, { id: "down", title: "Move down", value: `${at + 1} of ${same.length}`, act: move(1) });
       }
       rows.push({
         id: "delete",
@@ -124,7 +159,7 @@
   const idOf = (option) => option.key ?? option.id ?? option.action;
   const rows = () => pages[view.page]();
 
-  const named = (option) => option.values.find(([value]) => value === study.settings[option.key])?.[1] ?? (option.key === "secondLanguage" ? new Intl.DisplayNames(["en"], { type: "language" }).of(study.settings.secondLanguage) : "");
+  const named = (option) => option.values.find(([value]) => value === study.settings[option.key])?.[1] ?? (option.key === "secondLanguage" ? nameOf(study.settings.secondLanguage) : option.key === "explainedIn" ? "English" : "");
   const next = (option, step = 1) => {
     const at = option.values.findIndex(([value]) => value === study.settings[option.key]);
     const count = option.values.length;
@@ -193,7 +228,7 @@
     }
     const problem = study.problems?.length && !study.dictionary ? screen.renderInformationRow({ title: "The dictionaries cannot be read", subtitle: study.problems[0] }) : "";
     return (
-      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: view.page === "main" ? "Look up the words of Japanese subtitles" : "For the words of Japanese subtitles" }) +
+      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
       `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${problem}${html}</div></div>`
     );
   }

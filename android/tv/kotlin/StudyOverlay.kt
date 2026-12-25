@@ -173,7 +173,7 @@ internal fun StudySettingsContent(initialFocusRequester: FocusRequester?) {
     var open by remember { mutableStateOf(false) }
     SettingsActionRow(
         title = "Study tools",
-        subtitle = "Look up the words of Japanese subtitles, dictionaries, cards for Anki",
+        subtitle = "Look up the words of subtitles, dictionaries, cards for Anki",
         onClick = { open = true },
         modifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
     )

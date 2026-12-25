@@ -217,11 +217,28 @@ const originX = () => (dock.side === "left" ? dock.width : 0);
 const height = () => window.innerHeight;
 const controlsShown = () => !nuvio.classList.contains("chrome-hidden") && !nuvio.classList.contains("info-open") && !document.documentElement.classList.contains("study-bare");
 
-const FONTS = '"Noto Sans CJK JP","Noto Sans JP","Source Han Sans JP","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif';
-const fontList = name => (name ? `"${name.replace(/["\\]/g, "")}",${FONTS}` : FONTS);
+const FONTS = {
+  ja: '"Noto Sans CJK JP","Noto Sans JP","Source Han Sans JP","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif',
+  zh: '"Noto Sans CJK SC","Noto Sans SC","Source Han Sans SC","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif',
+  other: '"Noto Sans","Inter","Segoe UI","Helvetica Neue",sans-serif',
+};
+const fontList = name => {
+  const usual = FONTS[config?.search.language] || FONTS.other;
+  return name ? `"${name.replace(/["\\]/g, "")}",${usual}` : usual;
+};
+/** The language that is learned, as the browser wants to know it. */
+const learned = () => ({ ja: "ja", zh: "zh-Hans" })[config?.search.language] || config?.search.language || "";
+const learnsJapanese = () => config?.search.language === "ja";
+/** Characters look different in Japan, China and Taiwan, and only the language of the text tells which ones are meant. */
+const languageOf = track => {
+  const code = (track?.language || "").toLowerCase();
+  if (!/^(zh|chi|zho|cmn|yue)/.test(code)) return code;
+  return /tw|hk|hant|traditional|繁/i.test(`${code} ${track.title || ""}`) ? "zh-Hant" : "zh-Hans";
+};
 
 const applyConfig = next => {
   const before = contentOf(config);
+  const another = Boolean(config) && config.search.language !== next.search.language;
   config = next;
   hidden = next.hidden || hidden;
   keys = readKeys(config.keys);
@@ -260,7 +277,12 @@ const applyConfig = next => {
   placeButtons();
   sizeDock();
   layout();
-  if (popup.open) before === contentOf(config) ? placePopup() : redrawPopup();
+  if (!popup.open) return;
+  if (another) {
+    closePopup();
+    return void showSample();
+  }
+  before === contentOf(config) ? placePopup() : redrawPopup();
 };
 /** The settings that decide what is in the popup. The others only decide how it looks. */
 const contentOf = config => config && JSON.stringify(Object.entries(config.popup).filter(([name]) => name.startsWith("show-") || name === "glossary-style"));
@@ -298,10 +320,15 @@ const setRuby = (slot, text, parts) => {
 
 /** What stands there for a moment while the settings of a subtitle are changed and it has no line. */
 const SAMPLES = {
-  primary: { text: "字幕はこう見えます。", ruby: [["字幕", "じまく"], ["はこう", ""], ["見", "み"], ["えます。", ""]] },
-  secondary: { text: "This is how it looks." },
+  ja: { text: "字幕はこう見えます。", ruby: [["字幕", "じまく"], ["はこう", ""], ["見", "み"], ["えます。", ""]], word: "食べさせられなかった" },
+  zh: { text: "字幕看起来是这样的。", ruby: [["字幕", "zìmù"], ["看起来", "kànqǐlái"], ["是", "shì"], ["这样", "zhèyàng"], ["的。", ""]], word: "学习" },
+  en: { text: "Subtitles look like this.", word: "walked" },
+  fr: { text: "Voici à quoi ressemblent les sous-titres.", word: "mangeons" },
+  de: { text: "So sehen die Untertitel aus.", word: "gemacht" },
+  es: { text: "Así se ven los subtítulos.", word: "comiendo" },
 };
-const shownIn = s => (s.text || !s.sample ? s : SAMPLES[s.slot]);
+const sample = () => SAMPLES[config?.search.language] || SAMPLES.en;
+const shownIn = s => (s.text || !s.sample ? s : s.slot === "primary" ? sample() : { text: "This is how it looks." });
 
 /** One element per character, so the one under the pointer is known. */
 const draw = s => {
@@ -337,7 +364,7 @@ const draw = s => {
   // The outline is a copy behind the text: drawn together, each letter would cut into the one before.
   s.back.replaceChildren(...lines.map(l => l.cloneNode(true)));
   const track = tracks.tracks.find(t => t.id === (s.slot === "primary" ? tracks.primary : tracks.secondary));
-  s.node.lang = track?.language || (s.slot === "primary" ? "ja" : "");
+  s.node.lang = languageOf(track) || (s.slot === "primary" ? learned() : "");
   mark(s, s.hits);
 };
 
@@ -490,12 +517,18 @@ const textAt = (x, y) => {
   }
   return null;
 };
+const LETTER = /[\p{L}\p{N}\p{M}]/u;
+/** In a language with spaces, all characters of a word mean the word. */
+const startOf = (chars, at) => {
+  while (config.spaced && at > 0 && LETTER.test(chars[at] || "") && LETTER.test(chars[at - 1] || "")) at--;
+  return at;
+};
 const textFrom = ({ node, at }) => {
   const block = node.parentElement.closest("li, td, th, .gloss, .expression, .reading, .kanji-info") || node.parentElement;
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   walker.currentNode = node;
-  let text = node.data.slice(at);
-  while (text.length < config.search["max-length"] && walker.nextNode()) {
+  let text = node.data.slice(startOf(node.data, at));
+  while (text.length < (config.spaced ? 80 : config.search["max-length"]) && walker.nextNode()) {
     if (!walker.currentNode.parentElement.closest("rt, rp")) text += walker.currentNode.data;
   }
   return text.trim();
@@ -518,7 +551,10 @@ const spotAt = (x, y, inWindows, covered) => {
   for (const s of Object.values(subs)) {
     if (s.slot === "secondary" && !config.search.secondary) continue;
     const index = characterAt(s, x, y);
-    if (index >= 0) return { key: `${s.slot}:${index}:${s.text}`, slot: s.slot, index };
+    if (index < 0) continue;
+    const chars = [...s.text];
+    if (config.spaced && !LETTER.test(chars[index] || "") && !/['’-]/.test(chars[index] || "")) return null;
+    return { key: `${s.slot}:${startOf(chars, index)}:${s.text}`, slot: s.slot, index };
   }
   return null;
 };
@@ -562,7 +598,7 @@ const lookUp = async spot => {
   }
   if (spot.query !== undefined) return pushView(data, spot.kanji);
   if (spot.source) {
-    popup.source.mark(spot.index, data.terms[0]?.length || 1);
+    popup.source.mark(data.terms[0]?.start ?? spot.index, data.terms[0]?.length || 1);
     return replaceView(data);
   }
   if (!paused) {
@@ -592,7 +628,7 @@ above.layer.append(popup.node);
 const openPopup = (data, spot) => {
   const s = subs[spot.slot];
   start();
-  mark(s, covered(s.chars, spot.index, data.terms[0]?.length || 1));
+  mark(s, covered(s.chars, data.terms[0]?.start ?? spot.index, data.terms[0]?.length || 1));
   popup.origin = { slot: spot.slot, x: pointer.x, anchor: s.node.getBoundingClientRect() };
   replaceView(data);
 };
@@ -611,7 +647,7 @@ const start = () => {
 const showSample = async () => {
   const wanted = () => panel.open && !popup.open && dock.width > 0 && config.dictionaries > 0 && panel.about?.pages.find(p => p.id === panel.page)?.icon === "popup";
   if (!wanted()) return;
-  const data = await ask("search", { text: "食べさせられなかった", index: 0, slot: "primary" }).catch(() => null);
+  const data = await ask("search", { text: sample().word, index: 0, slot: "primary" }).catch(() => null);
   if (!data?.terms.length || !wanted()) return;
   start();
   popup.sample = true;
@@ -686,7 +722,7 @@ const drawBar = () => {
   if (deep) parts.push(tool("back", "back", "Back"));
   if (popup.input) parts.push(popup.input);
   else if (popup.source) parts.push(popup.source.node);
-  else if (deep) parts.push(el("span", { className: "crumb", lang: "ja", textContent: popup.views.map(v => v.name).join(" › ") }));
+  else if (deep) parts.push(el("span", { className: "crumb", lang: learned(), textContent: popup.views.map(v => v.name).join(" › ") }));
   popup.bar.classList.toggle("open", parts.length > 0);
   if (parts.length) {
     parts.push(tool("close", "close", "Close"));
@@ -722,9 +758,10 @@ const placePopup = () => {
 const openHelp = spot => {
   const node = el("div", { className: "view help" },
     el("p", { textContent: "There are no dictionaries yet." }),
-    el("p", { textContent: "Get JMdict (words) and KANJIDIC (kanji) now, or put your own Yomitan .zip files in the dictionaries folder." }),
+    el("p", { textContent: "Get a free one now, or put your own Yomitan .zip files in the dictionaries folder." }),
+    el("p", { textContent: config.free.about }),
     el("div", { className: "buttons" },
-      el("button", { type: "button", className: "button", textContent: "Get JMdict and KANJIDIC", data: { do: "starter" } }),
+      el("button", { type: "button", className: "button", textContent: `Get ${config.free.title}`, data: { do: "starter" } }),
       el("button", { type: "button", className: "button", textContent: "Open the folder", data: { do: "folder" } })));
   start();
   popup.origin = { slot: spot.slot, x: pointer.x, anchor: subs[spot.slot].node.getBoundingClientRect() };
@@ -774,11 +811,11 @@ const makeEntry = (view, term, i) => {
   }
   return el("article", { className: "entry", data: { entry: i } },
     el("header", {},
-      el("div", { className: "word", lang: "ja" },
+      el("div", { className: "word", lang: learned() },
         !same && el("div", { className: "reading", textContent: term.reading }),
         el("div", { className: "expression" }, linked(term.expression))),
       el("div", { className: "tools" },
-        !same && el("button", { type: "button", className: "tool kana", title: "Make the card with the word in kana", textContent: "あ", hidden: true, data: { do: "kana" } }),
+        !same && learnsJapanese() && el("button", { type: "button", className: "tool kana", title: "Make the card with the word in kana", textContent: "あ", hidden: true, data: { do: "kana" } }),
         tool("add", "add", "Add to Anki. Right click to choose the audio", { hidden: true }),
         tool("audio", "audio", "Play. Right click for all recordings"))),
     p["show-conjugation"] && term.conjugation.length > 0 && el("div", { className: "conjugation", textContent: term.conjugation.map(c => `‹ ${c}`).join(" ") }),
@@ -787,7 +824,7 @@ const makeEntry = (view, term, i) => {
 };
 
 /** Kana with a line over the high part, and the position the pitch falls at. */
-const accent = (mora, { position, nasal, devoice }) => el("span", { className: "accent", lang: "ja" },
+const accent = (mora, { position, nasal, devoice }) => el("span", { className: "accent", lang: learned() },
   mora.map((m, i) => {
     const high = position === 0 ? i > 0 : position === 1 ? i === 0 : i > 0 && i < position;
     const classes = [high && "high", position > 0 && i === position - 1 && "drop", nasal.includes(i + 1) && "nasal", devoice.includes(i + 1) && "devoice"];
@@ -812,13 +849,13 @@ const makeDefinition = (term, d, n) => {
 
 const makeKanji = (view, kanji) => el("article", { className: "entry kanji", data: { entry: "kanji" } },
   el("header", {},
-    el("div", { className: "character", lang: "ja", textContent: kanji.character }),
+    el("div", { className: "character", lang: learned(), textContent: kanji.character }),
     el("div", { className: "tools" }, tool("add", "add", "Add to Anki", { hidden: true }))),
   kanji.frequencies.length > 0 && el("div", { className: "chips" }, kanji.frequencies.map(f => chip("frequency", null, el("b", { textContent: f.title }), ` ${f.text}`))),
   kanji.entries.map(e => el("div", { className: "kanji-info" },
     el("div", { className: "head" }, e.tags.map(t => chip("tag", t.notes, t.name)), chip("dictionary", null, e.title)),
-    e.onyomi.length > 0 && el("div", { className: "readings", lang: "ja" }, el("b", { textContent: "On " }), e.onyomi.join("、")),
-    e.kunyomi.length > 0 && el("div", { className: "readings", lang: "ja" }, el("b", { textContent: "Kun " }), e.kunyomi.join("、")),
+    e.onyomi.length > 0 && el("div", { className: "readings", lang: learned() }, el("b", { textContent: "On " }), e.onyomi.join("、")),
+    e.kunyomi.length > 0 && el("div", { className: "readings", lang: learned() }, el("b", { textContent: "Kun " }), e.kunyomi.join("、")),
     e.meanings.length > 0 && el("ol", { className: "meanings" }, e.meanings.map(m => el("li", { textContent: m }))),
     e.stats.length > 0 && el("div", { className: "stats" }, e.stats.filter(s => s.value).map(s => chip("tag", s.notes, el("b", { textContent: `${s.notes || s.name} ` }), s.value))))));
 
@@ -929,7 +966,7 @@ const recordings = async (view, i, x, y, forCard) => {
 
 const openSearch = () => {
   start();
-  popup.input = el("input", { type: "text", className: "field", placeholder: "Word, kana or romaji", spellcheck: false, autocomplete: "off" });
+  popup.input = el("input", { type: "text", className: "field", placeholder: learnsJapanese() ? "Word, kana or romaji" : "Word", spellcheck: false, autocomplete: "off" });
   let timer = 0;
   let last = "";
   popup.input.addEventListener("input", () => {
@@ -957,7 +994,7 @@ const openSearch = () => {
 };
 
 const openText = text => {
-  const node = el("div", { className: "source", lang: "ja" });
+  const node = el("div", { className: "source", lang: learned() });
   const chars = [];
   for (const c of text) {
     if (c === "\n") { chars.push(null); node.append(el("br")); continue; }

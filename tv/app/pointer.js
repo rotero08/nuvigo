@@ -100,7 +100,7 @@
       done = token.end;
     });
     words.push({ text: line.text.slice(done) });
-    return { words, at: state.open ? state.at : -1, open: state.open };
+    return { lang: study.language().tag, words, at: state.open ? state.at : -1, open: state.open };
   }
 
   function hideCode() {

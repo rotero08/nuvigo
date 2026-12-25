@@ -17,6 +17,7 @@ pub mod updates;
 
 use crate::app::{App, Message};
 use crate::config::{self, AudioSource, Config, SourceType};
+use crate::dict::language::Language;
 use crate::dict::store::matches;
 use crate::edit::{self, Edit};
 use anyhow::{Context, Result, anyhow, bail};
@@ -48,6 +49,9 @@ pub struct Installed {
     pub title: String,
     pub contents: String,
     pub frequencies: bool,
+    pub language: Option<Language>,
+    /// It can have words of the language that is learned.
+    pub used: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -110,7 +114,7 @@ impl App {
         let place = |title: &str| order.iter().position(|n| n == title).or_else(|| order.iter().position(|n| matches(title, n))).unwrap_or(usize::MAX);
         let mut all = self.library.all();
         all.sort_by_key(|d| place(d.title()));
-        let dictionaries = all.iter().map(|d| Installed { title: d.title().into(), contents: d.info.contents(), frequencies: d.has_frequencies() }).collect();
+        let dictionaries = all.iter().map(|d| Installed { title: d.title().into(), contents: d.info.contents(), frequencies: d.has_frequencies(), language: d.language(), used: d.is_for(config.search.language) }).collect();
         Facts {
             dictionaries,
             anki: self.settings.anki.lock().unwrap().anki.clone(),
@@ -240,8 +244,8 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
                     pages::source_address(url)?;
                 }
                 let source = known.unwrap_or_else(|| {
-                    let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url));
-                    AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() }
+                    let kind = tokio::runtime::Handle::current().block_on(app.audio.kind(url, app.config().search.language));
+                    AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new(), languages: Vec::new() }
                 });
                 let gives_lists = source.kind == SourceType::Json;
                 app.change_config(false, |facts, file| records::add_source(&facts.config, file, source))?;
@@ -272,7 +276,7 @@ fn work(app: &Arc<App>, r: &Value) -> Result<Option<String>> {
         "free-dictionaries" => jobs::free_dictionaries(app)?,
         "ask-anki" => app.ask_anki_again(),
         "try-audio" => {
-            let states = tokio::runtime::Handle::current().block_on(app.audio.check(&app.config().audio.sources));
+            let states = tokio::runtime::Handle::current().block_on(app.audio.check(&app.config().sources(), app.config().search.language));
             let all = states.into_iter().map(|(name, state)| format!("{name}: {state}")).collect::<Vec<_>>().join(". ");
             return Ok(Some(if all.is_empty() { "There are no sources".into() } else { all }));
         }
@@ -446,7 +450,7 @@ mod tests {
     use crate::config::{DEFAULT, parse};
 
     fn facts(text: &str) -> Facts {
-        let installed = |title: &str, frequencies| Installed { title: title.into(), contents: "3 words".into(), frequencies };
+        let installed = |title: &str, frequencies| Installed { title: title.into(), contents: "3 words".into(), frequencies, language: None, used: true };
         Facts {
             config: Arc::new(parse(text).unwrap().config),
             dictionaries: vec![installed("JMdict [2026-03-29]", false), installed("Made up", true)],
@@ -496,6 +500,7 @@ mod tests {
             }
             Kind::Color => json!("#123456"),
             Kind::Key => json!(["Ctrl+F9", "Shift+F9"]),
+            Kind::Lines if item.id.ends_with(".languages") && item.id.starts_with("audio.") => json!(["de"]),
             Kind::Lines => json!([if item.id == "mpv.options" { "a=b" } else { "new" }]),
             Kind::Text if item.id.ends_with("url") || item.id == "audio.website" => json!("http://localhost/{term}"),
             Kind::Text if item.id.ends_with("md5") => json!("0123456789abcdef0123456789abcdef"),

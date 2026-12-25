@@ -73,3 +73,18 @@ export const DICTIONARIES = [
   make("Accents", "Accents", { "term_meta_bank_1.json": [accent("困る", "こまる", 2), accent("人", "ひと", 0)] }),
   make("Accents B", "Accents B", { "term_meta_bank_1.json": [accent("困る", "こまる", 1)] }),
 ];
+
+// ---- Other languages, made like those of Wiktionary ----
+
+const said = (...texts) => [{ type: "structured-content", content: [{ tag: "div", data: { content: "preamble" }, content: "from somewhere" }, { tag: "ol", data: { content: "glosses" }, lang: "en", content: texts.map((text) => ({ tag: "li", content: [{ tag: "div", content: [text] }] })) }] }];
+const word = (text, tags, ...texts) => [text, "", tags, /^(n|v|adj)\b/.exec(tags)?.[0] ?? "", 0, said(...texts), 0, ""];
+const form = (text, of, how) => [text, "", "non-lemma", "", 0, [[of, [how]]], 0, ""];
+const wiktionary = (id, of, to, rows) => ({ id, zip: zip({ "index.json": { title: `wty-${of}-${to}`, format: 3, revision: "1", sourceLanguage: of, targetLanguage: to }, "term_bank_1.json": rows }) });
+export const OTHERS = [
+  wiktionary("Wiktionary de-en", "de", "en", [
+    word("gehen", "v", "to go, to walk", "to leave"), word("ausgehen", "v", "to go out"), word("Haus", "n neut", "house"), word("er", "pron", "he"), word("mit", "prep", "with"),
+    word("Freund", "n masc", "friend"), word("aus", "prep", "out of"), word("gestern", "adv", "yesterday"), word("sehen", "v", "to see"), word("das", "artic", "the"),
+    form("ging aus", "ausgehen", "first/third-person singular indicative preterite"), form("ging", "gehen", "first/third-person singular indicative preterite"), form("Häuser", "Haus", "nominative plural"), form("Freunden", "Freund", "dative plural"), form("sah", "sehen", "preterite"),
+  ]),
+  { id: "CC-CEDICT", zip: zip({ "index.json": { title: "CC-CEDICT [2026-12-24]", format: 3, revision: "1", sourceLanguage: "zh", targetLanguage: "en" }, "term_bank_1.json": [["我们", "wǒmen", "we", "us"], ["在", "zài", "at"], ["学习", "xuéxí", "to learn", "to study"], ["学", "xué", "to study"], ["中文", "Zhōngwén", "Chinese language"], ["了", "liǎo", "to finish"], ["了", "le", "completed action marker"]].map(([text, reading, ...texts]) => [text, reading, "", "", 0, said(...texts), 0, ""]) }) },
+];

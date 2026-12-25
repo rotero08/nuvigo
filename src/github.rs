@@ -86,16 +86,21 @@ pub async fn json<T: serde::de::DeserializeOwned>(http: &reqwest::Client, asset:
 /// Downloads a file and compares it with its checksum. `progress` gets the percentage.
 pub async fn download(http: &reqwest::Client, asset: &Asset, to: &Path, progress: &(dyn Fn(u64) + Sync)) -> Result<()> {
     let wanted = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).with_context(|| format!("{} has no checksum", asset.name))?;
-    let answer = http.get(&asset.url).send().await.with_context(|| format!("{} could not be downloaded", asset.name))?.error_for_status()?;
+    download_from(http, &asset.url, &asset.name, wanted, to, progress).await
+}
+
+/// The same for any address. `wanted` is the SHA-256 of the file.
+pub async fn download_from(http: &reqwest::Client, url: &str, name: &str, wanted: &str, to: &Path, progress: &(dyn Fn(u64) + Sync)) -> Result<()> {
+    let answer = http.get(url).send().await.with_context(|| format!("{name} could not be downloaded"))?.error_for_status()?;
     let total = answer.content_length().unwrap_or(0).max(1);
     let mut file = tokio::fs::File::create(to).await?;
     let mut hash = sha2::Sha256::new();
     let mut stream = answer.bytes_stream();
     let (mut done, mut shown) = (0u64, 0u64);
     while let Some(part) =
-        tokio::time::timeout(Duration::from_secs(60), stream.next()).await.with_context(|| format!("the download of {} stopped", asset.name))?
+        tokio::time::timeout(Duration::from_secs(60), stream.next()).await.with_context(|| format!("the download of {name} stopped"))?
     {
-        let part = part.with_context(|| format!("the download of {} was interrupted", asset.name))?;
+        let part = part.with_context(|| format!("the download of {name} was interrupted"))?;
         hash.update(&part);
         file.write_all(&part).await?;
         done += part.len() as u64;
@@ -107,7 +112,7 @@ pub async fn download(http: &reqwest::Client, asset: &Asset, to: &Path, progress
     }
     file.sync_all().await?;
     if hex::encode(hash.finalize()) != wanted.to_ascii_lowercase() {
-        bail!("{} arrived damaged", asset.name);
+        bail!("{name} arrived damaged");
     }
     Ok(())
 }

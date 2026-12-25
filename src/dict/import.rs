@@ -2,6 +2,7 @@
 
 use super::store::{self, INDEXES, Info, SCHEMA};
 use anyhow::{Context, Result, bail};
+use regex::Regex;
 use rusqlite::{Connection, OpenFlags, params};
 use serde::Deserialize;
 use serde_json::Value;
@@ -9,6 +10,7 @@ use serde_json::value::RawValue;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 pub type Progress<'a> = &'a (dyn Fn(&str) + Sync);
 
@@ -66,10 +68,11 @@ impl Writer {
         }
     }
 
-    fn terms(&mut self, terms: Vec<Term>) -> Result<()> {
+    fn terms(&mut self, mut terms: Vec<Term>) -> Result<()> {
         if terms.is_empty() {
             return Ok(());
         }
+        terms.iter_mut().for_each(only_a_form);
         self.train(&terms);
         let packing = self.packing.as_deref();
         let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
@@ -90,15 +93,17 @@ impl Writer {
             handles.into_iter().map(|h| h.join().expect("compression does not panic")).collect::<Result<_>>()
         })?;
         let mut insert = self.db().prepare_cached("INSERT INTO term(expression, reading, tags, rules, score, glossary, term_tags) VALUES(?,?,?,?,?,?,?)")?;
-        let mut rules = false;
+        let (mut rules, mut forms) = (false, 0);
         for (term, glossary) in terms.iter().zip(packed.iter().flatten()) {
             let reading = if term.reading == term.expression { "" } else { &term.reading };
             insert.execute(params![term.expression, reading, term.tags, term.rules, term.score, glossary, term.term_tags])?;
             rules |= !term.rules.is_empty();
+            forms += (term.tags == "non-lemma") as u64;
         }
         drop(insert);
         self.info.terms += terms.len() as u64;
         self.info.has_rules |= rules;
+        self.info.forms += forms;
         Ok(())
     }
 
@@ -188,6 +193,8 @@ struct Index {
     index_url: String,
     #[serde(default)]
     download_url: String,
+    #[serde(default)]
+    source_language: String,
 }
 
 fn string(value: &Value) -> String {
@@ -210,6 +217,32 @@ struct RawTerm(
     #[serde(default)] serde::de::IgnoredAny,
     #[serde(default)] Option<String>,
 );
+
+/// Entries that only name their word become pointers to it: dándolo, "gerund of dar combined with lo", of which there are
+/// more in Spanish than of all others, and in simple English walks, "The plural form of walk; more than one walk."
+fn only_a_form(term: &mut Term) {
+    static NAMES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#""(?:([^"\\]+) of ([^" \\]+) combined with ([^"\\]+)|The ((?:simple |past|present|third-person|plural)[a-z -]*) of ([^" .;,\\]+)[^"]*)""#).expect("the pattern is valid")
+    });
+    static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""tag": ?"li""#).expect("the pattern is valid"));
+    let text = term.glossary.get();
+    if !text.contains(" combined with ") && !text.contains("\"The ") {
+        return;
+    }
+    let words: Vec<(String, [String; 1])> = NAMES
+        .captures_iter(text)
+        .map(|c| match c.get(1) {
+            Some(form) => (c[2].to_string(), [format!("{} + {}", form.as_str(), &c[3])]),
+            None => (c[5].to_string(), [c[4].to_string()]),
+        })
+        .collect();
+    if !words.is_empty()
+        && ITEM.find_iter(text).count() <= words.len()
+        && let Ok(glossary) = serde_json::value::to_raw_value(&words)
+    {
+        (term.glossary, term.tags, term.rules) = (glossary, "non-lemma".into(), String::new());
+    }
+}
 
 fn read_terms(text: &[u8], format: u32) -> Result<Vec<Term>> {
     if format >= 3 {
@@ -246,6 +279,11 @@ fn read_terms(text: &[u8], format: u32) -> Result<Vec<Term>> {
 }
 
 pub fn yomitan(archive: &Path, folder: &Path, progress: Progress) -> Result<Info> {
+    yomitan_as(archive, folder, None, progress)
+}
+
+/// `title` is for archives whose own name says nothing to people.
+pub fn yomitan_as(archive: &Path, folder: &Path, title: Option<String>, progress: Progress) -> Result<Info> {
     let file = File::open(archive).with_context(|| format!("could not open {}", archive.display()))?;
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).context("this is not a .zip file")?;
     let names: Vec<String> = zip.file_names().map(String::from).collect();
@@ -264,17 +302,18 @@ pub fn yomitan(archive: &Path, folder: &Path, progress: Progress) -> Result<Info
     } else {
         String::new()
     };
-    let title = index.title.clone();
+    let title = title.unwrap_or(index.title);
     let mut writer = Writer::new(
         folder,
         Info {
-            title: index.title,
+            title: title.clone(),
             revision: string(&index.revision),
             frequency_mode: index.frequency_mode,
             description: index.description,
             attribution: index.attribution,
             index_url: index.index_url,
             download_url: index.download_url,
+            language: index.source_language,
             styles,
             added: now(),
             ..Info::default()
@@ -503,4 +542,23 @@ fn memento_value(kind: i64, data: rusqlite::types::ValueRef) -> Result<String> {
             if serde_json::from_str::<&RawValue>(&text).is_ok() { text } else { "null".into() }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forms_that_have_an_entry() {
+        let read = |text: &str| {
+            let item = serde_json::json!([{"tag": "ol", "content": [{"tag": "li", "content": [text]}]}]);
+            let glossary = serde_json::value::to_raw_value(&item).unwrap();
+            let mut term = Term { expression: "x".into(), reading: String::new(), tags: "v".into(), rules: "v".into(), score: 0.0, glossary, term_tags: String::new() };
+            only_a_form(&mut term);
+            (term.tags, term.glossary.get().to_string())
+        };
+        assert_eq!(read("gerund of dar combined with lo"), ("non-lemma".into(), r#"[["dar",["gerund + lo"]]]"#.into()));
+        assert_eq!(read("The plural form of walk; more than one walk."), ("non-lemma".into(), r#"[["walk",["plural form"]]]"#.into()));
+        assert_eq!(read("The front of a ship.").0, "v");
+    }
 }

@@ -11,6 +11,11 @@
 //   f   frequency:     spelling TAB reading|number|number for kana TAB ...   and c, the same for common words only
 //   p   accents:       spelling TAB reading|positions TAB ...
 //   known   a Bloom filter: it says without reading a block that a word does not exist
+//
+// The index says which language the words are of (`of`). Those of other languages than Japanese have more in k: the
+// class of a word is one of LATIN, its grade says how much the dictionary has about it, which is much for usual words,
+// and a form that only points to its word is =NUMBER+REST|how. Such a word begins with so many letters of the form and
+// ends with the rest, and `how` is a place in the list `hows` of the index: "ging" has =1+ehen|5.
 (() => {
   "use strict";
   const CLASSES = { v1: 1, v5: 2, vk: 4, vs: 8, vz: 16, "adj-i": 32 };
@@ -225,6 +230,43 @@
     return [...new Set(out.filter((t) => t && !t.includes("を参照")))];
   }
 
+  // ---- Entries of other languages ----
+
+  const LATIN = { v: 1, n: 2, adj: 4, adv: 8 };
+  const TYPES = {
+    v: "verb", n: "noun", adj: "adjective", adv: "adverb", name: "name", pron: "pronoun", prep: "preposition", "prep-phrase": "phrase", conj: "conjunction",
+    intj: "exclamation", num: "number", phrase: "phrase", prov: "proverb", artic: "article", det: "determiner", ptcl: "particle", postp: "postposition",
+    contr: "short form", pref: "prefix", suf: "suffix", char: "letter", symb: "symbol",
+  };
+  // What the remote passes over. Every line is full of them.
+  const TINY = new Set(["artic", "det", "pron", "prep", "postp", "conj", "contr", "ptcl", "symb", "punct"]);
+  const TINY_CHINESE = new Set([..."的了吗嗎呢吧啊着著过過地得么麼嘛呀哦啦个個们們和与與在是"]);
+  const GENDERS = { masc: "masculine", fem: "feminine", neut: "neuter", "pl-only": "plural" };
+  const REMARKS = { inf: "casual", col: "casual", sl: "slang", net: "net slang", vulg: "vulgar", derog: "insulting", offens: "insulting", formal: "formal", ltrry: "literary", poet: "poetic", humor: "joking", euph: "euphemism", child: "child's word" };
+  const GONE = ["obs", "arch", "dated", "hist", "rare"];
+  const ASIDE = /^(?:tags|preamble|backlink|extra-info|example|details)/;
+  const HEAD = new Set(["headword", "alt-pronunciation"]);
+
+  /** The text without examples, grammar and small readings. */
+  function bare(node) {
+    if (typeof node === "string") return node;
+    if (Array.isArray(node)) return node.map(bare).join("");
+    if (!node || typeof node !== "object" || node.tag === "rt" || node.tag === "rp") return "";
+    if (node.tag === "br") return "\n";
+    if (ASIDE.test(node.data?.content ?? "") || HEAD.has(node.data?.cccedict)) return "";
+    return bare(node.content ?? "");
+  }
+
+  function meanings(glossary) {
+    const lists = parts(glossary, "glosses");
+    const all = items(lists.length ? lists : glossary);
+    const texts = all.length ? all.map(bare) : glossary.map((g) => bare(g?.type === "text" ? g.text : g)).flatMap((t) => t.split("\n"));
+    return [...new Set(texts.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean))].map((text) => {
+      if (text.length > 120) text = text.slice(0, 118).replace(/ [^ ]*$/, "").replace(/[,;:]+$/, "") + "…";
+      return text.replaceAll("|", "/");
+    });
+  }
+
   // ---- The files ----
 
   const pack = async (data) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
@@ -413,6 +455,102 @@
     return { ...index, kind: "words", words: entries.length, language: japanese > count * 0.4 ? "ja" : "en", tagged, rules: listed.some((row) => row[2] & 63) };
   }
 
+  /** The word of a pointer, as said at the top. */
+  function pointer(form, word) {
+    let same = 0;
+    while (same < form.length && form[same] === word[same]) same++;
+    return `=${same}+${word.slice(same)}`;
+  }
+
+  /** Words of any other language than Japanese. Each entry is one kind of word: "walk" the verb and "walk" the noun. */
+  async function foreign(rows, emit, of) {
+    const entries = []; // [its text, how much there is about it, the word]
+    const keys = new Map();
+    const listed = []; // [word, reading, classes, entry]
+    const hows = new Map();
+    let pointers = 0;
+    for await (const [expression, reading = "", tagText, rules, , glossary] of rows) {
+      const like = Array.isArray(glossary) ? glossary : [glossary];
+      if (!expression || odd(expression) || odd(reading) || !like.length) continue;
+      const texts = like.every(Array.isArray) ? [] : meanings(like).slice(0, 8);
+      // Entries that only name their word: "gerund of dar combined with lo".
+      // In simple English: "The plural form of walk; more than one walk."
+      const named = texts.map((text) => /^(.+) of (\S+) combined with (.+)$/.exec(text) ?? /^The ((?:simple |past|present|third-person|plural)[a-z -]*) of ([^\s.;,]+)/.exec(text));
+      const points = texts.length ? (named.every(Boolean) ? named.map(([, form, word, rest]) => [word, rest ? `${form} + ${rest}` : form]) : null) : like;
+      if (points) {
+        const seen = new Set();
+        // "mangé" can be other things, but it is hardly ever said for them.
+        const participle = ([, how]) => /participle/.test(String([how].flat()[0]));
+        for (const [word, how] of [...points.filter(participle), ...points.filter((p) => !participle(p))]) {
+          if (typeof word !== "string" || odd(word) || word === expression || seen.has(word)) continue;
+          seen.add(word);
+          const said = String([how].flat()[0] ?? "").replace(/ only used in .*|^redirected from .*/, "").replace(/\b([a-z]+)\/\1\b/g, "$1");
+          if (!hows.has(said)) hows.set(said, hows.size);
+          append(keys, expression, `${pointer(expression, word)}|${hows.get(said) || ""}`.replace(/\|$/, ""));
+          pointers++;
+        }
+        continue;
+      }
+      if (!texts.length) continue;
+      const tags = (tagText || "").split(" ").filter(Boolean);
+      const types = [...new Set([...tags.filter((t) => TYPES[t]), ...(rules || "").split(" ")])].filter(Boolean);
+      const old = tags.some((t) => GONE.includes(t));
+      const kind = types.map((t) => TYPES[t]).filter(Boolean)[0] ?? "";
+      const gender = kind === "noun" ? Object.keys(GENDERS).filter((t) => tags.includes(t)).map((t) => GENDERS[t]).join("/") : "";
+      const notes = [...new Set([...(old ? ["old"] : []), ...tags.map((t) => REMARKS[t]).filter(Boolean)])].slice(0, 2).join(", ");
+      const first = `${[kind, gender].filter(Boolean).join(", ")}|${notes}|`;
+      let classes = types.reduce((sum, t) => sum | (LATIN[t] ?? 0), 0);
+      if (types.some((t) => TINY.has(t)) || (of === "zh" && TINY_CHINESE.has(expression))) classes |= SMALL;
+      // What a dictionary has much to say about is a usual word.
+      let size = JSON.stringify(like).length / (old ? 4 : 1);
+      // In Chinese a syllable without a tone is the usual particle: 了 is le before it is liǎo.
+      if (of === "zh") size = meanings(like).length * 100 * (expression.length > 1 || /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(reading) ? 1 : 4);
+      listed.push([expression, reading === expression ? "" : reading, classes, entries.length]);
+      entries.push([texts.map((text, i) => (i ? `||${text}` : first + text)).join("\t"), size, expression]);
+    }
+    if (!listed.length) throw new Error("it has no entries that fit on a TV");
+    const ranked = entries.map((_, i) => i).sort((a, b) => entries[b][1] - entries[a][1] || a - b);
+    const number = new Uint32Array(entries.length);
+    ranked.forEach((entry, i) => (number[entry] = i));
+    const own = new Map();
+    for (const [expression, reading, classes, entry] of listed) append(own, expression, trim(["", reading, number[entry], classes || "", Math.max(1, Math.round(entries[entry][1] / 50))]));
+    // Simplified and traditional characters are two ways to write a word, and not a form of it.
+    if (of === "zh") {
+      const simple = String(hows.get("Simplified-Chinese"));
+      for (const [form, line] of [...keys]) {
+        const all = line.split("\t").map((item) => /^=(\d+)\+([^|]*)\|?(\d*)$/.exec(item));
+        const best = all.filter((m) => (m[3] || "0") === simple);
+        const items = new Set((best.length ? best : all).flatMap((m) => own.get(form.slice(0, Number(m[1])) + m[2])?.split("\t") ?? []));
+        if (own.has(form) || !items.size) keys.delete(form);
+        else keys.set(form, [...items].slice(0, 6).join("\t"));
+      }
+    }
+    for (const [expression, items] of own) append(keys, expression, items);
+    own.clear();
+    await emit("known", bloom(keys.keys(), keys.size));
+    const index = { k: await sorted("k", keys, emit), hows: [...hows.keys()] };
+    keys.clear();
+    const files = new Files("d", emit);
+    index.d = { each: 64, blocks: [] };
+    for (let at = 0; at < ranked.length; at += 64) {
+      index.d.blocks.push(await files.add(ranked.slice(at, at + 64).map((i) => `${entries[i][2]}\t${entries[i][0]}`).join("\n")));
+    }
+    await files.close();
+    return { ...index, kind: "words", words: entries.length, forms: pointers, language: "", tagged: false, rules: listed.some((row) => row[2] & 63) };
+  }
+
+  /** Which language the words are of. Most dictionaries for Japanese do not say it. */
+  const LANGUAGES = [["ja", /^(ja|jpn)/], ["zh", /^(zh|zho|chi|cmn|yue)/], ["en", /^(en|eng|simple)/], ["fr", /^(fr|fra|fre)/], ["de", /^(de|deu|ger)/], ["es", /^(es|spa)/]];
+  function languageOf(about, rows) {
+    const code = String(about.sourceLanguage ?? "").toLowerCase();
+    if (code) return LANGUAGES.find(([, known]) => known.test(code))?.[0] ?? code;
+    const some = rows.slice(0, 2000).map((row) => `${row[0]}${typeof row[1] === "string" ? row[1] : ""}${row[2]?.reading ?? ""}`);
+    if (some.some((text) => /[ぁ-ゖァ-ヺ]/.test(text))) return "ja";
+    if (some.some((text) => /[㐀-鿿]/.test(text) && /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü]|[a-z][1-5]\b/i.test(text))) return "zh";
+    // A list of words in letters can be for any language.
+    return some.some((text) => /[㐀-鿿]/.test(text)) ? "ja" : "";
+  }
+
   async function names(rows, emit) {
     const lines = new Map();
     for await (const [expression, , tags, , , glossary] of rows) {
@@ -473,7 +611,7 @@
   }
 
   /** The name without its edition, date and remarks. */
-  const short = (title) => title.replace(/\s*[[(].*$/, "").replace(/(v\d+[.\d]*)?[㋕]|\s*Freq$|\s*第.版$/g, "").trim() || title;
+  const short = (title) => title.replace(/^JMdict \((?!English)(\w+)\).*/, "JMdict $1").replace(/^wty-simple-simple$/, "Wiktionary simple English").replace(/^(?:kty|wty)-([a-z]+)-([a-z]+)$/, "Wiktionary $1-$2").replace(/\s*[[(].*$/, "").replace(/(v\d+[.\d]*)?[㋕]|\s*Freq$|\s*第.版$/g, "").trim() || title;
 
   /**
    * Reads the archive in `blob` and gives every file of the small dictionary to `emit(name, bytes)`. Returns its
@@ -498,7 +636,13 @@
       say(0.8);
     }
     let made;
-    if (banks("term").length) made = await (/JMnedict/i.test(about.title) ? names : words)(rows("term"), count);
+    const some = banks("term")[0] ?? banks("term_meta")[0];
+    const of = some ? languageOf(about, await zip.json(some)) : "ja";
+    if (banks("term").length && of !== "ja") {
+      made = await foreign(rows("term"), count, of);
+      const code = String(about.targetLanguage ?? "").toLowerCase();
+      made.language = LANGUAGES.find(([, known]) => known.test(code))?.[0] ?? (code || "en");
+    } else if (banks("term").length) made = await (/JMnedict/i.test(about.title) ? names : words)(rows("term"), count);
     else if (banks("term_meta").length) {
       const [first] = await zip.json(banks("term_meta")[0]);
       if (first?.[1] === "pitch") made = await pitch(rows("term_meta"), count);
@@ -507,7 +651,10 @@
     if (!made) throw new Error("it has no words, only kanji or something else that the TV does not show");
     if (!made.words) throw new Error("it is empty");
     say(1);
-    return { id: short(String(about.title)), title: String(about.title), revision: String(about.revision ?? ""), bytes, ...made };
+    // JMdict in other languages does not say it in its index.
+    const other = /^JMdict \((Dutch|French|German|Hungarian|Russian|Slovenian|Spanish|Swedish)\)/.exec(about.title)?.[1];
+    if (other && made.language) made.language = { Dutch: "nl", French: "fr", German: "de", Hungarian: "hu", Russian: "ru", Slovenian: "sl", Spanish: "es", Swedish: "sv" }[other];
+    return { id: short(String(about.title)), title: String(about.title), revision: String(about.revision ?? ""), of, bytes, ...made };
   }
 
   globalThis.NuvigoConvert = { convert, hash, short };

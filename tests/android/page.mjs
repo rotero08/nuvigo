@@ -169,6 +169,11 @@ try {
   await press("back");
   await tracks("inside 3");
   ok("the same language is not shown twice", !(await wish())?.id || (await tv.js("NuvigoTV.second.id")) === "");
+  await said();
+  await tv.js(`NuvigoTV.set("language", "de"); 0`);
+  const told = (await said()).filter(([name]) => name === "language");
+  ok("Nuvio hears which language is learned, for its choice of subtitles", JSON.stringify(told) === '[["language",{"before":"ja","now":"de"}]]', told);
+  ok("then a Japanese line has no words", await state("!s.words"), await tv.js("last"));
   ok("nothing went wrong in the scripts", !tv.problems.length && !(await tv.js("NuvigoTV.problems ?? null")), [tv.problems, await tv.js("NuvigoTV.problems ?? null")]);
 } catch (error) {
   ok("it runs to the end", false, error.message);

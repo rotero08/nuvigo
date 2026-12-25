@@ -3,12 +3,43 @@
 (() => {
   "use strict";
   const study = (globalThis.NuvigoTV ??= {});
-  const FROM = "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/";
-  const free = [
-    { id: "JMdict", about: "Japanese to English", url: `${FROM}JMdict_english_without_proper_names.zip`, bytes: 18e6 },
-    { id: "JMnedict", about: "Names of people and places", url: `${FROM}JMnedict.zip`, bytes: 9e6 },
-  ];
-  study.freeDictionaries = free;
+  const JMDICT = "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/";
+  const CEDICT = "https://github.com/MarvNC/cc-cedict-yomitan/releases/latest/download/CC-CEDICT.zip";
+  const WIKTIONARY = "https://huggingface.co/datasets/daxida/wty-release/resolve/main/latest/dict/";
+  // Files of 55 and 77 MB are more than a TV can work with. A computer can, and sends the result.
+  const TOO_LARGE = new Set(["de-de", "fr-fr"]);
+  const fits = (of, to) => !TOO_LARGE.has(`${of}-${to}`);
+
+  const offered = new Map(); // by its id, as a download goes on while another language is shown
+  const offer = (id, about, url, bytes) => offered.get(id) ?? offered.set(id, { id, about, url, bytes }).get(id);
+  const nameOf = (code) => study.offers.explained.find((e) => e[0] === code)?.[1] ?? code;
+  const wiktionary = (of, to) =>
+    of === "en" && to === "en"
+      ? offer("Wiktionary simple English", "English explained in easy English", `${WIKTIONARY}simple/simple/wty-simple-simple.zip`, 4e6)
+      : offer(`Wiktionary ${of}-${to}`, `${nameOf(of)} explained in ${nameOf(to)}`, `${WIKTIONARY}${of}/${to}/wty-${of}-${to}.zip`, 15e6);
+
+  /** The languages that the learned one can be explained in: [[code, name]]. */
+  study.explainedIn = (language = study.learned()) => study.offers.explained.filter(([code, , file]) => (language === "ja" ? file : study.offers.wiktionary[language].includes(code) && fits(language, code))).map(([code, name]) => [code, name]);
+
+  /** What the TV can download for the learned language: one that translates, and one that explains it in itself. */
+  study.freeDictionaries = () => {
+    const of = study.learned();
+    const all = study.explainedIn(of);
+    const to = all.some(([code]) => code === study.settings.explainedIn) ? study.settings.explainedIn : "en";
+    if (of === "ja") {
+      const file = study.offers.explained.find(([code]) => code === to)[2];
+      return [
+        to === "en" ? offer("JMdict", "Japanese to English", `${JMDICT}JMdict_english_without_proper_names.zip`, 18e6) : offer(`JMdict ${nameOf(to)}`, `Japanese to ${nameOf(to)}`, `${JMDICT}JMdict_${file}.zip`, 8e6),
+        offer("JMnedict", "Names of people and places", `${JMDICT}JMnedict.zip`, 9e6),
+      ];
+    }
+    const list = [];
+    if (of === "zh" && to === "en") list.push(offer("CC-CEDICT", "Chinese to English", CEDICT, 9e6));
+    for (const code of new Set([to, of])) if (study.offers.wiktionary[of].includes(code) && fits(of, code)) list.push(wiktionary(of, code));
+    return list;
+  };
+  /** The one that a computer has to make smaller, if there is one for this language. */
+  study.largeDictionary = () => (fits(study.learned(), study.learned()) ? null : wiktionary(study.learned(), study.learned()));
   study.dictionaries = [];
 
   const changed = async (list) => {
@@ -91,7 +122,8 @@
     const own = coming.get(body.key);
     if (body.do === "hello") {
       if (!screen.said) say("Connected. Choose the files there.");
-      return { ok: true, list: known() };
+      const free = [...study.freeDictionaries(), study.largeDictionary()].filter(Boolean);
+      return { ok: true, list: known(), free: free.map(({ id, about, url }) => ({ id, about, url })) };
     }
     if (body.do === "say") return say(`${body.title}: ${body.share} %`), { ok: true };
     if (body.do === "begin") {
@@ -177,7 +209,7 @@
           <li>Choose the .zip files on that page. They are made smaller there and sent to the TV.</li>
         </ol>
         <p class="nuvigo-said"></p>
-        <small>Useful are one that explains words, one for frequency and one for pitch accent. Press OK when you are done.</small>
+        <small>${study.learned() === "ja" ? "Useful are one that explains words, one for frequency and one for pitch accent." : `Useful are one that explains the words of ${study.language().name}, and one for frequency.`} Press OK when you are done.</small>
       </div></div>`;
     try {
       await serve();

@@ -130,9 +130,9 @@ mod system {
 
     const ENTRY: &str = "nuvigo.desktop";
     /// The task bar finds the entry by the class of the window, which Brand.java sets.
-    const TEXT: &str = "[Desktop Entry]\nType=Application\nName=Nuvigo\nGenericName=Media Player\nComment=Learn Japanese with films and series\n\
+    const TEXT: &str = "[Desktop Entry]\nType=Application\nName=Nuvigo\nGenericName=Media Player\nComment=Learn languages with films and series\n\
                         Exec=PROGRAM run %u\nIcon=ICON\nTerminal=false\nCategories=AudioVideo;Video;Player;\n\
-                        Keywords=Nuvio;Japanese;Anki;Dictionary;\nMimeType=LINKS\nStartupNotify=true\nStartupWMClass=nuvigo\n";
+                        Keywords=Nuvio;Language;Subtitles;Anki;Dictionary;\nMimeType=LINKS\nStartupNotify=true\nStartupWMClass=nuvigo\n";
     /// Nuvio opens these as well.
     const LINKS: [&str; 2] = ["x-scheme-handler/nuvio", "x-scheme-handler/stremio"];
 
@@ -284,7 +284,7 @@ mod system {
             link.SetPath(&program)?;
             link.SetArguments(w!("run"))?;
             link.SetIconLocation(&program, 0)?;
-            link.SetDescription(w!("Learn Japanese with films and series"))?;
+            link.SetDescription(w!("Learn languages with films and series"))?;
             let text = PROPVARIANT_0_0_0 { pwszVal: SHStrDupW(&HSTRING::from(APP))? };
             let text = PROPVARIANT_0_0 { vt: VT_LPWSTR, Anonymous: text, ..Default::default() };
             let properties: IPropertyStore = link.cast()?;

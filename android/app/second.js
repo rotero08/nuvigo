@@ -24,7 +24,6 @@
   let all = [];
 
   const is = (language) => language === study.settings.secondLanguage || String(language ?? "").startsWith(`${study.settings.secondLanguage}-`);
-  const japanese = (language) => /^(ja|jpn)(-|$)/i.test(language);
   const main = () => all.find((t) => t.selected);
 
   function kept() {
@@ -109,8 +108,10 @@
 
   /** Whether the first subtitle is drawn by us, at the top. */
   now.drawsFirst = () => classList.contains("nuvigo-original-top");
-  /** Words are looked up in the first subtitle. In this one when it is Japanese and the first one is not. */
-  now.hasWords = () => Boolean(now.id) && japanese(now.language) && (!main() || (Boolean(main().language) && !japanese(main().language)));
+  /** Words are looked up in the first subtitle. In this one when only it is in the language that is learned. */
+  now.hasWords = () => Boolean(now.id && study.inLearned(now.language)) && (!main() || study.inLearned(main().language) === false);
+  now.main = () => main()?.language;
+  study.preferSubtitles = (before, now) => globalThis.NuvigoApp?.tell("language", JSON.stringify({ before, now }));
   now.hasVideo = () => all.length > 0;
   now.setDelay = (ms) => {
     now.delay = Math.min(MOST, Math.max(-MOST, Math.round(ms) || 0));

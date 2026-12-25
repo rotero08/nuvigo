@@ -5,6 +5,7 @@ use crate::app::{App, Lookup, Playing};
 use crate::audio::Recording;
 use crate::cards::{Builder, Capture, Draft, Moment, Subject, placeholder};
 use crate::config::{AnkiProfile, CardModel, KeyValue};
+use crate::dict::language::Language;
 use crate::dict::search::Definition;
 use crate::media::{Clip, Temporary, temporary};
 use crate::player::{Player, Slot};
@@ -24,9 +25,9 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
         "add" => return add(app, r).await,
         "browse" => return browse(app, r).await,
         "recordings" => {
-            let (audio, term, reading) = (app.config().audio.clone(), text("term"), text("reading"));
-            let page = (!audio.website.is_empty()).then(|| crate::audio::fill(&audio.website, term, reading));
-            return Ok(json!({"recordings": app.audio.list(&audio.sources, term, reading).await, "website": page}));
+            let (config, term, reading) = (app.config(), text("term"), text("reading"));
+            let page = config.website().map(|website| crate::audio::fill(&website, config.search.language, term, reading));
+            return Ok(json!({"recordings": app.audio.list(&config.sources(), config.search.language, term, reading).await, "website": page}));
         }
         "play" => return play(app, r).await,
         "pause" => player()?.mpv.set("pause", r["value"].as_bool().unwrap_or(true)).await?,
@@ -114,12 +115,16 @@ async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
     };
     let wanted: String = match typed {
         // Written in letters: read as romaji.
-        Some(q) if r["typed"] == true => crate::dict::text::from_romaji(q.trim()),
+        Some(q) if r["typed"] == true && config.search.language == Language::Japanese => crate::dict::text::from_romaji(q.trim()),
         Some(q) => q.trim().to_string(),
-        None => sentence.chars().skip(at).filter(|c| *c != '\n').collect(),
+        None => sentence.clone(),
     };
     let (worker, config2) = (app.clone(), config.clone());
-    let found = tokio::task::spawn_blocking(move || worker.library.search(&wanted, &config2, &worker.base)).await??;
+    let nested = typed.is_some();
+    let found = tokio::task::spawn_blocking(move || {
+        if nested { worker.library.search(&wanted, &config2, &worker.base) } else { worker.library.search_at(&wanted, at, &config2, &worker.base) }
+    })
+    .await??;
 
     let slot = slot(r);
     if let Some(player) = app.player() {
@@ -138,6 +143,7 @@ async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
             // The word may still be somewhere in the line that is showing.
             let place = moment.sentence.find(q.trim()).filter(|_| !q.trim().is_empty());
             moment.at = place.map_or(usize::MAX, |b| moment.sentence[..b].chars().count());
+            moment.from = moment.at;
         }
     }
     let lookup = app.remember(found, moment);
@@ -209,8 +215,11 @@ impl Request<'_> {
             // Not in the sentence: all of it goes before the word.
             moment.at = moment.sentence.chars().count();
         } else {
-            let length = self.term.and_then(|t| self.lookup.found.terms.get(t)).map_or(1, |t| t.length);
-            moment.length = span(&moment.sentence, moment.at, length);
+            let term = self.term.and_then(|t| self.lookup.found.terms.get(t));
+            if let Some(term) = term {
+                moment.at = moment.from + term.start;
+            }
+            moment.length = span(&moment.sentence, moment.at, term.map_or(1, |t| t.length));
         }
         let builder = Builder { library: &app.library, profile, media: &config.media, moment: &moment };
         let draft = match self.term {
@@ -369,7 +378,7 @@ async fn capture(app: &App, player: Option<&Arc<Player>>, what: &Capture, word: 
         if let Some(chosen) = chosen {
             return Ok(File::Kept(app.audio.fetch(chosen).await?));
         }
-        return Ok(File::Kept(app.audio.first(&config.audio.sources, term, reading).await?.1));
+        return Ok(File::Kept(app.audio.first(&config.sources(), config.search.language, term, reading).await?.1));
     }
     let player = player.context("nothing is playing")?;
     let clip = Clip { mpv: &player.mpv, libmpv: &player.libmpv, nuvio: &app.nuvio, paths: &app.paths, settings: &config.media };
@@ -426,7 +435,7 @@ async fn play(app: &Arc<App>, r: &Value) -> Result<Value> {
         return Ok(json!(recording.name));
     }
     let (term, reading) = (r["term"].as_str().unwrap_or_default(), r["reading"].as_str().unwrap_or_default());
-    let (recording, _) = app.audio.first(&config.audio.sources, term, reading).await?;
+    let (recording, _) = app.audio.first(&config.sources(), config.search.language, term, reading).await?;
     app.audio.play(&recording, config.audio.volume, &libmpv, app).await?;
     Ok(json!(recording.name))
 }
@@ -458,7 +467,9 @@ fn next_profile(app: &App) -> Result<Value> {
 /// The free dictionaries, for the button that shows when there are none.
 fn starter(app: &Arc<App>) -> Result<()> {
     crate::settings::jobs::free_dictionaries(app)?;
-    app.toast("info", "Downloading JMdict and KANJIDIC. This takes a minute");
+    let config = app.config();
+    let offer = crate::dict::free::starter(config.search.language, &config.dictionaries.explained_in);
+    app.toast("info", &format!("Downloading {}. This takes a minute", offer.title));
     Ok(())
 }
 

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-/// Nuvio for learners of Japanese
+/// Nuvio for language learners
 #[derive(Parser)]
 #[command(name = "nuvigo", version, max_term_width = 100)]
 struct Cli {
@@ -90,7 +90,7 @@ enum DictTask {
         #[arg(required = true)]
         names: Vec<String>,
     },
-    /// Download free dictionaries: JMdict and KANJIDIC, or the ones named
+    /// Download free dictionaries for the language you learn, or the ones named, like JMnedict or de-en
     Get { names: Vec<String> },
 }
 
@@ -373,7 +373,8 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
             }
         }
         DictTask::Get { names } => {
-            let names = if names.is_empty() { dict::free::STARTER.map(String::from).to_vec() } else { names };
+            let settings = load(paths);
+            let names = if names.is_empty() { dict::free::starter(settings.search.language, &settings.dictionaries.explained_in).names } else { names };
             let say = |text: String| if text.starts_with("Added") { println!("\r\x1b[K{text}") } else { progress(&text) };
             runtime()?.block_on(dict::free::get(&app::http_client(), paths, &names, &say))?;
         }
@@ -381,7 +382,7 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
             let settings = load(paths);
             let all = dict::store::open_all(&paths.dictionaries());
             if all.is_empty() {
-                println!("There are none yet. `nuvigo dict get` downloads JMdict and KANJIDIC.");
+                println!("There are none yet. `nuvigo dict get` downloads free ones.");
             }
             for d in all {
                 let off = settings.dictionaries.disabled.iter().any(|n| dict::store::matches(d.title(), n));
@@ -512,7 +513,7 @@ fn doctor(paths: &Paths) -> Result<()> {
     row(
         "Dictionaries",
         if all.is_empty() {
-            "none. `nuvigo dict get` downloads two free ones".into()
+            "none. `nuvigo dict get` downloads free ones".into()
         } else {
             all.len().to_string()
         },
@@ -538,7 +539,7 @@ fn doctor(paths: &Paths) -> Result<()> {
             row("Anki", "off. Set enabled = true under [anki]".into());
         }
         let audio = crate::audio::Audio::new(http, &paths.cache);
-        for (i, (name, state)) in audio.check(&settings.audio.sources).await.into_iter().enumerate() {
+        for (i, (name, state)) in audio.check(&settings.sources(), settings.search.language).await.into_iter().enumerate() {
             if i == 0 {
                 row("Word audio", format!("{name}: {state}"))
             } else {

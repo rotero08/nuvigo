@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::config::{AudioSource, SourceType};
+use crate::dict::language::Language;
 use crate::worker::Play;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::StreamExt;
@@ -90,7 +91,7 @@ impl Audio {
 
     /// The recordings that one source has of a word. They are really there, except for lists of a server, which are
     /// taken as they come.
-    pub async fn ask(&self, source: &AudioSource, term: &str, reading: &str) -> Result<Vec<Recording>> {
+    pub async fn ask(&self, source: &AudioSource, language: Language, term: &str, reading: &str) -> Result<Vec<Recording>> {
         if self.memory().silent.get(&source.url).is_some_and(|since| since.elapsed() < REST) {
             bail!("{} does not answer", source.name);
         }
@@ -102,17 +103,17 @@ impl Audio {
             };
             Ok(match source.kind {
                 SourceType::File => {
-                    let only = recording(None, fill(&source.url, term, reading));
+                    let only = recording(None, fill(&source.url, language, term, reading));
                     match self.fetch(&only).await {
                         Ok(_) => vec![only],
                         Err(e) if e.is::<NoRecording>() => Vec::new(),
                         Err(e) => return Err(e),
                     }
                 }
-                SourceType::Json => self.json(&fill(&source.url, term, reading)).await?.audio_sources.into_iter().map(|l| recording(l.name, l.url)).collect(),
+                SourceType::Json => self.json(&fill(&source.url, language, term, reading)).await?.audio_sources.into_iter().map(|l| recording(l.name, l.url)).collect(),
                 SourceType::Commons => {
-                    let answer: Value = self.http.get(commons::search(&source.url, term)?).send().await?.error_for_status()?.json().await?;
-                    commons::recordings(&answer, term, reading)
+                    let answer: Value = self.http.get(commons::search(&source.url, language, term)?).send().await?.error_for_status()?.json().await?;
+                    commons::recordings(&answer, language, term, reading)
                         .into_iter()
                         .map(|(speaker, url)| recording(Some(format!("{} ({speaker})", source.name)), url))
                         .collect()
@@ -131,15 +132,15 @@ impl Audio {
     }
 
     /// Everything that the sources have of a word, in their order.
-    pub async fn list(&self, sources: &[AudioSource], term: &str, reading: &str) -> Vec<Recording> {
-        let all = futures_util::future::join_all(sources.iter().map(|source| self.ask(source, term, reading))).await;
+    pub async fn list(&self, sources: &[AudioSource], language: Language, term: &str, reading: &str) -> Vec<Recording> {
+        let all = futures_util::future::join_all(sources.iter().map(|source| self.ask(source, language, term, reading))).await;
         all.into_iter().flatten().flatten().collect()
     }
 
     /// The recording of the first source that has the word, with its file. A later source only starts when the ones
     /// before it have nothing or take their time.
-    pub async fn first(&self, sources: &[AudioSource], term: &str, reading: &str) -> Result<(Recording, PathBuf)> {
-        let word = sources.iter().map(|s| s.url.as_str()).chain([term, reading]).collect::<Vec<_>>().join("\n");
+    pub async fn first(&self, sources: &[AudioSource], language: Language, term: &str, reading: &str) -> Result<(Recording, PathBuf)> {
+        let word = sources.iter().map(|s| s.url.as_str()).chain([language.code(), term, reading]).collect::<Vec<_>>().join("\n");
         let known = self.memory().found.iter().find(|(w, _)| *w == word).map(|(_, r)| r.clone());
         if let Some(recording) = known
             && let Ok(file) = self.fetch(&recording).await
@@ -148,7 +149,7 @@ impl Audio {
         }
         let look = |i: usize| async move {
             let mut problem = None;
-            for recording in self.ask(&sources[i], term, reading).await? {
+            for recording in self.ask(&sources[i], language, term, reading).await? {
                 match self.fetch(&recording).await {
                     Ok(file) => return Ok(Some((recording, file))),
                     Err(e) => problem = Some(e),
@@ -164,13 +165,14 @@ impl Audio {
     }
 
     /// Whether each source works, seen with a word that everybody has.
-    pub async fn check(&self, sources: &[AudioSource]) -> Vec<(String, String)> {
+    pub async fn check(&self, sources: &[AudioSource], language: Language) -> Vec<(String, String)> {
+        let (term, reading) = language.example();
         let all = sources.iter().map(|source| async move {
-            let state = match self.ask(source, "食べる", "たべる").await {
-                Ok(found) if found.is_empty() => "answers, but has no recording of 食べる".into(),
+            let state = match self.ask(source, language, term, reading).await {
+                Ok(found) if found.is_empty() => format!("answers, but has no recording of {term}"),
                 Ok(found) => match self.fetch(&found[0]).await {
                     Ok(_) if found.len() == 1 => "works".into(),
-                    Ok(_) => format!("works, {} recordings of 食べる", found.len()),
+                    Ok(_) => format!("works, {} recordings of {term}", found.len()),
                     Err(e) => format!("{e:#}"),
                 },
                 Err(e) => format!("{e:#}"),
@@ -181,10 +183,11 @@ impl Audio {
     }
 
     /// What an address gives, seen with a word that everybody has.
-    pub async fn kind(&self, url: &str) -> SourceType {
+    pub async fn kind(&self, url: &str, language: Language) -> SourceType {
+        let (term, reading) = language.example();
         if reqwest::Url::parse(url).is_ok_and(|u| u.host_str() == Some("commons.wikimedia.org")) {
             SourceType::Commons
-        } else if tokio::time::timeout(PATIENCE, self.json(&fill(url, "食べる", "たべる"))).await.is_ok_and(|a| a.is_ok()) {
+        } else if tokio::time::timeout(PATIENCE, self.json(&fill(url, language, term, reading))).await.is_ok_and(|a| a.is_ok()) {
             SourceType::Json
         } else {
             SourceType::File
@@ -311,11 +314,28 @@ async fn race<T, F: Future<Output = Result<Option<T>>>>(count: usize, look: impl
 mod commons {
     use super::*;
 
-    const FILES: &str = "Lingua Libre pronunciation-jpn";
+    /// How the files name the language.
+    fn code(language: Language) -> &'static str {
+        match language {
+            Language::Japanese => "jpn",
+            Language::Chinese => "cmn",
+            Language::English => "eng",
+            Language::French => "fra",
+            Language::German => "deu",
+            Language::Spanish => "spa",
+        }
+    }
 
-    pub fn search(site: &str, term: &str) -> Result<reqwest::Url> {
-        // Quotes and backslashes would end the phrase.
-        let phrase = term.replace(['"', '\\'], " ");
+    pub fn search(site: &str, language: Language, term: &str) -> Result<reqwest::Url> {
+        // Japanese names have the reading after the word. For the others the whole end of the name is known, and without
+        // it there would be too many longer words.
+        let name = if language == Language::Japanese {
+            // Quotes and backslashes would end the phrase.
+            format!("\"{}\"", term.replace(['"', '\\'], " "))
+        } else {
+            let plain: String = term.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'') { c } else { '.' }).collect();
+            format!("/-{plain}\\.wav/")
+        };
         let parameters = [
             ("action", "query"),
             ("format", "json"),
@@ -323,7 +343,7 @@ mod commons {
             ("generator", "search"),
             ("gsrnamespace", "6"),
             ("gsrlimit", "50"),
-            ("gsrsearch", &format!("intitle:\"{phrase}\" incategory:\"{FILES}\"")),
+            ("gsrsearch", &format!("intitle:{name} incategory:\"Lingua Libre pronunciation-{}\"", code(language))),
             ("prop", "videoinfo"),
             ("viprop", "url|derivatives"),
             ("vilimit", "1"),
@@ -333,12 +353,13 @@ mod commons {
 
     /// Speaker and address. The search also finds longer words, and the names of the files tell which ones are ours:
     /// `LL-Q5287 (jpn)-SPEAKER-日本 (にほん).wav`.
-    pub fn recordings(answer: &Value, term: &str, reading: &str) -> Vec<(String, String)> {
+    pub fn recordings(answer: &Value, language: Language, term: &str, reading: &str) -> Vec<(String, String)> {
         let mut pages: Vec<&Value> = answer["query"]["pages"].as_array().into_iter().flatten().collect();
         pages.sort_by_key(|p| p["index"].as_i64());
         let endings = [format!("-{term}"), format!("-{term} ({reading})"), format!("-{term}（{reading}）")];
+        let mark = format!("({})-", code(language));
         let ours = |page: &&Value| {
-            let name = page["title"].as_str()?.rsplit_once('.')?.0.split_once("(jpn)-")?.1;
+            let name = page["title"].as_str()?.rsplit_once('.')?.0.split_once(mark.as_str())?.1;
             let speaker = endings.iter().find_map(|e| name.strip_suffix(e.as_str())).filter(|s| !s.is_empty())?;
             let file = &page["videoinfo"][0];
             // An MP3 is a fifth of the original, and every Anki plays it.
@@ -350,13 +371,13 @@ mod commons {
 }
 
 /// An address from the settings, for one word.
-pub fn fill(url: &str, term: &str, reading: &str) -> String {
+pub fn fill(url: &str, language: Language, term: &str, reading: &str) -> String {
     let encode = |s: &str| percent_encoding::utf8_percent_encode(s, ENCODE).to_string();
     let reading = if reading.is_empty() { term } else { reading };
     url.replace("{term}", &encode(term))
         .replace("{expression}", &encode(term))
         .replace("{reading}", &encode(reading))
-        .replace("{language}", "ja")
+        .replace("{language}", language.code())
 }
 
 const EXTENSIONS: [&str; 7] = ["mp3", "opus", "ogg", "m4a", "aac", "flac", "wav"];
@@ -433,17 +454,17 @@ mod tests {
             page(4, "File:LL-Q5287 (jpn)-A-全日本.wav", true),
             page(5, "File:LL-Q5287 (jpn)-A-日本語.wav", true),
         ]}});
-        let found = commons::recordings(&answer, "日本", "にほん");
+        let found = commons::recordings(&answer, Language::Japanese, "日本", "にほん");
         let expected = [("A", "original File:LL-Q5287 (jpn)-A-日本 (にほん).wav"), ("B-C", "small File:LL-Q5287 (jpn)-B-C-日本.wav")];
         assert_eq!(found, expected.map(|(a, b)| (a.to_string(), b.to_string())));
-        assert!(commons::recordings(&json!({"batchcomplete": true}), "日本", "").is_empty());
-        let url = commons::search("https://commons.wikimedia.org/", "a\" b").unwrap();
+        assert!(commons::recordings(&json!({"batchcomplete": true}), Language::Japanese, "日本", "").is_empty());
+        let url = commons::search("https://commons.wikimedia.org/", Language::Japanese, "a\" b").unwrap();
         assert!(url.query_pairs().any(|(k, v)| k == "gsrsearch" && v.starts_with("intitle:\"a  b\" incategory:")), "{url}");
     }
 
     #[test]
     fn addresses_are_filled_in() {
-        assert_eq!(fill("http://x/{term}【{reading}】.mp3", "食べる", "たべる"), "http://x/%E9%A3%9F%E3%81%B9%E3%82%8B【%E3%81%9F%E3%81%B9%E3%82%8B】.mp3");
-        assert_eq!(fill("http://x/?k={expression}&r={reading}", "a b&c", ""), "http://x/?k=a%20b%26c&r=a%20b%26c");
+        assert_eq!(fill("http://x/{term}【{reading}】.mp3", Language::Japanese, "食べる", "たべる"), "http://x/%E9%A3%9F%E3%81%B9%E3%82%8B【%E3%81%9F%E3%81%B9%E3%82%8B】.mp3");
+        assert_eq!(fill("http://x/?k={expression}&r={reading}", Language::Japanese, "a b&c", ""), "http://x/?k=a%20b%26c&r=a%20b%26c");
     }
 }

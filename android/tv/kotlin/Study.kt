@@ -25,10 +25,23 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
+import com.nuvio.tv.data.local.PlayerSettingsDataStore
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface StudySettings {
+    fun player(): PlayerSettingsDataStore
+}
 
 /**
  * The study tools: a transparent page over the player, made of the same files as those of the Samsung version. This
@@ -232,10 +245,21 @@ internal class Study(private val context: Context) {
                 change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optBoolean("first"), it.optString("button")))
             }
             "second" -> (value as JSONObject).let { choose(Second(it.optString("id"), it.optLong("delay"))) }
+            "language" -> (value as JSONObject).let { prefer(it.getString("before"), it.getString("now")) }
             "play" -> onPlay(value as Boolean)
             "seek" -> onSeek((value as Number).toLong())
             "controls" -> onControls()
         }
+    }
+
+    /** Nuvio chooses subtitles in the language that is learned, unless somebody has told it to take another one. */
+    private fun prefer(before: String, now: String) = slow.execute {
+        runCatching {
+            val settings = EntryPointAccessors.fromApplication(context.applicationContext, StudySettings::class.java).player()
+            runBlocking {
+                if (settings.playerSettings.first().subtitleStyle.preferredLanguage == before) settings.setSubtitlePreferredLanguage(now)
+            }
+        }.onFailure { Log.w(TAG, "the language of subtitles", it) }
     }
 
     // ---- The page's files ----

@@ -1,6 +1,7 @@
 // The dictionaries on the TV. They stay when the app is updated, and Nuvio's account knows nothing about them.
 //
-// One record is the list, in the user's order: {key, id, title, kind, language, tagged, words, bytes, on}. The files of a
+// One record is the list, in the user's order: {key, id, title, kind, of, language, tagged, words, bytes, on}, where the words
+// are of the language `of`, and those before there were several have none and are Japanese. The files of a
 // dictionary are records of their own, `KEY/NAME`, and they count only when the list has their key. So a dictionary
 // that did not arrive completely is never seen, and its files are cleared away at the next start.
 (() => {
@@ -78,8 +79,8 @@
           const [target, transaction] = await files("readwrite");
           target.put(index, `${key}/index`);
           await complete(transaction);
-          const { id, title, kind, language = "", tagged = false, words, bytes: size } = index;
-          const record = { key, id, title, kind, language, tagged, words, bytes: size, on: true };
+          const { id, title, kind, of, language = "", tagged = false, words, bytes: size } = index;
+          const record = { key, id, title, kind, of, language, tagged, words, bytes: size, on: true };
           store.coming.delete(key);
           await store.change((list) => {
             // A newer edition takes the place of the one before.

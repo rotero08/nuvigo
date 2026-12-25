@@ -255,12 +255,13 @@
     if (way && Math.abs(way) < innerHeight * 0.3) cue.style.translate = `0 ${way}px`;
   }
 
-  const japanese = (key) => /^(ja|jpn)(-|$)/i.test(key);
-  /** Words are looked up in the first subtitle. In this one when it is Japanese and the first one is not. */
+  /** The language of the first subtitle, as far as Nuvio knows it, or nothing without one. */
+  now.main = () => (player?.collectSubtitleOptionItems?.() ?? []).find((o) => o.selected && o.languageKey !== "__off__")?.languageKey;
+  /** Words are looked up in the first subtitle. In this one when only it is in the language that is learned. */
   now.hasWords = () => {
-    if (!now.node?.isConnected || !japanese(now.language)) return false;
-    const first = (player.collectSubtitleOptionItems?.() ?? []).find((o) => o.selected);
-    return !first || (/^[a-z]{2,3}(-|$)/i.test(first.languageKey) && !japanese(first.languageKey) && first.languageKey !== "und");
+    if (!now.node?.isConnected || !study.inLearned(now.language)) return false;
+    const first = now.main();
+    return first === undefined || study.inLearned(first) === false;
   };
 
   /** Somebody chooses a track, or none. */

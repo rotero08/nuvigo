@@ -122,14 +122,16 @@ fn split_progress(text: &str) -> (&str, Option<f64>) {
     found.map_or((text, None), |(words, part)| (words.trim_end_matches(':'), Some(part.clamp(0.0, 1.0))))
 }
 
-/// JMdict and KANJIDIC, which are free.
+/// The free ones for the language that is learned.
 pub fn free_dictionaries(app: &Arc<App>) -> Result<()> {
-    let job = app.begin("free-dictionaries", "Downloading JMdict and KANJIDIC")?;
+    let config = app.config();
+    let offer = free::starter(config.search.language, &config.dictionaries.explained_in);
+    let job = app.begin("free-dictionaries", &format!("Downloading {}", offer.title))?;
     let app = app.clone();
     tokio::spawn(async move {
-        let got = free::get(&app.http, &app.paths, &free::STARTER, &|text: String| job.say(&text)).await;
+        let got = free::get(&app.http, &app.paths, &offer.names, &|text: String| job.say(&text)).await;
         renew(&app).await;
-        job.end(got.map(|titles| format!("{} are ready", titles.join(" and "))));
+        job.end(got.map(|titles| format!("{} {} ready", titles.join(" and "), if titles.len() == 1 { "is" } else { "are" })));
     });
     Ok(())
 }

@@ -19,6 +19,8 @@ pub struct Moment {
     /// The part of the sentence that was looked up, in characters.
     pub at: usize,
     pub length: usize,
+    /// Where the text begins that was searched, which the places of the words are counted from.
+    pub from: usize,
     /// Start and end of the line, in seconds of the video.
     pub time: Option<(f64, f64)>,
     /// Lines selected in the subtitle list.
@@ -688,6 +690,7 @@ mod tests {
         Term {
             expression: "食べる".into(),
             reading: "たべる".into(),
+            start: 0,
             length: 3,
             conjugation: vec![],
             tags: vec![],
