@@ -1,7 +1,9 @@
 // Nuvigo for phones on an Android phone or an emulator: Nuvio's real player with a video of ours, and a finger.
 // It needs the test build (mobile/build.py app FOLDER --check) installed, `adb`, `ffmpeg`, and the internet for JMdict.
 //
-//     node tests/mobile/phone.mjs [srt] [ass] [settings]
+//     node tests/mobile/phone.mjs [srt] [ass] [settings] [anki]
+//
+// The part "anki" installs the real AnkiDroid from the file ANKI, and works in a new collection of its own.
 import { ENGLISH, LINES, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "../android/device.mjs";
 
 const APP = "com.nuvigo.app.debug";
@@ -152,6 +154,49 @@ async function settings() {
   picture("settings-anilist");
 }
 
+/** Cards in the real AnkiDroid. */
+async function anki() {
+  const ANKI = "com.ichi2.anki";
+  adb("install", "-g", process.env.ANKI);
+  // "All files access" is a page of Android's settings, which its first start asks for.
+  adb("shell", "appops", "set", "--uid", ANKI, "MANAGE_EXTERNAL_STORAGE", "allow");
+  adb("shell", "monkey", "-p", ANKI, "1");
+  await tapNode(await see("AnkiDroid starts", (texts) => texts.includes("Get started"), 40), "Get started");
+  await sleep(3000);
+  for (const next of ["Continue", "CONTINUE"]) {
+    const nodes = shown();
+    if (nodes.some((n) => n.text === next)) await tapNode(nodes, next);
+  }
+  await sleep(5000);
+  picture("anki-new");
+  adb("shell", "pm", "grant", APP, `${ANKI}.permission.READ_WRITE_DATABASE`);
+  await play("srt");
+  const row = "NuvigoTV.more().find((r) => r.id === 'anki')";
+  await js("NuvigoTV.more(); 0");
+  await sleep(3000);
+  const about = await js(`${row}.about`);
+  ok("anki: Nuvigo finds AnkiDroid, and says nothing about a remote", !/Needs|moment|OK/.test(about), about);
+  if (!(await js("Boolean(NuvigoTV.settings.anki)"))) await js(`${row}.flip(); 0`);
+  await until("NuvigoTV.more().length === 4", 20, "the decks of AnkiDroid");
+  await sleep(3000);
+  await tap(await word());
+  await until("document.querySelector('.nuvigo-card')", 8, "the button in the popup");
+  picture("anki-button");
+  for (const [end, what] of [["now", "a tap on the button makes a card"], ["already", "AnkiDroid has it, and it is not added twice"]]) {
+    await tap(await middle("document.querySelector('.nuvigo-card')"));
+    await until("document.querySelector('.nuvigo-said')", 25, "the word about the card").catch(() => {});
+    const said = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
+    picture(`anki-${end}`);
+    ok(`anki: ${what}`, said.includes(`Anki ${end}`), said);
+    await sleep(3000);
+  }
+  ok("anki: the popup stays open", await js(OPEN));
+  adb("shell", "am", "force-stop", ANKI);
+  adb("shell", "monkey", "-p", ANKI, "1");
+  await sleep(6000);
+  picture("anki-decks");
+}
+
 async function dictionary() {
   await play("srt");
   await js("NuvigoTV.set('explained', 3); 0");
@@ -160,11 +205,12 @@ async function dictionary() {
   ok("JMdict downloads from the internet", problem === "", problem);
 }
 
-const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass", "settings"];
+const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass", "settings", ...(process.env.ANKI ? ["anki"] : [])];
 try {
   if (wanted.some((part) => part !== "settings")) await dictionary();
   for (const kind of wanted) {
     if (kind === "settings") await settings();
+    else if (kind === "anki") await anki();
     else {
       await play(kind);
       await two(kind);

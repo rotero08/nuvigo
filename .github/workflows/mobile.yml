@@ -149,8 +149,9 @@ jobs:
           source tests/android/emulator.sh
           set -o pipefail
           adb install -g built/check.apk
+          again timeout 120 gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86_64.apk' -O anki.apk --clobber; export ANKI=$PWD/anki.apk
           try() { timeout -k 10 900 node tests/mobile/phone.mjs 2>&1 | tee out/check.txt; }
-          try || { adb uninstall com.nuvigo.app.debug; adb install -g built/check.apk; try; }
+          try || { adb uninstall com.ichi2.anki || true; adb uninstall com.nuvigo.app.debug; adb install -g built/check.apk; try; }
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: check, path: out, retention-days: 7 }
