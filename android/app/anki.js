@@ -52,7 +52,7 @@
     const on = Boolean(study.settings.anki);
     const about = !known
       ? "One moment…"
-      : known.problem || (!known.installed ? "Needs the app AnkiDroid on this device" : on && !known.allowed ? "AnkiDroid does not let Nuvigo in yet. Switch this off and on to be asked again" : "Hold OK on a word to make a card in AnkiDroid");
+      : known.problem || (!known.installed ? "Needs the app AnkiDroid on this device" : on && !known.allowed ? "AnkiDroid does not let Nuvigo in yet. Switch this off and on to be asked again" : study.phone ? "The button “+ Anki” beside a word makes a card in AnkiDroid" : "Hold OK on a word to make a card in AnkiDroid");
     const list = [{ group: "Anki" }, { id: "anki", title: "Make cards", about, on, flip: change }];
     if (!on || !known?.allowed) return list;
     const names = (all) => [...new Set([OWN, ...all])].map((name) => [name, name]);
