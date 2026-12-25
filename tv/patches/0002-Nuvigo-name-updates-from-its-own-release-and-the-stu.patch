@@ -155,7 +155,7 @@ index 0232169..bef24c2 100644
    assert.equal(automaticUpdatesEnabled(), true);
    assert.equal(loader.get().autoInstall, true);
 diff --git a/scripts/package-tizen.mjs b/scripts/package-tizen.mjs
-index f22d609..24bcb48 100644
+index 918e68b..1566bfc 100644
 --- a/scripts/package-tizen.mjs
 +++ b/scripts/package-tizen.mjs
 @@ -23,7 +23,7 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(

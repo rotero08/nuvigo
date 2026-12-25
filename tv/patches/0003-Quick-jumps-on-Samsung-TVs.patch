@@ -238,7 +238,7 @@ index faf1cab..a6ed346 100644
        }
  
 diff --git a/js/core/player/playerControllerMethods-09-play-with-av-play.js b/js/core/player/playerControllerMethods-09-play-with-av-play.js
-index a7c2a15..02953cd 100644
+index bf61055..4a23cd8 100644
 --- a/js/core/player/playerControllerMethods-09-play-with-av-play.js
 +++ b/js/core/player/playerControllerMethods-09-play-with-av-play.js
 @@ -1,4 +1,5 @@
@@ -247,7 +247,7 @@ index a7c2a15..02953cd 100644
  
  export function createPlayerControllerMethods09() {
    const { Platform, logTizenAvPlayDebug, isTizenAvPlayDebugEnabled } = internals;
-@@ -57,6 +58,11 @@ export function createPlayerControllerMethods09() {
+@@ -65,6 +66,11 @@ export function createPlayerControllerMethods09() {
              }
              if (!this.avplayBufferingStartedAt) {
                this.avplayBufferingStartedAt = Date.now();
@@ -259,7 +259,7 @@ index a7c2a15..02953cd 100644
              }
              this.avplayBufferingProgress = null;
              this.avplayReady = false;
-@@ -271,6 +277,7 @@ export function createPlayerControllerMethods09() {
+@@ -279,6 +285,7 @@ export function createPlayerControllerMethods09() {
            return;
          }
          this.avplayPreparedHandled = true;
