@@ -1,0 +1,761 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+rotero08@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 20:19:33 -0500
+Subject: [PATCH 4/4] Subtitles inside of a file come at once
+
+The reader went through the forwarding address of the addon for every line,
+opened a connection each time and read 64 KB for a line, 120 seconds of the
+video at least. Now it remembers where the file is, keeps its connections,
+reads what is needed, and learns the index while the video opens.
+---
+ .../localMediaEmbeddedSubtitleRepository.js   |  25 ++
+ ...se-current-engine-fs-stream-best-effort.js |   2 +
+ ...ad-web-os-embedded-text-subtitle-window.js |  20 +-
+ scripts/test-embedded-text-requests.mjs       | 248 ++++++++++++++++++
+ services/webos/src/bitmapSubtitles.js         | 183 ++++++++++---
+ 5 files changed, 434 insertions(+), 44 deletions(-)
+ create mode 100644 scripts/test-embedded-text-requests.mjs
+
+diff --git a/js/data/repository/localMediaEmbeddedSubtitleRepository.js b/js/data/repository/localMediaEmbeddedSubtitleRepository.js
+index 9742d15..bfe1797 100644
+--- a/js/data/repository/localMediaEmbeddedSubtitleRepository.js
++++ b/js/data/repository/localMediaEmbeddedSubtitleRepository.js
+@@ -207,6 +207,31 @@ async function requestTizenEmbeddedTextWindow({ url, trackOrdinal, startSeconds,
+ }
+ 
+ export const localMediaEmbeddedSubtitleRepository = {
++  /**
++   * Lets the TV's reader learn where the lines of a file are while the video still opens, so that the first
++   * ones come at once. A torrent is left alone: reading its end would hold up its start.
++   */
++  async prepare(url) {
++    const targetUrl = String(url || "").trim();
++    if (
++      !Platform.isTizen() ||
++      !/^https?:\/\//i.test(targetUrl) ||
++      /^https?:\/\/(127\.|localhost|\[::1\])/i.test(targetUrl)
++    ) {
++      return false;
++    }
++    try {
++      await requestTizenSubtitleTimeline({
++        path: "/embedded-text-timeline",
++        url: targetUrl,
++        trackOrdinal: 0
++      });
++      return true;
++    } catch (_) {
++      return false; // whoever needs the lines hears the reason
++    }
++  },
++
+   async getTimeline({ url, trackNumber, trackOrdinal }) {
+     const targetUrl = String(url || "").trim();
+     const targetTrack = Math.trunc(Number(trackNumber));
+diff --git a/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js b/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
+index a59c5af..1f94695 100644
+--- a/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
++++ b/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
+@@ -7,6 +7,7 @@ export function createPlayerScreenMethods11() {
+     TrackingScrobbleService,
+     Environment,
+     localMediaTracksRepository,
++    localMediaEmbeddedSubtitleRepository,
+     warmBitmapSubtitleDecoder,
+     SUBTITLE_LANGUAGE_UNKNOWN_KEY,
+     subtitleLabel,
+@@ -202,6 +203,7 @@ export function createPlayerScreenMethods11() {
+       // Warm the shared cache before AVPlay publishes its track list. The
+       // startup audio gate then sees the languages while it is still closed.
+       void localMediaTracksRepository.getTracks(targetUrl, { filename: this.getCurrentStreamFilenameHint() }).catch(() => []);
++      void localMediaEmbeddedSubtitleRepository?.prepare?.(targetUrl);
+     },
+     shouldUseEmbeddedSubtitleTracks() {
+       if (!this.canDiscoverEmbeddedSubtitleTracks() || this.embeddedSubtitleTracks.length <= 0) {
+diff --git a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
+index a8a2198..551cda8 100644
+--- a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
++++ b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
+@@ -35,6 +35,8 @@ export function shouldPreserveWebOsEmbeddedHtmlSubtitleRenderer({
+   return hasReusableHtmlWindow;
+ }
+ 
++const EMBEDDED_TEXT_SUBTITLE_FIRST_WINDOW_SECONDS = 15;
++
+ export function createPlayerScreenMethods44() {
+   const {
+     PlayerController,
+@@ -83,15 +85,25 @@ export function createPlayerScreenMethods44() {
+       // can leave the last successfully rendered window in place while retrying.
+       let windowRequestCompleted = false;
+       const subtitleTime = Math.max(0, Number(timeSeconds || 0));
+-      const startSeconds =
+-        Math.floor(subtitleTime / EMBEDDED_TEXT_SUBTITLE_WINDOW_BUCKET_SECONDS) * EMBEDDED_TEXT_SUBTITLE_WINDOW_BUCKET_SECONDS;
++      // Without any line for this moment, a few seconds come first. Their end is near, so the whole window is
++      // the next one that is loaded.
++      const nothingYet =
++        isTizenExtractorTrack &&
++        !(
++          subtitleTime >= Number(this.webOsEmbeddedTextSubtitleWindowStart || 0) &&
++          subtitleTime < Number(this.webOsEmbeddedTextSubtitleWindowEnd || 0)
++        );
++      const startSeconds = nothingYet
++        ? Math.max(0, Math.floor(subtitleTime) - 1)
++        : Math.floor(subtitleTime / EMBEDDED_TEXT_SUBTITLE_WINDOW_BUCKET_SECONDS) * EMBEDDED_TEXT_SUBTITLE_WINDOW_BUCKET_SECONDS;
++      const windowSeconds = nothingYet ? EMBEDDED_TEXT_SUBTITLE_FIRST_WINDOW_SECONDS : EMBEDDED_TEXT_SUBTITLE_WINDOW_SECONDS;
+       try {
+         const windowData = await localMediaEmbeddedSubtitleRepository.getWindow({
+           url: sourceUrl,
+           trackNumber: isTizenExtractorTrack ? undefined : sourceTrackId,
+           trackOrdinal: isTizenExtractorTrack ? sourceTrackOrdinal : undefined,
+           startSeconds,
+-          endSeconds: startSeconds + EMBEDDED_TEXT_SUBTITLE_WINDOW_SECONDS,
++          endSeconds: startSeconds + windowSeconds,
+           includeAssBody:
+             this.webOsEmbeddedTextSubtitleUsingAss || isAssSubtitleCodec(track?.codec) || isAssSubtitleCodec(track?.codec_name)
+         });
+@@ -110,7 +122,7 @@ export function createPlayerScreenMethods44() {
+ 
+         this.webOsEmbeddedTextSubtitleWindowStart = Number(windowData.windowStartSeconds || startSeconds);
+         this.webOsEmbeddedTextSubtitleWindowEnd = Number(
+-          windowData.windowEndSeconds || startSeconds + EMBEDDED_TEXT_SUBTITLE_WINDOW_SECONDS
++          windowData.windowEndSeconds || startSeconds + windowSeconds
+         );
+         const assBody = String(windowData.assBody || "");
+         // Select the renderer from stable track metadata. The advanced-tag flag
+diff --git a/scripts/test-embedded-text-requests.mjs b/scripts/test-embedded-text-requests.mjs
+new file mode 100644
+index 0000000..dcb848a
+--- /dev/null
++++ b/scripts/test-embedded-text-requests.mjs
+@@ -0,0 +1,248 @@
++// How the reader gets the lines of a subtitle out of an MKV file: few requests, small ones, and only one way
++// through the address that forwards.
++import assert from "node:assert/strict";
++import http from "node:http";
++import { createRequire } from "node:module";
++import test from "node:test";
++
++const require = createRequire(import.meta.url);
++const reader = require("../services/webos/src/bitmapSubtitles.js");
++
++const bytes = (id) => Buffer.from(id.length % 2 ? `0${id}` : id, "hex");
++const number = (value) => {
++  const hex = value.toString(16);
++  return Buffer.from(hex.length % 2 ? `0${hex}` : hex, "hex");
++};
++function element(id, ...content) {
++  const data = Buffer.concat(
++    content.map((c) =>
++      Buffer.isBuffer(c) ? c : typeof c === "number" ? number(c) : Buffer.from(c)
++    )
++  );
++  const size = Buffer.alloc(8);
++  size.writeUInt32BE(0x01000000, 0);
++  size.writeUInt32BE(data.length, 4);
++  return Buffer.concat([bytes(id), size, data]);
++}
++const fixed = (value) => {
++  const out = Buffer.alloc(8);
++  out.writeUInt32BE(value, 4);
++  return out;
++};
++
++/** A line every two seconds, each in a cluster with "video" of `video` bytes. `front` bytes come before the tracks. */
++function film({ lines = 200, video = 100_000, front = 0 } = {}) {
++  const info = element("1549a966", element("2ad7b1", 1_000_000));
++  const tracks = element(
++    "1654ae6b",
++    element(
++      "ae",
++      element("d7", 3),
++      element("83", 17),
++      element("86", "S_TEXT/UTF8"),
++      element("22b59c", "jpn")
++    )
++  );
++  const seek = (at) =>
++    element(
++      "114d9b74",
++      element("4dbb", element("53ab", bytes("1c53bb6b")), element("53ac", fixed(at)))
++    );
++  const parts = [seek(0), ...(front ? [element("ec", Buffer.alloc(front))] : []), info, tracks];
++  let at = parts.reduce((sum, p) => sum + p.length, 0);
++  const cues = [];
++  for (let i = 0; i < lines; i += 1) {
++    const time = element("e7", fixed(i * 2000));
++    const block = element(
++      "a0",
++      element("a1", Buffer.from([0x83, 0, 0, 0]), `line ${i}`),
++      element("9b", 1500)
++    );
++    const cluster = element("1f43b675", time, block, element("ec", Buffer.alloc(video, 7)));
++    cues.push(
++      element(
++        "bb",
++        element("b3", fixed(i * 2000)),
++        element("b7", element("f7", 3), element("f1", fixed(at)), element("f0", time.length))
++      )
++    );
++    parts.push(cluster);
++    at += cluster.length;
++  }
++  parts[0] = seek(at);
++  parts.push(element("1c53bb6b", ...cues));
++  return Buffer.concat([
++    element("1a45dfa3", element("4282", "matroska")),
++    element("18538067", ...parts)
++  ]);
++}
++
++/** An address that forwards to the file, as addons have them. `broken` makes the place of the file fail. */
++async function serve(file, run) {
++  const seen = {
++    forwarded: 0,
++    served: 0,
++    bytes: 0,
++    connections: 0,
++    paths: [],
++    place: "a",
++    broken: new Set(),
++    stuck: 0
++  };
++  const server = http.createServer((request, response) => {
++    if (request.url.startsWith("/film")) {
++      seen.forwarded += 1;
++      response.writeHead(307, { Location: `/place/${seen.place}` }).end();
++      return;
++    }
++    const place = request.url.split("/").pop();
++    if (seen.broken.has(place)) return response.writeHead(403).end();
++    if (seen.stuck) {
++      seen.stuck -= 1;
++      return;
++    }
++    const [, from, to] = /bytes=(\d+)-(\d+)/.exec(request.headers.range).map(Number);
++    const body = file.subarray(from, to + 1);
++    seen.served += 1;
++    seen.bytes += body.length;
++    seen.paths.push(place);
++    response
++      .writeHead(206, { "Content-Range": `bytes ${from}-${from + body.length - 1}/${file.length}` })
++      .end(body);
++  });
++  server.on("connection", () => (seen.connections += 1));
++  await new Promise((done) => server.listen(0, "127.0.0.1", done));
++  reader.clearBitmapSubtitleCaches();
++  try {
++    await run(`http://127.0.0.1:${server.address().port}/film`, seen);
++  } finally {
++    server.closeAllConnections();
++    await new Promise((done) => server.close(done));
++  }
++}
++const said = (piece) => [...piece.body.matchAll(/line (\d+)/g)].map((m) => Number(m[1]));
++
++test("a short piece costs a request for each of its lines, and one way through the forwarding address", async () => {
++  const file = film();
++  await serve(file, async (url, seen) => {
++    const piece = await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 100,
++      endSeconds: 120
++    });
++    assert.ok(said(piece).includes(50) && said(piece).includes(59), "the lines are there");
++    assert.equal(piece.windowStartSeconds, 100);
++    assert.equal(piece.windowEndSeconds, 120);
++    assert.equal(seen.forwarded, 1);
++    assert.ok(seen.served <= 16, `${seen.served} requests`);
++    assert.ok(seen.bytes < 600_000, `${seen.bytes} bytes`);
++    assert.ok(seen.connections <= 7, `${seen.connections} connections`);
++    const before = seen.served;
++    await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 120,
++      endSeconds: 140
++    });
++    assert.ok(seen.served - before <= 12, "what is known is not read again");
++    assert.equal(seen.forwarded, 1);
++  });
++});
++
++test("a long piece is the same as before", async () => {
++  await serve(film(), async (url) => {
++    const piece = await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 95,
++      endSeconds: 215
++    });
++    assert.equal(piece.windowStartSeconds, 90);
++    assert.equal(piece.windowEndSeconds, 240);
++  });
++});
++
++test("when the place of the file has moved, the forwarding address is asked again", async () => {
++  await serve(film(), async (url, seen) => {
++    await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 0,
++      endSeconds: 20
++    });
++    seen.broken.add("a");
++    seen.place = "b";
++    const piece = await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 200,
++      endSeconds: 220
++    });
++    assert.ok(said(piece).includes(105));
++    assert.equal(seen.paths.at(-1), "b");
++  });
++});
++
++test("a request that gets stuck is asked again soon", async () => {
++  await serve(film(), async (url, seen) => {
++    seen.stuck = 1;
++    const began = Date.now();
++    const piece = await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 100,
++      endSeconds: 115
++    });
++    assert.ok(said(piece).includes(52));
++    assert.ok(Date.now() - began < 6000, `${Date.now() - began} ms`);
++  });
++});
++
++test("the index is read once, whoever asks first", async () => {
++  await serve(film(), async (url, seen) => {
++    await reader.getEmbeddedTextSubtitleTimeline({ url, trackOrdinal: 0 });
++    const before = seen.served;
++    await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 100,
++      endSeconds: 110
++    });
++    assert.ok(seen.served - before <= 7, `${seen.served - before} requests`);
++  });
++});
++
++test("the server hears only what is needed, once", async () => {
++  await serve(film(), async (url, seen) => {
++    const ask = (from, to) =>
++      reader.getEmbeddedTextSubtitleWindow({
++        url,
++        trackOrdinal: 0,
++        startSeconds: from,
++        endSeconds: to
++      });
++    await ask(100, 115);
++    const before = seen.served;
++    await new Promise((done) => setTimeout(done, 400));
++    assert.equal(seen.served, before, "nothing is read ahead");
++    await ask(90, 210);
++    await ask(180, 300);
++    const known = seen.served;
++    assert.ok(known <= 125, `${known} requests for 105 lines and the index`);
++    assert.ok(said(await ask(150, 165)).includes(76));
++    assert.equal(seen.served, known, "a way back costs nothing");
++  });
++});
++
++test("tracks that are far from the start of the file are found", async () => {
++  await serve(film({ lines: 30, front: 700_000 }), async (url) => {
++    const piece = await reader.getEmbeddedTextSubtitleWindow({
++      url,
++      trackOrdinal: 0,
++      startSeconds: 10,
++      endSeconds: 30
++    });
++    assert.ok(said(piece).includes(7));
++  });
++});
+diff --git a/services/webos/src/bitmapSubtitles.js b/services/webos/src/bitmapSubtitles.js
+index 785c7e9..daddbef 100644
+--- a/services/webos/src/bitmapSubtitles.js
++++ b/services/webos/src/bitmapSubtitles.js
+@@ -53,30 +53,41 @@ function parseUrl(input, base) {
+   return legacy;
+ }
+ 
++var HEADER_FIRST_PROBE_BYTES = 256 * 1024;
+ var HEADER_PROBE_BYTES = 2 * 1024 * 1024;
+-var CUES_PROBE_BYTES = 64 * 1024;
++var CUES_PROBE_BYTES = 256 * 1024;
+ var MAX_CUES_BYTES = 8 * 1024 * 1024;
+ var MAX_CLUSTER_BYTES = 20 * 1024 * 1024;
+ var MAX_WINDOW_BYTES = 3 * 1024 * 1024;
+ var MAX_BLOCK_BYTES = 1024 * 1024;
+-var MAX_CUED_FRAME_CACHE_BYTES = 2 * 1024 * 1024;
++var MAX_CUED_FRAME_CACHE_BYTES = 4 * 1024 * 1024;
+ var CUED_BLOCK_PROBE_BYTES = 64 * 1024;
++// A line of text has a few hundred bytes, and this much arrives in one go.
++var CUED_TEXT_BLOCK_PROBE_BYTES = 8 * 1024;
+ var MAX_CUED_BLOCK_ELEMENT_BYTES = MAX_BLOCK_BYTES + 64 * 1024;
+ var MIN_CLUSTER_HEADER_BYTES = 5;
+ var MAX_CLUSTER_HEADER_BYTES = 12;
+ var MAX_REDIRECTS = 4;
+ var REQUEST_TIMEOUT_MS = 15000;
++// Small reads that hear nothing for this long are asked once more, on a new connection.
++var FIRST_TRY_TIMEOUT_MS = 4000;
+ var MIN_ADDRESS_ATTEMPT_TIMEOUT_MS = 2500;
+ var METADATA_CACHE_TTL_MS = 10 * 60 * 1000;
+ var WINDOW_CACHE_TTL_MS = 5 * 60 * 1000;
+ var MAX_METADATA_CACHE_ENTRIES = 6;
+ var MAX_WINDOW_CACHE_ENTRIES = 12;
+-var MAX_CUED_FRAME_CACHE_ENTRIES = 512;
++var MAX_CUED_FRAME_CACHE_ENTRIES = 8000;
+ var CUED_FRAME_CACHE_TTL_MS = 5 * 60 * 1000;
++// Lines of text are small, so all of a film are kept, and a way back finds them. Nothing is read ahead of
++// its window: a server can take hundreds of requests at once for an attack and lock the whole home out.
++var CUED_TEXT_FRAME_CACHE_TTL_MS = 3 * 60 * 60 * 1000;
+ var WINDOW_BUCKET_SECONDS = 90;
+ var WINDOW_END_QUANTUM_SECONDS = 30;
+ var MIN_WINDOW_SECONDS = 120;
+ var MAX_WINDOW_SECONDS = 270;
++// Text windows up to this length are read as they are asked for, to have the first lines soon.
++var MAX_EXACT_TEXT_WINDOW_SECONDS = 60;
++var SOURCE_LOCATION_TTL_MS = 10 * 60 * 1000;
+ var MAX_TEXT_SUBTITLE_WINDOW_BYTES = 512 * 1024;
+ var MAX_TEXT_ASS_BODY_BYTES = 512 * 1024;
+ var MAX_TEXT_CODEC_PRIVATE_BYTES = 256 * 1024;
+@@ -154,6 +165,10 @@ var textWindowRequests = new Map();
+ var cuedFrameCache = new Map();
+ var cuedFrameCacheBytes = 0;
+ var clusterRangeRequests = new Map();
++var sourceLocations = new Map();
++var sharedAgents = null;
++var sourceNumbers = new Map();
++var lastSourceNumber = 0;
+ var activePgsWindowRequests = new Map();
+ var activeTextWindowRequests = new Map();
+ 
+@@ -215,7 +230,7 @@ function getCachedCuedFrame(key) {
+   return entry.value;
+ }
+ 
+-function setCachedCuedFrame(key, frame) {
++function setCachedCuedFrame(key, frame, ttlMs) {
+   var payloadBytes = Number(frame && frame.payload && frame.payload.length) || 0;
+   if (payloadBytes > MAX_CUED_FRAME_CACHE_BYTES) return;
+   var previous = cuedFrameCache.get(key);
+@@ -225,7 +240,7 @@ function setCachedCuedFrame(key, frame) {
+   }
+   cuedFrameCache.set(key, {
+     value: frame,
+-    expiresAt: Date.now() + CUED_FRAME_CACHE_TTL_MS,
++    expiresAt: Date.now() + (ttlMs || CUED_FRAME_CACHE_TTL_MS),
+     bytes: payloadBytes
+   });
+   cuedFrameCacheBytes += payloadBytes;
+@@ -240,9 +255,21 @@ function setCachedCuedFrame(key, frame) {
+   }
+ }
+ 
++// Addresses can have a thousand characters, so the keys of the lines have a number instead.
++function sourceNumber(mediaUrl) {
++  var known = sourceNumbers.get(mediaUrl);
++  if (!known) {
++    lastSourceNumber += 1;
++    known = lastSourceNumber;
++    sourceNumbers.set(mediaUrl, known);
++    trimCache(sourceNumbers, 50);
++  }
++  return known;
++}
++
+ function cuedFrameCacheKey(mediaUrl, track, cue) {
+   return (
+-    mediaUrl +
++    sourceNumber(mediaUrl) +
+     "::" +
+     String(track && track.number) +
+     "::" +
+@@ -273,8 +300,13 @@ function destroyClientRequest(req, error) {
+   }
+ }
+ 
+-function createRangeAgents() {
+-  var options = { keepAlive: true, maxSockets: 4, maxFreeSockets: 2, keepAliveMsecs: 1000 };
++function createRangeAgents(sockets) {
++  var options = {
++    keepAlive: true,
++    maxSockets: sockets || 4,
++    maxFreeSockets: sockets || 2,
++    keepAliveMsecs: 1000
++  };
+   return {
+     "http:": new http.Agent(options),
+     "https:": new https.Agent(options)
+@@ -291,7 +323,7 @@ function createRangeRequestContext() {
+   };
+ }
+ 
+-function requestRange(url, start, end, maxBytes, redirects, requestContext) {
++function requestRange(url, start, end, maxBytes, redirects, requestContext, timeoutMs) {
+   var redirectCount = Number(redirects || 0);
+   return new Promise(function (resolve, reject) {
+     var settled = false;
+@@ -332,10 +364,13 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+         "User-Agent": "NuvioTV/bitmap-subtitles"
+       }
+     };
+-    if (requestContext && requestContext.agents) {
+-      var rangeAgent = requestContext.agents[parsed.protocol];
+-      if (rangeAgent) requestOptions.agent = rangeAgent;
++    // Older Node versions open a connection for every request unless an agent keeps them.
++    if (!sharedAgents && typeof http.Agent === "function") {
++      sharedAgents = createRangeAgents(MAX_CONCURRENT_CUED_BLOCK_REQUESTS);
+     }
++    var agents = (requestContext && requestContext.agents) || sharedAgents;
++    var rangeAgent = agents && agents[parsed.protocol];
++    if (rangeAgent) requestOptions.agent = rangeAgent;
+     if (parsed.auth) {
+       requestOptions.auth = parsed.auth;
+     } else if (parsed.username || parsed.password) {
+@@ -376,10 +411,15 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+           finishReject(bitmapSubtitleError("INVALID_URL", "Invalid bitmap subtitle redirect URL"));
+           return;
+         }
+-        requestRange(redirected, start, end, maxBytes, redirectCount + 1, requestContext).then(
+-          finishResolve,
+-          finishReject
+-        );
++        requestRange(
++          redirected,
++          start,
++          end,
++          maxBytes,
++          redirectCount + 1,
++          requestContext,
++          timeoutMs
++        ).then(finishResolve, finishReject);
+         return;
+       }
+ 
+@@ -450,7 +490,7 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+ 
+     if (requestContext) requestContext.requests.add(req);
+ 
+-    req.setTimeout(REQUEST_TIMEOUT_MS, function () {
++    req.setTimeout(timeoutMs || REQUEST_TIMEOUT_MS, function () {
+       var timeoutError = bitmapSubtitleError(
+         "RANGE_TIMEOUT",
+         "Bitmap subtitle range request timed out"
+@@ -467,6 +507,43 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+   });
+ }
+ 
++// Addons give addresses that forward to the file. Going through them again for each line
++// doubles the requests, so the place is remembered until it fails.
++function requestSource(mediaUrl, start, end, maxBytes, requestContext) {
++  function remember(result) {
++    if (result.finalUrl && result.finalUrl !== mediaUrl) {
++      setCached(
++        sourceLocations,
++        mediaUrl,
++        result.finalUrl,
++        SOURCE_LOCATION_TTL_MS,
++        MAX_METADATA_CACHE_ENTRIES
++      );
++    }
++    return result;
++  }
++  function ask(url, timeoutMs) {
++    return requestRange(url, start, end, maxBytes, 0, requestContext, timeoutMs);
++  }
++  var location = getCached(sourceLocations, mediaUrl);
++  return ask(location || mediaUrl, FIRST_TRY_TIMEOUT_MS).then(remember, function (error) {
++    var code = error && error.code;
++    var superseded =
++      code === "REQUEST_SUPERSEDED" || Boolean(requestContext && requestContext.cancelled);
++    // A kept connection can be closed by the other side just when it is used again.
++    var dropped =
++      code === "ECONNRESET" ||
++      code === "EPIPE" ||
++      code === "RANGE_ABORTED" ||
++      code === "RANGE_TIMEOUT";
++    if (superseded || code === "RANGE_TOO_LARGE" || (!location && !dropped)) throw error;
++    if (location && getCached(sourceLocations, mediaUrl) === location) {
++      sourceLocations.delete(mediaUrl);
++    }
++    return ask(mediaUrl).then(remember);
++  });
++}
++
+ function vintWidth(firstByte) {
+   if (!firstByte) return 0;
+   for (var width = 1; width <= 8; width += 1) {
+@@ -625,6 +702,7 @@ function parseHeader(data, totalSize) {
+   var seekPositions = {};
+   var timecodeScaleNs = 1000000;
+   var tracks = [];
++  var hasInfo = false;
+   var childOffset = segment.dataStart;
+   while (childOffset < data.length) {
+     var child = readElement(data, childOffset, data.length, true);
+@@ -637,6 +715,7 @@ function parseHeader(data, totalSize) {
+         if (targetId != null && position != null) seekPositions[targetId] = position;
+       });
+     } else if (child.id === ID_INFO) {
++      hasInfo = true;
+       var scale = readUnsigned(data, findChild(data, child, ID_TIMECODE_SCALE));
+       if (scale) timecodeScaleNs = scale;
+     } else if (child.id === ID_TRACKS) {
+@@ -659,6 +738,7 @@ function parseHeader(data, totalSize) {
+       segment.totalSize == null ? totalSize : Math.min(totalSize, segment.declaredDataEnd),
+     cuesOffset: segment.dataStart + seekPositions[ID_CUES],
+     timecodeScaleNs: timecodeScaleNs,
++    hasInfo: hasInfo,
+     tracks: tracks
+   };
+ }
+@@ -707,18 +787,33 @@ function parseCues(data, timecodeScaleNs) {
+   return cues;
+ }
+ 
++// The tracks are nearly always near the start. Only when they are not, much more is read.
++async function loadHeader(mediaUrl) {
++  var probes = [HEADER_FIRST_PROBE_BYTES, HEADER_PROBE_BYTES];
++  for (var index = 0; index < probes.length; index += 1) {
++    var head = await requestSource(mediaUrl, 0, probes[index] - 1, probes[index]);
++    if (!head.totalSize)
++      throw bitmapSubtitleError("SIZE_UNKNOWN", "Bitmap subtitle source size is unknown");
++    var isLast = index === probes.length - 1 || head.totalSize <= probes[index];
++    try {
++      var metadata = parseHeader(head.buffer, head.totalSize);
++      if (metadata.hasInfo || isLast) return metadata;
++    } catch (error) {
++      if (isLast || (error && error.code === "INVALID_MATROSKA")) throw error;
++    }
++  }
++  return null;
++}
++
+ async function loadMetadata(mediaUrl) {
+   var cached = getCached(metadataCache, mediaUrl);
+   if (cached) return cached;
+   if (metadataRequests.has(mediaUrl)) return metadataRequests.get(mediaUrl);
+ 
+   var request = (async function () {
+-    var head = await requestRange(mediaUrl, 0, HEADER_PROBE_BYTES - 1, HEADER_PROBE_BYTES);
+-    if (!head.totalSize)
+-      throw bitmapSubtitleError("SIZE_UNKNOWN", "Bitmap subtitle source size is unknown");
+-    var metadata = parseHeader(head.buffer, head.totalSize);
++    var metadata = await loadHeader(mediaUrl);
+     var cuesProbeEnd = Math.min(metadata.totalSize - 1, metadata.cuesOffset + CUES_PROBE_BYTES - 1);
+-    var cuesProbe = await requestRange(
++    var cuesProbe = await requestSource(
+       mediaUrl,
+       metadata.cuesOffset,
+       cuesProbeEnd,
+@@ -736,14 +831,13 @@ async function loadMetadata(mediaUrl) {
+     }
+     var cuesBuffer = cuesProbe.buffer;
+     if (cuesBuffer.length < cuesHeader.totalSize) {
+-      cuesBuffer = (
+-        await requestRange(
+-          mediaUrl,
+-          metadata.cuesOffset,
+-          metadata.cuesOffset + cuesHeader.totalSize - 1,
+-          MAX_CUES_BYTES
+-        )
+-      ).buffer;
++      var cuesRest = await requestSource(
++        mediaUrl,
++        metadata.cuesOffset + cuesBuffer.length,
++        metadata.cuesOffset + cuesHeader.totalSize - 1,
++        MAX_CUES_BYTES
++      );
++      cuesBuffer = Buffer.concat([cuesBuffer, cuesRest.buffer]);
+     }
+     metadata.cues = parseCues(cuesBuffer, metadata.timecodeScaleNs);
+     metadata.clusterPositions = Array.from(
+@@ -1381,13 +1475,15 @@ async function loadCuedBlockFrame(mediaUrl, metadata, track, cue, requestContext
+       relativePosition: cue.relativePosition
+     });
+   }
+-  var probeBytes = Math.min(CUED_BLOCK_PROBE_BYTES + MAX_CLUSTER_HEADER_BYTES, availableBytes);
+-  var response = await requestRange(
++  var probeLimit =
++    (isTextSubtitleTrack(track) ? CUED_TEXT_BLOCK_PROBE_BYTES : CUED_BLOCK_PROBE_BYTES) +
++    MAX_CLUSTER_HEADER_BYTES;
++  var probeBytes = Math.min(probeLimit, availableBytes);
++  var response = await requestSource(
+     mediaUrl,
+     probeStart,
+     probeStart + probeBytes - 1,
+-    CUED_BLOCK_PROBE_BYTES + MAX_CLUSTER_HEADER_BYTES,
+-    0,
++    probeLimit,
+     requestContext
+   );
+   var element = findCuedBlockElement(response.buffer, track);
+@@ -1406,12 +1502,11 @@ async function loadCuedBlockFrame(mediaUrl, metadata, track, cue, requestContext
+   var blockData = response.buffer.slice(element.start);
+   if (blockData.length < element.totalSize) {
+     blockData = (
+-      await requestRange(
++      await requestSource(
+         mediaUrl,
+         absoluteStart,
+         absoluteStart + element.totalSize - 1,
+         MAX_CUED_BLOCK_ELEMENT_BYTES,
+-        0,
+         requestContext
+       )
+     ).buffer;
+@@ -1448,7 +1543,11 @@ async function loadCueFrames(mediaUrl, metadata, track, cues, requestContext) {
+       if (cachedFrame) return { frame: cachedFrame };
+       try {
+         var frame = await loadCuedBlockFrame(mediaUrl, metadata, track, cue, requestContext);
+-        setCachedCuedFrame(cacheKey, frame);
++        setCachedCuedFrame(
++          cacheKey,
++          frame,
++          isTextSubtitleTrack(track) && CUED_TEXT_FRAME_CACHE_TTL_MS
++        );
+         if (requestContext && requestContext.cancelled) {
+           throw bitmapSubtitleError("REQUEST_SUPERSEDED", "Bitmap subtitle request was superseded");
+         }
+@@ -1942,11 +2041,11 @@ async function mapWithConcurrency(items, concurrency, iteratee) {
+ function requestClusterRange(mediaUrl, absoluteStart, clusterSize, requestContext) {
+   var absoluteEnd = absoluteStart + clusterSize - 1;
+   if (requestContext) {
+-    return requestRange(mediaUrl, absoluteStart, absoluteEnd, MAX_CLUSTER_BYTES, 0, requestContext);
++    return requestSource(mediaUrl, absoluteStart, absoluteEnd, MAX_CLUSTER_BYTES, requestContext);
+   }
+   var key = mediaUrl + "::" + absoluteStart + "::" + absoluteEnd;
+   if (clusterRangeRequests.has(key)) return clusterRangeRequests.get(key);
+-  var request = requestRange(mediaUrl, absoluteStart, absoluteEnd, MAX_CLUSTER_BYTES);
++  var request = requestSource(mediaUrl, absoluteStart, absoluteEnd, MAX_CLUSTER_BYTES);
+   var trackedRequest = request.then(
+     function (result) {
+       if (clusterRangeRequests.get(key) === trackedRequest) clusterRangeRequests.delete(key);
+@@ -2485,7 +2584,10 @@ async function getEmbeddedTextSubtitleWindow(options) {
+       "Embedded text subtitle track number or ordinal is invalid"
+     );
+   }
+-  var normalizedWindow = normalizeWindowRange(startSeconds, endSeconds);
++  var normalizedWindow =
++    endSeconds - startSeconds <= MAX_EXACT_TEXT_WINDOW_SECONDS
++      ? { startSeconds: startSeconds, endSeconds: endSeconds }
++      : normalizeWindowRange(startSeconds, endSeconds);
+   var bucketStart = normalizedWindow.startSeconds;
+   var bucketEnd = normalizedWindow.endSeconds;
+   var trackKey =
+@@ -2664,6 +2766,7 @@ async function prepareBitmapSubtitleSource(options) {
+ 
+ function clearBitmapSubtitleCaches() {
+   metadataCache.clear();
++  sourceLocations.clear();
+   metadataRequests.clear();
+   windowCache.clear();
+   windowRequests.clear();
