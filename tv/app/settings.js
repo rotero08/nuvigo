@@ -383,13 +383,13 @@
 
   study.panel = {
     isOpen: () => Boolean(panel.node),
-    /** `after` runs when it is closed. */
-    open(page = "main", after = null) {
+    /** `after` runs when it is closed. `alone`: Back closes this page and does not lead to the one above it. */
+    open(page = "main", after = null, alone = false) {
       if (panel.node) return;
       const player = study.player();
       player.setControlsVisible(false);
       Object.assign(view, { page, sure: false });
-      Object.assign(panel, { at: 0, after });
+      Object.assign(panel, { at: 0, after, alone: alone && page });
       panel.node = study.make("div", "nuvigo-panel", document.getElementById("playerHtmlSubtitles")?.parentElement ?? document.body);
       draw();
     },
@@ -419,7 +419,7 @@
       } else if ([13, 37, 39].includes(code) && option.flip && !event.repeat) careful(option.flip());
       else if ([13, 37, 39].includes(code) && option.values && !event.repeat) next(option, code === 37 ? -1 : 1);
       else if ([10009, 461, 27, 8].includes(code) && !event.repeat) {
-        if (!above[view.page]) return study.panel.close(), true;
+        if (!above[view.page] || view.page === panel.alone) return study.panel.close(), true;
         goTo(go(above[view.page]));
       }
       draw();

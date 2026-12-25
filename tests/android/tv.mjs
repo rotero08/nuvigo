@@ -197,6 +197,15 @@ async function tracking() {
   press("BACK");
   await see("Back leads to Nuvio's page, which says whose list it is", (texts) => texts.includes("Connected as lister") && texts.includes("NihongoTracker"));
   picture("tracking-connected");
+  press("DPAD_DOWN");
+  await sleep(500);
+  press("DPAD_CENTER");
+  await connect();
+  await until(`/Connect NihongoTracker/.test(document.querySelector(".nuvigo-panel")?.innerText)`, 30, "the page for NihongoTracker");
+  await sleep(500);
+  picture("tracking-nihongotracker");
+  press("BACK");
+  await see("Back leads from NihongoTracker to Nuvio's page, too", (texts) => texts.includes("MDBList") || texts.includes("AniList"));
 }
 
 /** OK that stays down for a while. `input` lets it go at once, so the test build's window does it. */

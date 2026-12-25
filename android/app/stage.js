@@ -153,11 +153,12 @@
       setTimeout(() => ((told = ""), state()));
     },
     settings(page) {
-      globalThis.NuvigoTV.panel.open(page);
+      globalThis.NuvigoTV.panel.open(page, null, true);
       state();
     },
     state: () => ((told = ""), state()),
   };
   setInterval(state, 250);
-  tell("loaded");
+  // The study tools are in the scripts after this one, and Kotlin asks for them as soon as it hears this.
+  addEventListener("DOMContentLoaded", () => tell("loaded"));
 })();
