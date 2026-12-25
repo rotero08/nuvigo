@@ -5,7 +5,8 @@
     python3 android/build.py tv FOLDER                Nuvio's Android TV app with our part, ready for gradle
     python3 android/build.py tv FOLDER --check        the same with the entry for tests/android/tv.mjs
 
-What gradle makes of it: ./gradlew :app:assembleFullRelease, or :app:assembleFullDebug for a check.
+What gradle makes of it: ./gradlew :app:assembleFullRelease, and :app:assembleFullBenchmark for the check, which is
+shrunk like the release.
 """
 import argparse
 import re
@@ -102,7 +103,7 @@ def android_tv(folder, tag, count, check):
     keys(folder)
     version = number(folder, tag, count)
     if check:
-        test = folder / "app/src/debug"
+        test = folder / "app/src/benchmark"
         (test / "java/com/nuvio/tv/nuvigo").mkdir(parents=True)
         shutil.copy(HERE / "tv/check/StudyCheckActivity.kt", test / "java/com/nuvio/tv/nuvigo")
         shutil.copy(HERE / "tv/check/AndroidManifest.xml", test)
