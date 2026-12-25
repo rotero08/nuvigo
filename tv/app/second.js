@@ -18,8 +18,8 @@
   const LATER = /sign|song|commentary|sdh|\bcc\b|closed/i;
 
   let player = null;
-  // `at` is the place in the list of tracks, which the user can go through.
-  const now = { video: "", id: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: false, wait: 0, failed: new Set(), choice: null, since: 0 };
+  // `choice` is a track that somebody has chosen, and `delay` are milliseconds, later when above zero.
+  const now = { video: "", id: "", language: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: false, wait: 0, failed: new Set(), choice: null, since: 0, delay: 0 };
   study.second = now;
 
   const number = (value) => (value === null || value === undefined || value === "" ? NaN : Number(value));
@@ -39,16 +39,38 @@
     return ordinal >= 0 ? { trackOrdinal: ordinal } : null;
   }
 
+  // The track and its delay are kept for each video, as Nuvio does it for the first one.
+  const KEPT = "nuvigo.second";
+  const videoId = () => String(player.getSubtitleDelayPreferenceVideoId?.() ?? "");
+  function kept() {
+    try {
+      const list = JSON.parse(localStorage.getItem(KEPT));
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  function keep() {
+    const video = videoId();
+    if (!video) return;
+    const others = kept().filter((k) => k.video !== video);
+    localStorage.setItem(KEPT, JSON.stringify([...(now.choice || now.delay ? [{ video, id: now.choice ?? now.id, chosen: Boolean(now.choice), delay: now.delay }] : []), ...others].slice(0, 200)));
+  }
+
   const is = (key) => key === study.settings.secondLanguage || String(key ?? "").startsWith(`${study.settings.secondLanguage}-`);
 
-  /** The tracks in the language of the second subtitle, the most likely ones first: those in the file fit the video. */
+  /** The most likely ones come first: those in the file fit the video. */
+  const order = (o) => (o.isForced ? 4 : 0) + (o.sourceType === "addon" ? 2 : 0) + (LATER.test(`${o.title} ${o.meta ?? ""}`) ? 1 : 0);
+  now.order = order;
+  now.canShow = (o) => !o.disabled && Boolean(sourceOf(o));
+
+  /** The tracks in the language of the second subtitle, and the one that was chosen, whatever its language is. */
   function tracks() {
     const all = player.collectSubtitleOptionItems?.() ?? [];
     const first = all.find((o) => o.selected);
-    if (first && is(first.languageKey)) return [];
-    const order = (o) => (o.sourceType === "addon" ? 2 : 0) + (LATER.test(`${o.title} ${o.meta ?? ""}`) ? 1 : 0);
+    const same = Boolean(first) && is(first.languageKey);
     return all
-      .filter((o) => is(o.languageKey) && !o.selected && !o.disabled && !o.isForced && sourceOf(o))
+      .filter((o) => !o.selected && now.canShow(o) && (o.id === now.choice || (!same && is(o.languageKey) && !o.isForced)))
       .map((o, i) => [o, i])
       .sort(([a, i], [b, k]) => order(a) - order(b) || i - k)
       .map(([o]) => o);
@@ -58,7 +80,7 @@
     clearTimeout(now.screen?.htmlSubtitleRenderTimer);
     if (now.screen) now.screen.htmlSubtitleCues = [];
     now.node?.remove();
-    Object.assign(now, { id: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: false, wait: 0 });
+    Object.assign(now, { id: "", language: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: false, wait: 0 });
     document.documentElement.classList.remove("nuvigo-original-top");
   }
 
@@ -76,7 +98,7 @@
       selectedAddonSubtitleId: null,
       subtitleRtlSession: null,
       subtitleRtlKey: "",
-      subtitleDelayMs: 0, // the delay repairs the first subtitle
+      subtitleDelayMs: now.delay,
       renderHtmlSubtitleOverlayCue(cues) {
         player.renderHtmlSubtitleOverlayCue.call(this, cues);
         apart();
@@ -155,7 +177,8 @@
     if (video !== now.video) {
       stop();
       now.failed.clear();
-      Object.assign(now, { video, choice: null, since: Date.now() });
+      const before = video ? kept().find((k) => k.video === videoId()) : null;
+      Object.assign(now, { video, choice: before?.chosen ? before.id : null, since: Date.now(), delay: 0 });
     }
     if (!video || !study.settings.second) return now.id ? stop() : undefined;
     const main = document.getElementById("playerHtmlSubtitles");
@@ -170,8 +193,11 @@
     if (!chosen) return now.id ? stop() : undefined;
     if (chosen.id !== now.id || !now.node?.isConnected) {
       stop();
+      const before = kept().find((k) => k.video === videoId() && k.id === chosen.id);
+      now.delay = Number(before?.delay) || 0;
       const node = study.make("div", "player-html-subtitles nuvigo-second hidden", main.parentElement);
-      Object.assign(now, { id: chosen.id, title: [chosen.title, chosen.sourceLabel].filter(Boolean).join(", "), source: sourceOf(chosen), node, screen: standIn(node) });
+      node.id = "nuvigoSecondSubtitles";
+      Object.assign(now, { id: chosen.id, language: String(chosen.languageKey ?? ""), title: [chosen.title, chosen.sourceLabel].filter(Boolean).join(", "), source: sourceOf(chosen), node, screen: standIn(node) });
     }
     // The size, the colour and the room for the controls are set on the first one.
     now.node.style.cssText = main.style.cssText;
@@ -181,7 +207,7 @@
     const styled = document.getElementById("playerAssSubtitles");
     if (styled?.firstElementChild) study.beforeRead(styled);
     apart();
-    const seconds = Math.max(0, Number(player.getPlaybackCurrentSeconds?.()) || 0);
+    const seconds = Math.max(0, (Number(player.getPlaybackCurrentSeconds?.()) || 0) - now.delay / 1000);
     const inside = seconds >= now.start && seconds < now.end;
     if (now.loading || Date.now() < now.wait) return;
     if (!inside || seconds > now.end - AHEAD) return void load(seconds);
@@ -189,7 +215,7 @@
 
   // ---- Places ----
 
-  const EDGE = 0.06; // of the height, as in study.css
+  const edge = () => (document.documentElement.classList.contains("nuvigo-in-bar") ? 0.43 : 0.06); // of the height, as in study.css
   const rects = (nodes) => nodes.filter((n) => n.textContent.trim()).map((n) => ({ n, r: n.getBoundingClientRect() })).filter(({ r }) => r.width && r.height);
 
   /** Styled subtitles have their places from the file. Those at the bottom go up as one when the original is at the top. Says whether it has moved any. */
@@ -200,7 +226,7 @@
     if (!document.documentElement.classList.contains("nuvigo-original-top")) return false;
     const low = rects(all).filter(({ r }) => (r.top + r.bottom) / 2 > innerHeight * 0.6);
     if (!low.length) return false;
-    const way = Math.min(...low.map(({ r }) => r.top)) - innerHeight * EDGE;
+    const way = Math.min(...low.map(({ r }) => r.top)) - innerHeight * edge();
     for (const { n } of low) n.style.translate = `0 ${-way}px`;
     return true;
   };
@@ -225,17 +251,58 @@
     if (way && Math.abs(way) < innerHeight * 0.3) cue.style.translate = `0 ${way}px`;
   }
 
+  const japanese = (key) => /^(ja|jpn)(-|$)/i.test(key);
+  /** Words are looked up in the first subtitle. In this one when it is Japanese and the first one is not. */
+  now.hasWords = () => {
+    if (!now.node?.isConnected || !japanese(now.language)) return false;
+    const first = (player.collectSubtitleOptionItems?.() ?? []).find((o) => o.selected);
+    return !first || (/^[a-z]{2,3}(-|$)/i.test(first.languageKey) && !japanese(first.languageKey) && first.languageKey !== "und");
+  };
+
+  /** Somebody chooses a track, or none. */
+  let choosing = false;
+  now.choose = (option) => {
+    if (!option) return study.set("second", false);
+    choosing = true;
+    if (!study.settings.second) study.set("second", true);
+    if (/^[a-z]{2,3}(-|$)/i.test(option.languageKey) && option.languageKey !== "und" && !is(option.languageKey)) study.set("secondLanguage", option.languageKey);
+    choosing = false;
+    now.failed.delete(option.id);
+    now.choice = option.id;
+    look();
+    keep();
+  };
+
+  now.setDelay = (ms) => {
+    now.delay = Math.min(180000, Math.max(-180000, Math.round(ms) || 0));
+    keep();
+    if (!now.screen) return;
+    now.screen.subtitleDelayMs = now.delay;
+    if (now.screen.htmlSubtitleCues.length) now.screen.scheduleHtmlSubtitleOverlayRender();
+  };
+
   /** The next track in the same language. */
   study.nextSecond = () => {
     const all = tracks().filter((o) => !now.failed.has(o.id));
     if (all.length < 2) return;
-    now.choice = all[(all.findIndex((o) => o.id === now.id) + 1) % all.length].id;
-    look();
+    now.choose(all[(all.findIndex((o) => o.id === now.id) + 1) % all.length]);
   };
-  study.secondChanged = () => {
-    if (!player) return;
-    now.choice = null;
-    now.failed.clear();
+  /** The bar for the delay is at the top, where one of them is. That one goes below it. */
+  now.makeRoom = (bar) => {
+    const { classList } = document.documentElement;
+    if (classList.contains("nuvigo-in-bar") === bar) return;
+    classList.toggle("nuvigo-in-bar", bar);
+    const box = document.getElementById("playerAssSubtitles");
+    if (box) study.beforeRead(box);
+    apart();
+  };
+  study.secondChanged = (key) => {
+    if (!player || choosing) return;
+    if (key === "secondLanguage") {
+      now.choice = null;
+      if (study.inPlayer()) keep();
+    }
+    if (key !== "original") now.failed.clear();
     look();
     const box = document.getElementById("playerAssSubtitles");
     if (box) study.beforeRead(box);

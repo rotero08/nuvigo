@@ -280,6 +280,14 @@ const parts = {
   },
 
   /** Both subtitles are inside of the file, and there is one of an addon too. */
+  async menu(check) {
+    await chooseMain(check);
+  },
+
+  async menuass(check) {
+    await chooseMain(check);
+  },
+
   async twofile(check) {
     const { tv } = check;
     const asked = [];
@@ -823,6 +831,114 @@ const parts = {
   },
 };
 
+/** Nuvio's menu for both subtitles, their delays, and which of them has the words. */
+async function chooseMain(check) {
+  const { tv, name } = check;
+  const SEEN = `(() => {
+    const text = (where) => { const n = document.querySelector(where); return n && !n.classList.contains("hidden") ? (n.querySelector(".player-html-subtitle-glyphs") ?? n).textContent.trim() : ""; };
+    const s = NuvigoTV.state, p = NuvigoTV.player(), d = document.querySelector(".player-subtitle-overlay-grid")?.parentElement;
+    const chosen = d && [...d.querySelectorAll(".player-subtitle-options-rail .selected .player-dialog-item-main, .player-subtitle-language-rail .selected .player-dialog-item-main")].map((n) => n.firstChild.textContent);
+    return { main: text("#playerHtmlSubtitles") || text("#playerAssSubtitles"), second: text(".nuvigo-second:not(.nuvigo-line)"), open: s.open, word: (s.words?.[s.at] ?? []).map((n) => n.textContent).join(""), popup: Boolean(s.popup && !s.popup.classList.contains("empty")),
+      controls: p.controlsVisible, dialog: p.subtitleDialogVisible, tab: d?.querySelector(".nuvigo-tab.on")?.textContent, onTabs: Boolean(d?.querySelector(".nuvigo-tab.focused")), chosen, rail: p.subtitleFocusedRail,
+      bar: document.querySelector(".nuvigo-which .on")?.textContent, value: document.querySelector(".player-subtitle-delay-value")?.textContent, delays: [p.subtitleDelayMs || 0, NuvigoTV.second.delay], sync: Boolean(document.querySelector('[data-subtitle-delay-focus="sync"]')), track: NuvigoTV.second.id };
+  })()`;
+  const see = async (what, right, seconds = 4) => {
+    const end = Date.now() + seconds * 1000;
+    let s = await tv.js(SEEN);
+    while (!right(s) && Date.now() < end) {
+      await sleep(40);
+      s = await tv.js(SEEN);
+    }
+    check.ok(what, right(s), s);
+    return s;
+  };
+  const main = (language) => tv.js(`NuvigoTV.player().selectFirstSubtitleOptionForLanguage("${language}", { focusOptions: false })`);
+  const menu = () => tv.js("NuvigoTV.player().openSubtitleDialog(); 0");
+  const still = (i, later = 0.3) => tv.js(`__tv.speed = 0.02; __tv.at = ${(at(i) + later) * 1000}; __tv.since = Date.now(); if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); NuvigoTV.player().setControlsVisible(false); 0`);
+
+  // The mistake: English is chosen, and Up opened the Japanese line from before.
+  await check.set({ second: true, secondLanguage: "en" });
+  await check.line(3);
+  await main("en");
+  await see("the main one is English now", (s) => s.main === ENGLISH[3] && !s.second);
+  await check.keys("up");
+  await sleep(400);
+  await see("Up opens no line of the subtitle from before", (s) => !s.open && s.controls);
+
+  // The second one in the menu.
+  await still(3);
+  await menu();
+  await see("the menu has both, and starts with the main one", (s) => s.dialog && s.tab === "Main" && s.chosen.includes("English"));
+  for (let i = 0; i < 8 && !(await tv.js(SEEN)).onTabs; i++) await check.keys("up");
+  await see("Up goes to the two names", (s) => s.onTabs);
+  await tv.picture(`${name}-main`);
+  await check.keys("right");
+  await see("the second one has nothing yet", (s) => s.tab === "Second" && s.onTabs && !s.track);
+  await check.keys("down");
+  const index = await tv.js(`(() => { const p = NuvigoTV.player(); return [...document.querySelectorAll(".player-subtitle-language-rail .player-dialog-item")].findIndex((n) => /^ja/.test(n.dataset.subtitleKey)) - p.subtitleLanguageRailIndex; })()`);
+  await check.keys(Array(Math.abs(index)).fill(index > 0 ? "down" : "up").concat("ok").join(" "));
+  await see("Japanese becomes the second one, and the main one stays", (s) => s.second.startsWith("食べ") && s.main === ENGLISH[3] && s.chosen.includes("Japanese") && s.tab === "Second");
+  await tv.picture(`${name}-second`);
+  await check.keys("back");
+  await see("Back closes the menu", (s) => !s.dialog);
+
+  // Words in the second one.
+  await still(3);
+  await tv.until("NuvigoTV.lines.at(-1)?.tokens", 5, "the words of the second subtitle");
+  await check.keys("up");
+  await see("Up opens the Japanese line, which is the second one now", (s) => s.open && s.popup && s.word === "食べられなかった" && s.main === ENGLISH[3]);
+  await tv.picture(`${name}-words`);
+  await check.keys("ok");
+  await see("OK goes on", (s) => !s.open);
+
+  // Delays: 100 ms for each press.
+  const bar = async (tab) => {
+    await still(3, 1.5);
+    await menu();
+    await tv.js(`(() => { const p = NuvigoTV.player(); if ("${tab}" === "second") { p.onPointerActivate(document.querySelector('[data-nuvigo-tab="second"]')); } p.subtitleFocusedRail = "style"; p.subtitleStyleRailIndex = 0; p.syncSubtitleDialogFocusDom(); })(); 0`);
+    await check.keys("ok");
+  };
+  await bar("second");
+  await see("the bar moves the second one", (s) => s.bar === "Second" && s.value === "+0.000s" && !s.sync);
+  await check.keys("right right right");
+  await see("only the second one is later", (s) => s.delays[0] === 0 && s.delays[1] === 300 && s.value === "+0.300s");
+  await check.keys("up right");
+  await see("both can be chosen", (s) => s.bar === "Both" && s.value === "+0.000s  /  +0.300s");
+  await check.keys("down left left");
+  await see("both move together", (s) => s.delays[0] === -200 && s.delays[1] === 100);
+  const PLACES = `(() => { const r = (w) => document.querySelector(w)?.getBoundingClientRect(); const bar = r(".player-subtitle-delay-panel"), line = r(".nuvigo-second .player-html-subtitle-glyphs"); return [bar?.bottom, line?.top, line?.bottom]; })()`;
+  let places = await tv.js(PLACES);
+  check.ok("the line at the top is below the bar", places[1] > places[0] && places[2] < 800, places);
+  await tv.picture(`${name}-delay`);
+  await check.keys("up left left down right");
+  await see("the main one moves alone", (s) => s.bar === "Main" && s.delays[0] === -100 && s.delays[1] === 100 && s.sync);
+  await check.keys("up right right down down ok");
+  await see("both go back to none", (s) => s.delays[0] === 0 && s.delays[1] === 0);
+  await check.keys("back");
+
+  places = await tv.js(PLACES);
+  check.ok("and goes back up without it", places[2] < 380, places);
+  await tv.js("NuvigoTV.second.setDelay(4000); 0");
+  await still(3);
+  await see("a later second one shows the line from before", (s) => s.main === ENGLISH[3] && s.second.startsWith("お前"));
+  await tv.js("NuvigoTV.second.setDelay(-2500); 0");
+  await still(3, 1.8);
+  await see("an earlier one shows the next", (s) => s.main === ENGLISH[3] && s.second.startsWith("Hello"));
+  await check.set({ second: false });
+  await see("it can be switched off", (s) => !s.track);
+  await check.set({ second: true });
+  await see("the track and its delay are kept", (s) => s.second.startsWith("Hello") && s.delays[1] === -2500);
+  await tv.js("NuvigoTV.second.setDelay(0); 0");
+
+  // Back to Japanese as the main one.
+  await main("ja");
+  await see("Japanese is the main one again", (s) => s.main.startsWith("食べ") || s.main.startsWith("Hello"));
+  await check.line(3);
+  await check.keys("up");
+  await see("Up opens the main one", (s) => s.open && s.word === "食べられなかった");
+  await check.keys("ok");
+}
+
 const archives = Object.fromEntries(DICTIONARIES.map(({ id, zip }) => [`/dictionaries/${id}.zip`, zip]));
 
 /** What each part starts with. */
@@ -831,6 +947,8 @@ const starts = {
   running: { subtitles: "lines.ass" },
   two: { more: [["english.srt", "eng"], ["other.srt", "eng"], ["empty.srt", "fre"]] },
   twoass: { subtitles: "lines.ass", more: [["english.srt", "eng"]] },
+  menu: { more: [["english.srt", "eng"], ["other.srt", "eng"]] },
+  menuass: { subtitles: "lines.ass", more: [["english.srt", "eng"]] },
   twofile: { subtitles: null, more: [["english.srt", "eng"]], dictionary: false, before: INSIDE.replace(/\];\n/, `, { index: 3, type: "TEXT", extra_info: '{"track_num":"1","track_lang":"eng","subtitle_type":"-1","fourCC":"text/plain"}' }];\n`) },
   jumps: { dictionary: false },
   inside: { subtitles: null, before: INSIDE },

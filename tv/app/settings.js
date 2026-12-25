@@ -20,7 +20,7 @@
     { group: "Two subtitles", when: () => !study.android },
     { key: "second", title: "Second subtitle", about: "The same line in another language, at the other end of the picture", values: yes, when: () => !study.android },
     { key: "secondLanguage", title: "Its language", values: [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]], when: () => study.settings.second },
-    { key: "original", title: "Original subtitle", about: "The second one takes the other place", values: [["bottom", "At the bottom"], ["top", "At the top"]], when: () => study.settings.second },
+    { key: "original", title: "Main subtitle", about: "The second one takes the other place", values: [["bottom", "At the bottom"], ["top", "At the top"]], when: () => study.settings.second },
     { id: "track", title: "Another version", about: () => study.second.title || "There is none in this language for this video", act: () => study.nextSecond(), when: () => study.settings.second && study.inPlayer() },
     { group: "Popup" },
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
@@ -40,7 +40,7 @@
     // What the popup shows is kept with each word.
     for (const line of study.lines ?? []) for (const token of line.tokens ?? []) token.html = undefined;
     if (key === "pointer") study.pointerChanged?.();
-    if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.();
+    if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.(key);
   };
 
   // ---- The pages ----
@@ -124,7 +124,7 @@
   const idOf = (option) => option.key ?? option.id ?? option.action;
   const rows = () => pages[view.page]();
 
-  const named = (option) => option.values.find(([value]) => value === study.settings[option.key])?.[1] ?? "";
+  const named = (option) => option.values.find(([value]) => value === study.settings[option.key])?.[1] ?? (option.key === "secondLanguage" ? new Intl.DisplayNames(["en"], { type: "language" }).of(study.settings.secondLanguage) : "");
   const next = (option, step = 1) => {
     const at = option.values.findIndex(([value]) => value === study.settings[option.key]);
     const count = option.values.length;
