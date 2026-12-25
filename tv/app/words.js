@@ -490,10 +490,11 @@
     const head = kana || !view.reading ? said || escape(reading) : escape(view.word);
     const often = view.frequencies.map((f) => chip(`${escape(f.list)} <b>${f.number.toLocaleString("en-US")}</b>`, "frequency")).join("");
     const listed = view.parts;
+    const alone = listed.length === 1 && !view.shorter;
     return (
       `<section><header><div>${above ? `<span class="reading" ${tongue()}>${above}</span>` : ""}<b ${tongue()}${kana || !view.reading ? ' class="reading"' : ""}>${head}</b></div>` +
       `${often ? `<span class="chips">${often}</span>` : ""}</header>` +
-      `${listed.map((part, i) => definition(part, view, { alone: listed.length === 1, top: !i })).join("")}</section>`
+      `${listed.map((part, i) => definition(part, view, { alone, top: !i })).join("")}</section>`
     );
   }
 
@@ -511,10 +512,13 @@
 
   function card(token) {
     if (token.html) return token.html;
-    const [main, ...rest] = token.entries;
+    const [main, ...all] = token.entries;
+    const shorter = all.filter((view) => view.shorter);
+    const rest = all.filter((view) => !view.shorter);
     const said = new Set(main.names ? [] : [gist(main)[0]]);
     const others = rest.filter((view) => view.names || (!said.has(gist(view)[0]) && said.add(gist(view)[0])));
-    return (token.html = entry(main) + others.slice(0, 3).map((view) => other(view, main)).join(""));
+    const inner = shorter.map((view) => (view.shorter === "entry" ? entry(view) : other(view, main))).join("");
+    return (token.html = entry(main) + inner + others.slice(0, shorter.length ? 2 : 3).map((view) => other(view, main)).join(""));
   }
 
   /** Where the text of a group is. The element around it can be larger. */

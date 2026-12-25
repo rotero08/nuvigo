@@ -803,5 +803,13 @@
 ["んだ","んだ","1 exp","",989700,["the expectation is that ...","the reason is that ...","the fact is that ..."]],
 ["のです","のです","exp","",999800,["the expectation is that ...","the reason is that ...","the fact is that ..."]],
 ["のだ","のだ","exp","",999700,["the expectation is that ...","the reason is that ...","the fact is that ..."]],
-["魔王","まおう","1 n","",-200,["Satan","the Devil","the Prince of Darkness"]]
+["魔王","まおう","1 n","",-200,["Satan","the Devil","the Prince of Darkness"]],
+ ["存分に", "ぞんぶんに", "1 adv", "", 0, ["to one's heart's content", "as much as one wants"]],
+ ["存分", "ぞんぶん", "1 adj-na adv n", "", 0, ["to one's heart's content", "as much as one wants"]],
+ ["一緒に", "いっしょに", "1 ⭐ adv", "", 100, ["together (with)", "at the same time"]],
+ ["一緒", "いっしょ", "1 ⭐ n vs", "vs", 200, ["together", "at the same time", "same"]],
+ ["持って来る", "もってくる", "1 vk", "vk", 0, ["to bring (an object)"]],
+ ["持つ", "もつ", "1 ⭐ v5t vt", "v5", 200, ["to hold (in one's hand)", "to possess"]],
+ ["上がる", "あがる", "1 ⭐ v5r vi", "v5", 200, ["to rise", "to go up"]],
+ ["上", "うえ", "1 ⭐ n", "", 200, ["above", "up"]]
 ]

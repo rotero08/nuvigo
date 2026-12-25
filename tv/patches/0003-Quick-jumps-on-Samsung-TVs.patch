@@ -8,6 +8,7 @@ three times as fast, and it reads just as far ahead. A TV on which playback
 stalls gets the large buffer for a day. A jump back that ends at a key picture
 near its start is asked for again, further back.
 ---
+ js/core/player/assRenderer.js                 | 52 +++++++++-
  js/core/player/avplayJumps.js                 | 74 ++++++++++++++
  js/core/player/avplayJumps.test.mjs           | 97 +++++++++++++++++++
  ...llerMethods-08-set-av-play-display-rect.js | 18 +++-
@@ -15,11 +16,96 @@ near its start is asked for again, further back.
  ...yerControllerMethods-10-seek-av-play-to.js | 38 +++++++-
  ...rScreenMethods-31-seek-playback-seconds.js |  3 +-
  .../playerScreenMethods-32-update-ui-tick.js  |  2 +-
+ scripts/test-tizen-avplay-ass-renderer.mjs    | 57 +++++++++++
  scripts/test-tizen-avplay-seek-sequencing.mjs | 24 +++++
- 8 files changed, 252 insertions(+), 11 deletions(-)
+ 10 files changed, 359 insertions(+), 13 deletions(-)
  create mode 100644 js/core/player/avplayJumps.js
  create mode 100644 js/core/player/avplayJumps.test.mjs
 
+diff --git a/js/core/player/assRenderer.js b/js/core/player/assRenderer.js
+index da901ef..1ddb9c4 100644
+--- a/js/core/player/assRenderer.js
++++ b/js/core/player/assRenderer.js
+@@ -73,6 +73,36 @@ export function createAssRenderer({
+   let savedCurrentTimeDescriptor;
+   let savedPausedDescriptor;
+   let bridgeCanPlayHandler = null;
++  let bridgeSeekedHandler = null;
++  let lastClockSeconds = 0;
++  let alignPending = false;
++
++  // ass.js goes forward through its lines, and only a "seeking" event takes it back. AVPlay says that when a
++  // jump begins, and can then land seconds before the place that it was asked for. The lines from there on
++  // would never be drawn. Setting the delay makes ass.js look for its place again.
++  const alignWithClock = () => {
++    if (!instance || destroyed || stale()) {
++      return;
++    }
++    try {
++      instance.delay = Number(instance.delay) || 0;
++    } catch (_) {
++      // Best effort: the next line is drawn when its time comes.
++    }
++  };
++
++  const noteClock = (seconds) => {
++    const wentBack = seconds < lastClockSeconds - 0.25;
++    lastClockSeconds = seconds;
++    if (!wentBack || alignPending) {
++      return;
++    }
++    alignPending = true;
++    Promise.resolve().then(() => {
++      alignPending = false;
++      alignWithClock();
++    });
++  };
+ 
+   const kickPlaybackFrameLoop = () => {
+     if (typeof video.dispatchEvent !== "function") {
+@@ -107,8 +137,10 @@ export function createAssRenderer({
+           configurable: true,
+           enumerable: false,
+           get() {
+-            const seconds = Number(getCurrentTime());
+-            return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
++            const value = Number(getCurrentTime());
++            const seconds = Number.isFinite(value) && value > 0 ? value : 0;
++            noteClock(seconds);
++            return seconds;
+           },
+           set() {
+             // Ignore external writes while bridging an external playback clock.
+@@ -120,6 +152,14 @@ export function createAssRenderer({
+         // Best effort: fall back to the native property if non-configurable.
+       }
+     }
++    if (
++      bridgedCurrentTime &&
++      !bridgeSeekedHandler &&
++      typeof video.addEventListener === "function"
++    ) {
++      bridgeSeekedHandler = alignWithClock;
++      video.addEventListener("seeked", bridgeSeekedHandler);
++    }
+     if (typeof isPaused === "function") {
+       try {
+         savedPausedDescriptor = Object.getOwnPropertyDescriptor(video, "paused");
+@@ -156,6 +196,14 @@ export function createAssRenderer({
+   };
+ 
+   const restoreVideoClockBridge = () => {
++    if (bridgeSeekedHandler) {
++      try {
++        video.removeEventListener?.("seeked", bridgeSeekedHandler);
++      } catch (_) {
++        // Best effort.
++      }
++      bridgeSeekedHandler = null;
++    }
+     if (bridgeCanPlayHandler) {
+       try {
+         video.removeEventListener?.("canplay", bridgeCanPlayHandler);
 diff --git a/js/core/player/avplayJumps.js b/js/core/player/avplayJumps.js
 new file mode 100644
 index 0000000..9287abc
@@ -376,6 +462,71 @@ index d9d8d9f..8a6b86c 100644
            this.publishPartyPlayback?.({ positionMs: targetMs });
          }
        }
+diff --git a/scripts/test-tizen-avplay-ass-renderer.mjs b/scripts/test-tizen-avplay-ass-renderer.mjs
+index 72838f7..e8b0ff0 100644
+--- a/scripts/test-tizen-avplay-ass-renderer.mjs
++++ b/scripts/test-tizen-avplay-ass-renderer.mjs
+@@ -321,3 +321,60 @@ test("applyAssSubtitleBody keeps native clock and existing rAF rules outside Tiz
+     assert.equal(options.isPaused, null, item.name);
+   }
+ });
++
++test("ass.js finds its place again where a jump back has really landed", async () => {
++  const { ASS: prevASS, ResizeObserver: prevResizeObserver } = globalThis;
++  const places = [];
++  globalThis.ResizeObserver = class {
++    observe() {}
++    disconnect() {}
++  };
++  globalThis.ASS = class {
++    constructor(body, video) {
++      this.video = video;
++    }
++    get delay() {
++      return 0.5;
++    }
++    set delay(value) {
++      places.push([value, this.video.currentTime]);
++    }
++    destroy() {}
++  };
++  try {
++    const { video } = createFakeVideoElement();
++    let seconds = 60;
++    const renderer = createAssRenderer({
++      body: VALID_ASS,
++      video,
++      container: createFakeContainer(),
++      getCurrentTime: () => seconds,
++      isPaused: () => true
++    });
++    assert.equal((await renderer.init()).ok, true);
++    assert.equal(video.currentTime, 60);
++
++    // It was asked for 50, and the place is known when the jump has ended.
++    seconds = 50;
++    video.dispatchEvent({ type: "seeking" });
++    seconds = 42;
++    video.dispatchEvent({ type: "seeked" });
++    assert.deepEqual(places.at(-1), [0.5, 42]);
++
++    // Without any event the clock itself tells it, once.
++    places.length = 0;
++    seconds = 30;
++    assert.equal(video.currentTime, 30);
++    assert.equal(video.currentTime, 30);
++    await Promise.resolve();
++    assert.deepEqual(places, [[0.5, 30]]);
++
++    renderer.destroy();
++    places.length = 0;
++    video.dispatchEvent({ type: "seeked" });
++    assert.deepEqual(places, []);
++  } finally {
++    globalThis.ASS = prevASS;
++    globalThis.ResizeObserver = prevResizeObserver;
++  }
++});
 diff --git a/scripts/test-tizen-avplay-seek-sequencing.mjs b/scripts/test-tizen-avplay-seek-sequencing.mjs
 index 1c0ed3d..581e4f6 100644
 --- a/scripts/test-tizen-avplay-seek-sequencing.mjs

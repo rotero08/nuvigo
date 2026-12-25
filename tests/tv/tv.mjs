@@ -47,9 +47,12 @@ function standIn(lgTv) {
     getCurrentTime: () => Math.round(now()),
     getDuration: () => tv.duration,
     seekTo(ms, done) {
-      tv.at = key(ms);
-      tv.since = Date.now();
-      setTimeout(() => done?.(), 30);
+      // The clock is still at the old place until the TV has got there.
+      setTimeout(() => {
+        tv.at = key(ms);
+        tv.since = Date.now();
+        done?.();
+      }, 120);
     },
     jumpForward: (ms) => (tv.at = key(now() + ms), tv.since = Date.now()),
     jumpBackward: (ms) => (tv.at = key(now() - ms), tv.since = Date.now()),

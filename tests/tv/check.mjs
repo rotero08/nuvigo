@@ -10,7 +10,7 @@ import path from "node:path";
 import { LG, Tv, sleep } from "./tv.mjs";
 import { KEY, TOKEN, anilistWeb, trackers } from "./trackers.mjs";
 import { DICTIONARIES, OTHERS } from "./dictionaries.mjs";
-import { CHINESE, CHROMIUM, ENGLISH, GERMAN, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
+import { CHINESE, CHROMIUM, ENGLISH, GERMAN, INSIDE, LINES, PICTURES, SHORTER, at, files, play, unpacked } from "./video.mjs";
 import { SERVICE, tvService } from "./service.mjs";
 
 const say = console.log.bind(console);
@@ -75,6 +75,7 @@ class Check {
   }
 }
 
+const EACH_LINE = (at(1) - at(0)) * 1000;
 const above = (s) => s.box && s.line && s.box.bottom <= s.line.top + 2 && s.box.top >= 0 && s.box.left >= 0 && s.box.right <= 1920;
 
 const parts = {
@@ -189,7 +190,7 @@ const parts = {
     // Nuvio draws it higher while its controls are there.
     const top = (where) => tv.js(`[...document.querySelectorAll("${where} .ASS-dialogue")].at(-1).getBoundingClientRect().top`);
     await tv.js(`NuvigoTV.player().setControlsVisible(true); __tv.speed = 1; __tv.at = ${(at(3) - 0.3) * 1000}; __tv.since = Date.now(); 0`);
-    await tv.until(`NuvigoTV.lines.at(-1).text.startsWith("食べ") && (__tv.speed = 0.04)`, 4, "the next line");
+    await tv.until(`NuvigoTV.lines.at(-1).text.startsWith("食べ") && Object.assign(__tv, { at: __tv.at + (Date.now() - __tv.since) * __tv.speed, since: Date.now(), speed: 0.04 })`, 4, "the next line");
     await sleep(300);
     const high = await top("#playerAssSubtitles");
     await tv.js("NuvigoTV.player().setControlsVisible(false); 0");
@@ -384,6 +385,59 @@ const parts = {
     await sleep(900);
     const seen = await now();
     check.ok("forward goes forward", seen >= 253 && seen < 263, seen);
+  },
+
+  /** A dictionary that has only the shorter word tells what it knows: 存分 for 存分に. */
+  async shorter(check) {
+    const { tv } = check;
+    const sections = () => tv.js(`[...document.querySelectorAll(".nuvigo-popup section")].map((n) => [n.querySelector("header b").textContent, [...n.querySelectorAll(".dictionary")].map((d) => d.textContent).join("+")].join(": ")).join(" | ")`);
+    const others = () => tv.js(`[...document.querySelectorAll(".nuvigo-popup .other b")].map((n) => n.textContent).join("|")`);
+    const wanted = [
+      ["存分に", "存分に: JMdict | 存分: 見本国語辞典", "", "思いのまま"],
+      ["一緒に", "一緒に: JMdict+見本国語辞典", "一緒", "ともに"],
+      ["持って来る", "持って来る: JMdict | 持つ: 見本国語辞典", "", "手に取る"],
+    ];
+    for (const [i, [word, entries, lines, text]] of wanted.entries()) {
+      await check.line(i, 0.3, SHORTER);
+      await check.keys("up");
+      const seen = await check.see(`${word} is one word`, (s) => s.word === word && s.popup.includes(text));
+      check.ok(`${word} with what each dictionary has`, (await sections()) === entries, await sections());
+      check.ok(`and ${lines || "nothing"} in a line`, (await others()) === lines, await others());
+      check.ok("the popup fits", above(seen) && !seen.scrolls, seen);
+      if (!i) await tv.picture("shorter");
+    }
+    // 上 is read in another way in 上がる, so it is no part of it.
+    await check.line(3, 0.3, SHORTER);
+    await check.keys("up right");
+    await check.see("上がる stays alone", (s) => s.word === "上がる");
+    check.ok("without 上", (await sections()) === "上がる: JMdict" && !(await others()).includes("上"), [await sections(), await others()]);
+    // With the bilingual one switched off there is still something to read.
+    await check.keys("ok");
+    await tv.js(`NuvigoTV.changeDictionaries((all) => all.map((d) => (d.id === "JMdict" ? { ...d, on: false } : d))).then(() => 0)`);
+    await check.line(1, 0.3, SHORTER);
+    await check.line(0, 0.3, SHORTER);
+    await check.keys("up");
+    await check.see("存分 stands for 存分に", (s) => s.word === "存分に" && s.popup.includes("思いのまま"));
+    check.ok("as the entry itself", (await sections()) === "存分: 見本国語辞典", await sections());
+  },
+
+  /** Styled subtitles after a jump back, with the remote and in one go. */
+  async back(check) {
+    const { tv } = check;
+    const drawn = () => tv.js(`[...document.querySelectorAll("#playerAssSubtitles .ASS-dialogue")].map((n) => n.textContent)`);
+    const go = (seconds) => tv.js(`(() => { const p = NuvigoTV.player(); p.setControlsVisible(false); p.suppressControlsForHiddenSeek(); p.seekPlaybackSeconds(${seconds}, { jump: true }); })()`);
+    await tv.js("__tv.speed = 1; 0");
+    for (const [from, to] of [[7, 0], [5, 3], [3, 1]]) {
+      await go(at(from) + 1);
+      await sleep(700);
+      check.ok(`line ${from} is there`, (await drawn()).some((text) => LINES[from].startsWith(text.slice(0, 4))), await drawn());
+      await go(at(to) + 0.5);
+      await sleep(700);
+      check.ok(`line ${to} is there after a jump back`, (await drawn()).some((text) => LINES[to].startsWith(text.slice(0, 4))), await drawn());
+      check.ok("and once", (await drawn()).length === 1, await drawn());
+    }
+    await sleep(EACH_LINE);
+    check.ok("the next line comes after it", (await drawn()).some((text) => LINES[2].startsWith(text.slice(0, 4))), await drawn());
   },
 
   /** The video goes on while words are looked up. */
@@ -1215,6 +1269,8 @@ const archives = Object.fromEntries([...DICTIONARIES, ...OTHERS].map(({ id, zip 
 const starts = {
   ass: { subtitles: "lines.ass" },
   running: { subtitles: "lines.ass" },
+  shorter: { subtitles: "shorter.srt" },
+  back: { subtitles: "lines.ass", dictionary: false },
   two: { more: [["english.srt", "eng"], ["other.srt", "eng"], ["empty.srt", "fre"]] },
   twoass: { subtitles: "lines.ass", more: [["english.srt", "eng"]] },
   menu: { more: [["english.srt", "eng"], ["other.srt", "eng"]] },

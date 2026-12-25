@@ -14,6 +14,8 @@
   const GAP = /[\s、。，．,.!?！？…‥「」『』（）()［］\[\]【】〈〉《》<>＜＞・:：;；"“”'‘’~〜～♪♫♬♡♥★☆→←—–―\-＝=／/|｜]/;
   const ALONE = /^[㐀-鿿々ァ-ヺー]{2,14}$/;
   const LONGEST = 14;
+  // What can follow a word without making another one of it: 存分に, 気になる, 意外と.
+  const JOINS = /^[にとがをのもでは]/;
   const SMALL = 64;
 
   const hiragana = (text) => text.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
@@ -474,7 +476,39 @@
       for (let end = size; end > 0; end = from[end].start) {
         const { start, length, words } = from[end];
         if (words === null) continue;
-        out.unshift({ text: line.slice(start, end), start, end, words, small: this.isSmall(line.slice(start, end), words) });
+        const small = this.isSmall(line.slice(start, end), words);
+        out.unshift({ text: line.slice(start, end), start, end, words, inner: words.length && !small ? this.inner(text, start, end, words[0], options.get(start)) : [], small });
+      }
+      return out;
+    }
+
+    /**
+     * The shorter words that it begins with, the longest first: 存分 for 存分に. `joined` is for those that are the same
+     * word with something after it. The others are only for a dictionary that does not have the whole one.
+     */
+    inner(text, start, end, first, byLength) {
+      const out = [];
+      if (first.name) return out;
+      const chinese = study.learned() === "zh";
+      const whole = hiragana(first.reading);
+      for (const length of [...byLength.keys()].filter((n) => n < end - start).sort((a, b) => b - a)) {
+        const piece = text.slice(start, start + length);
+        const kana = !KANJI.test(piece);
+        const joins = !chinese && JOINS.test(text.slice(start + length, end));
+        if (kana ? length < 3 : length < 2 && !joins) continue;
+        const word = [...byLength.get(length).values()]
+          .sort((a, b) => a.cost - b.cost)
+          .find((w) => {
+            if (w.name || w.classes & SMALL || w.entry === first.entry) return false;
+            if (w.own || chinese) return true;
+            // 上 is no part of 上がる, which is read in another way. The last kana of a verb changes: 持って来る and 持つ.
+            const reading = hiragana(w.reading);
+            return whole.startsWith(w.steps ? reading.slice(0, -1) || reading : reading);
+          });
+        if (!word) continue;
+        const joined = joins && !word.steps && !word.own && word.plain && length > (kana ? 3 : 0) && whole.startsWith(hiragana(word.reading) + text[start + length]);
+        out.push({ ...word, joined });
+        if (out.length === 4) break;
       }
       return out;
     }
@@ -550,6 +584,7 @@
       const both = numbers.filter((n) => n.kana && !n.highest);
       const kana = Boolean(word.kana) && KANJI.test(word.expression) && both.length > 0 && both.every((n) => !n.plain || n.kana < n.plain);
       return {
+        weight: word.weight ?? 0,
         word: word.expression,
         reading: word.reading === word.expression ? "" : word.reading,
         kana,
@@ -568,8 +603,32 @@
       const words = token.words.filter((w) => w.name || w.own || (!seen.has(w.entry) && seen.add(w.entry)));
       // Words that only sound the same are not listed after one that is written like this.
       const same = words.filter((w) => w.name || !words[0] || (w.cost < words[0].cost + 7 && (w.plain || !words[0].plain)));
-      const views = await Promise.all(same.slice(0, 6).map((word) => this.view(word)));
-      return views.filter((view) => view.names || view.parts.length);
+      const views = (await Promise.all(same.slice(0, 6).map((word) => this.view(word)))).filter((view) => view.names || view.parts.length);
+      return this.complete(token, same, views);
+    }
+
+    /**
+     * Not every dictionary has the same words: one has 存分に and another only 存分. Each one that says nothing about the
+     * first word tells what it has about a shorter one, as an entry of its own (`shorter` is "entry"). A word that only has
+     * に or と after it is named in any case.
+     */
+    async complete(token, words, views) {
+      const [first] = views;
+      if (first?.names) return views;
+      const missing = new Set(this.using.words.map((d) => d.id).filter((id) => !first?.parts.some((part) => part.id === id)));
+      // In a language with spaces the shorter words are among the others already: the verb of a phrase.
+      const spaced = study.language().spaced;
+      const inner = spaced ? views.slice(1).filter((view) => view.weight < first.weight) : await Promise.all((token.inner ?? []).filter((word) => missing.size || word.joined).map(async (word) => ({ ...(await this.view(word)), joined: word.joined })));
+      const added = [];
+      for (const view of inner) {
+        const parts = view.parts.filter((part) => missing.has(part.id));
+        for (const part of parts) missing.delete(part.id);
+        if (parts.length) added.push({ ...view, parts, shorter: "entry" });
+        else if (!spaced && view.joined && view.parts.length) added.push({ ...view, shorter: "line" });
+      }
+      if (!added.length) return views;
+      if (!first) return added.map((view, i) => (i ? view : { ...view, shorter: "" }));
+      return [first, ...added, ...views.slice(1).filter((view) => !added.some((a) => a.word === view.word && a.reading === view.reading))];
     }
   }
 
