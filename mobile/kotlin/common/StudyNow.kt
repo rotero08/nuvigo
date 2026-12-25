@@ -10,6 +10,9 @@ import kotlin.concurrent.Volatile
  * is text, and stop drawing it while the page does. Swift knows this as `StudyNow.shared`.
  */
 object StudyNow {
+    /** What Nuvio chooses subtitles by, as long as nobody has told it something else: the language that is learned. */
+    internal val LEARNED get() = studyKept("learned").ifEmpty { "ja" }
+
     /** Any thread may say it. */
     @Volatile
     var text: String = ""

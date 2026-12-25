@@ -180,6 +180,7 @@ internal class Study(val settings: Boolean) {
 
     /** Nuvio chooses subtitles in the language that is learned, unless somebody has told it to take another one. */
     private fun prefer(before: String, now: String) {
+        studyKeep("learned", now)
         PlayerSettingsRepository.ensureLoaded()
         val current = normalizeLanguageCode(PlayerSettingsRepository.uiState.value.preferredSubtitleLanguage)
         if (current == null || current == "none" || current == normalizeLanguageCode(before)) PlayerSettingsRepository.setPreferredSubtitleLanguage(now)

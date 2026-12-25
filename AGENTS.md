@@ -140,7 +140,7 @@ kotlinc android/tv/kotlin/StudyLines.kt tests/android/lines/Lines.kt -include-ru
 node tests/android/tv.mjs                    # Nuvio's real player on a virtual or real Android TV, through adb
 ```
 
-Building needs about 10 GB of memory, so it happens on GitHub. `.github/workflows/android.yml` builds it, tries the shrunk build on a virtual TV with the real AnkiDroid, and on `main` publishes the release `android-tv`, whose title is the version. Push to the branch `android` to try something without a release: no failure there sends an email.
+Building needs about 9 GB of memory, with the options that stand under the phone version. `.github/workflows/android.yml` builds it, tries the shrunk build on a virtual TV with the real AnkiDroid, and on `main` publishes the release `android-tv`, whose title is the version. Push to the branch `android` to try something without a release: no failure there sends an email.
 
 To find a mistake, a virtual TV on this computer is much quicker. It needs 5 GB of free memory, starts as in `tests/android/emulator.sh`, and takes the test build that a run on GitHub leaves behind (`gh run download`). A changed page from `android/build.py page FOLDER` can be put into that build, which is then signed with any key.
 
@@ -153,6 +153,28 @@ What Android does and the source does not tell at once:
 - The study tools find the player some milliseconds after their scripts have run. `stage.js` says "loaded" only then, because Kotlin opens a page of the settings right after it.
 - A web view saves `localStorage` some seconds later. An app that is ended before that forgets the last change.
 - `input keyevent` cannot hold a key on every Android, so the test build holds OK itself (`StudyCheckActivity.kt`).
+
+## The phone version
+
+`mobile/` makes Nuvigo for Android phones, iPhones and iPads out of Nuvio's mobile app (NuvioMedia/NuvioMobile, Kotlin and Compose for both systems). Our part is the page of the Android TV version, with `mobile/app/touch.js` for fingers, so a change in `tv/app/` or `android/app/` changes this one, too. In those files `study.phone` says that there is no remote.
+
+- Over the video the page is only looked at. It says where its fingers belong (`zones`), and `studyTouches` hands those over. Settings are the same page in a window that is touched (`StudyWindow.kt`).
+- `mobile/kotlin/common/` is for both systems, with `StudyPage.kt` as what each of them has to bring. `build.py` takes `StudyLines.kt` and `StudyAnki.kt` from `android/tv/kotlin/`, puts everything together, and draws Nuvio's icons anew with our mark, in each of its colours.
+- `mobile/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version.
+
+```sh
+node tests/mobile/page.mjs                   # the page in a browser of a phone's size, half a minute
+python3 mobile/build.py app FOLDER --check   # then ./gradlew :androidApp:assembleFullBenchmark in it
+node tests/mobile/phone.mjs                  # Nuvio's real player on a virtual or real Android phone, through adb
+```
+
+`.github/workflows/mobile.yml` builds both, tries the shrunk Android build on a virtual phone, and publishes the release `phones` with `altstore.json`, from which AltStore and SideStore update iPhones. Push to the branch `try-phones` to try something without a release. An iPhone app can only be built on a Mac, which GitHub has.
+
+The Android builds fit into 9 GB of memory with few workers and one process: `--no-daemon --max-workers=4 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1536m"`.
+
+- Nuvio has two players on Android, ExoPlayer with libass and mpv, and mpv on iPhones. `StudyExtractor.kt` keeps the lines of all tracks for the first, and `StudyNow.kt` hears the shown line of all of them.
+- Styled subtitles give nothing to the player's own output, as libass draws them. Our reader around its parser writes the line down first.
+- A page of an iPhone's app cannot read other servers, so `StudyPage.ios.kt` answers `/away?ADDRESS` for the downloads.
 
 ## Rules
 

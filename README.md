@@ -100,6 +100,20 @@ There is also a version for TVs, boxes and sticks with Android TV, Google TV or 
 
 It tells you when there is an update here. Fire TV sticks with Vega OS, like the 4K Select, cannot run Android apps. So far it has only been tried on a virtual TV. If something is off on yours, please open an [issue](https://github.com/rotero08/nuvigo/issues).
 
+## On phones
+
+The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
+
+**Android**: install [Nuvigo-Android-arm64-v8a.apk](https://github.com/rotero08/nuvigo/releases/download/phones/Nuvigo-Android-arm64-v8a.apk), which fits nearly every phone. For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) as well and switch on *Make cards*. The app tells you when there is an update here.
+
+**iPhone and iPad**: Apple allows apps from outside of its store only through a tool like [AltStore](https://altstore.io) or [SideStore](https://sidestore.io). Add this source there, and it installs Nuvigo and keeps it up to date:
+
+```
+https://github.com/rotero08/nuvigo/releases/download/phones/altstore.json
+```
+
+There are no Anki cards on an iPhone yet. The app has only been tried on a virtual Android phone so far, so please open an [issue](https://github.com/rotero08/nuvigo/issues) if something is off on yours.
+
 ## Settings
 
 Open them with the gear in the player or `Ctrl+,`, where the picture shows each change at once, or under **Study tools** in the app's settings.

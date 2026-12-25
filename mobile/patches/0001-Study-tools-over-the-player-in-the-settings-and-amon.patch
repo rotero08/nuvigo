@@ -16,6 +16,7 @@ Subject: [PATCH] Study tools over the player, in the settings and among the
  .../app/features/player/PlayerControls.kt     |  3 +++
  .../player/PlayerScreenRuntimeEffects.kt      |  2 ++
  .../features/player/PlayerScreenRuntimeUi.kt  |  7 +++++++
+ .../player/PlayerSettingsRepository.kt        |  9 ++++----
  .../app/features/settings/SettingsRootPage.kt |  3 +++
  .../settings/TrackingProviderCards.kt         | 20 +++++++++++++++++-
  .../features/settings/TrackingSettingsPage.kt |  3 +++
@@ -23,7 +24,7 @@ Subject: [PATCH] Study tools over the player, in the settings and among the
  .../app/features/player/PlayerEngine.ios.kt   |  3 ++-
  iosApp/iosApp/Info.plist                      |  1 +
  iosApp/iosApp/Player/MPVPlayerBridge.swift    |  9 +++++---
- 18 files changed, 85 insertions(+), 21 deletions(-)
+ 19 files changed, 90 insertions(+), 25 deletions(-)
 
 diff --git a/androidApp/src/main/AndroidManifest.xml b/androidApp/src/main/AndroidManifest.xml
 index a73b22a..c123529 100644
@@ -316,6 +317,54 @@ index c598435..7dc0db7 100644
          AnimatedVisibility(
              visible = playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked && fold == null,
              enter = fadeIn(animationSpec = tween(durationMillis = 220)),
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt
+index 15206cf..ba1f7b8 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt
+@@ -5,6 +5,7 @@ import com.nuvio.app.features.player.skip.AutoSkipSegmentType
+ import com.nuvio.app.features.player.skip.NextEpisodeThresholdMode
+ import com.nuvio.app.features.streams.StreamAutoPlayMode
+ import com.nuvio.app.features.streams.StreamAutoPlaySource
++import com.nuvio.app.nuvigo.StudyNow
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+@@ -48,7 +49,7 @@ data class PlayerSettingsUiState(
+     val externalPlayerId: String? = ExternalPlayerPlatform.defaultPlayerId(),
+     val preferredAudioLanguage: String = AudioLanguageOption.DEVICE,
+     val secondaryPreferredAudioLanguage: String? = null,
+-    val preferredSubtitleLanguage: String = SubtitleLanguageOption.NONE,
++    val preferredSubtitleLanguage: String = StudyNow.LEARNED,
+     val secondaryPreferredSubtitleLanguage: String? = null,
+     val subtitleStyle: SubtitleStyleState = SubtitleStyleState.DEFAULT,
+     val streamReuseLastLinkEnabled: Boolean = false,
+@@ -163,7 +164,7 @@ object PlayerSettingsRepository {
+     private var externalPlayerId: String? = ExternalPlayerPlatform.defaultPlayerId()
+     private var preferredAudioLanguage = AudioLanguageOption.DEVICE
+     private var secondaryPreferredAudioLanguage: String? = null
+-    private var preferredSubtitleLanguage = SubtitleLanguageOption.NONE
++    private var preferredSubtitleLanguage = StudyNow.LEARNED
+     private var secondaryPreferredSubtitleLanguage: String? = null
+     private var subtitleStyle = SubtitleStyleState.DEFAULT
+     private var streamReuseLastLinkEnabled = false
+@@ -265,7 +266,7 @@ object PlayerSettingsRepository {
+         externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
+         preferredAudioLanguage = AudioLanguageOption.DEVICE
+         secondaryPreferredAudioLanguage = null
+-        preferredSubtitleLanguage = SubtitleLanguageOption.NONE
++        preferredSubtitleLanguage = StudyNow.LEARNED
+         secondaryPreferredSubtitleLanguage = null
+         subtitleStyle = SubtitleStyleState.DEFAULT
+         streamReuseLastLinkEnabled = false
+@@ -369,7 +370,7 @@ object PlayerSettingsRepository {
+             normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredAudioLanguage())
+         preferredSubtitleLanguage =
+             normalizeLanguageCode(PlayerSettingsStorage.loadPreferredSubtitleLanguage())
+-                ?: SubtitleLanguageOption.NONE
++                ?: StudyNow.LEARNED
+         secondaryPreferredSubtitleLanguage =
+             normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredSubtitleLanguage())
+         subtitleStyle = SubtitleStyleState(
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
 index 6b434ac..6999bb8 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
