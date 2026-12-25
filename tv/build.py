@@ -175,11 +175,14 @@ def version(tag, number):
 # ---- The package ----
 
 
+LIMIT = "--test-timeout=60000"  # one of Nuvio 1.8.2, for the buffer on webOS, never ends in one of eight runs
+
+
 def tests(folder, tag):
     """Nuvio's own tests, with those that our patches bring."""
     groups = {"js": ["js/**/*.test.mjs"], "scripts": ["scripts/test-*.{mjs,cjs}"]}
     running = {
-        name: subprocess.Popen(["node", "--test", "--test-reporter=tap", *what], cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        name: subprocess.Popen(["node", "--test", "--test-reporter=tap", LIMIT, *what], cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         for name, what in groups.items()
     }
     failed = []
@@ -191,8 +194,8 @@ def tests(folder, tag):
             wrong = re.findall(r"^\s*not ok \d+ - (.*)", out, re.M) or [f"{name} ended with {process.returncode}"]
             # Some of them measure time and fail on a busy computer. What is really wrong fails again on its own.
             files = sorted(set(re.findall(r"^\s*location: '(.*?\.(?:mjs|cjs|js)):\d+:\d+'", out, re.M)))
-            again = files and subprocess.run(["node", "--test", "--test-concurrency=1", *files], cwd=folder, capture_output=True)
-            if again and not again.returncode:
+            alone = ["node", "--test", "--test-concurrency=1", LIMIT, *files]
+            if files and any(not subprocess.run(alone, cwd=folder, capture_output=True).returncode for _ in range(3)):
                 print(f"passed on their own: {'; '.join(dict.fromkeys(wrong))}", flush=True)
             else:
                 failed += wrong

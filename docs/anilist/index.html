@@ -1,8 +1,8 @@
 <!doctype html>
 <!--
   AniList sends people back to one fixed address after they have allowed an app, and this is Nuvigo's. It hands what
-  AniList says to the Nuvigo that asked: on the same computer, or on a TV in the same home. That one opens this page with
-  its own address (#to=192.168.1.20:8122/...). Nothing is sent anywhere else: what stands after a # stays in the browser.
+  AniList says to the Nuvigo that asked: on the same computer, on a TV in the same home, or the app on this phone. That one
+  opens this page with its own address (#to=192.168.1.20:8122/... or #to=app). Nothing is sent anywhere else: what stands after a # stays in the browser.
 -->
 <html lang="en">
 <head>
@@ -34,10 +34,11 @@ const show = (title, text, ...more) => {
   document.getElementById("text").textContent = text;
   document.getElementById("more").replaceChildren(...more);
 };
-const link = (text) => Object.assign(document.createElement("a"), { href: ASK, textContent: text });
+const link = (text, href = ASK) => Object.assign(document.createElement("a"), { href, textContent: text });
 
-/** An address on this computer or in the same home, and nothing else. */
+/** An address on this computer or in the same home, or the app on this phone, and nothing else. */
 function near(to) {
+  if (to === "app") return "nuvigo://anilist";
   const found = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{2,5})(\/[A-Za-z0-9/_-]{1,200})$/.exec(to ?? "");
   if (!found) return null;
   const [a, b, c, d, port] = found.slice(1, 6).map(Number);
@@ -60,8 +61,12 @@ if (said.has("to")) {
   } else show("This link does not work", "Press “Connect AniList” in Nuvigo again.");
 } else if (token) {
   const to = kept();
-  if (to) location.replace(`${to}#anilist=${encodeURIComponent(token)}`);
-  else {
+  if (to) {
+    const back = `${to}#anilist=${encodeURIComponent(token)}`;
+    // Some phones open an app only after a tap.
+    if (to.startsWith("nuvigo:")) show("Almost there", "Go back to Nuvigo, and it is connected.", link("Open Nuvigo", back));
+    location.replace(back);
+  } else {
     const box = Object.assign(document.createElement("textarea"), { value: token, readOnly: true });
     const copy = Object.assign(document.createElement("button"), { textContent: "Copy" });
     copy.onclick = () => {

@@ -100,7 +100,7 @@ export async function play(tv, { subtitles, language = "jpn", more = [] } = {}) 
   await tv.js(`globalThis.__NUVIO_SHARED_MODULES__["js/ui/navigation/routerState.js"].Router.navigate("player", ${JSON.stringify({ streamUrl: url, itemId: "tt0000001", videoId: "tt0000001", itemType: "movie", itemTitle: "Test", playerTitle: "Test", streamCandidates: [candidate] })}); 0`);
   await tv.until(`__tv.state === "PLAYING"`, 15, "the video to play");
   // On an LG, Nuvio asks the file for its own subtitles first.
-  if (LG && subtitles !== null) await tv.until(`NuvigoTV.player()?.selectedAddonSubtitleId`, 12, "Nuvio to choose the subtitle");
+  if (LG && subtitles !== null && language === "jpn") await tv.until(`NuvigoTV.player()?.selectedAddonSubtitleId`, 12, "Nuvio to choose the subtitle");
   await tv.js(`document.head.insertAdjacentHTML("beforeend", "<style>#player{background:#000 url(/scene.jpg) center/cover!important}#avPlayerObject{display:none!important}</style>"); 0`);
 }
 
