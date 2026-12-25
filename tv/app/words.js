@@ -35,7 +35,8 @@
   const watched = new Map();
 
   const GROUPS = ".ASS-dialogue, .player-html-subtitle-glyphs"; // what is drawn as one text
-  const boxes = () => ["playerHtmlSubtitles", "playerAssSubtitles"].map((id) => document.getElementById(id)).filter(Boolean);
+  const second = () => (study.second?.hasWords?.() ? study.second.node : null); // when only that one is Japanese
+  const boxes = () => [...["playerHtmlSubtitles", "playerAssSubtitles"].map((id) => document.getElementById(id)), second()].filter(Boolean);
   const shown = (box) => !box.classList.contains("hidden");
 
   /** The groups from top to bottom, where two of them are lines of one subtitle: files list either one first. */
@@ -97,9 +98,22 @@
 
   const seconds = () => Number(player?.getPlaybackCurrentSeconds?.()) || 0;
 
+  /** Lines belong to the subtitle that is chosen. With another one they are forgotten, except for one that is still there. */
+  let track = "";
+  function forget() {
+    const now = second() ? `second ${study.second.id}` : String(player?.getActiveSubtitleSelectionKey?.() ?? "");
+    if (now === track) return;
+    track = now;
+    const last = lines[lines.length - 1];
+    const stays = last && last.gone === undefined && last.box.isConnected && boxes().includes(last.box) && Boolean(second()) === (last.box === second()) && shown(last.box) && read(last.box).text === last.text;
+    lines.splice(0, lines.length - (stays ? 1 : 0));
+  }
+
   /** Keeps a line that has just been drawn, and looks its words up. */
   function remember(box) {
     if (!shown(box) || !dictionary) return;
+    forget();
+    if (second() && box !== second()) return;
     const { text } = read(box);
     const last = lines[lines.length - 1];
     const now = seconds();
@@ -179,6 +193,7 @@
 
   /** The line on the screen, or the one that was there just now. */
   function current() {
+    forget();
     const last = lines[lines.length - 1];
     if (!last || (last.tokens && !last.tokens.length)) return null;
     return recent(last) ? last : null;
@@ -186,7 +201,10 @@
   const recent = (line) => Boolean(line) && (line.gone === undefined || Math.abs(seconds() - line.gone) < RECENT);
 
   /** There is a line, but no dictionary to look it up in. */
-  const empty = () => Boolean(dictionary) && !dictionary.using.main && recent(lines[lines.length - 1]);
+  function empty() {
+    forget();
+    return Boolean(dictionary) && !dictionary.using.main && recent(lines[lines.length - 1]);
+  }
 
   /** The first times that somebody wants to look up a word without a dictionary, they see how to get one. */
   function explain() {
@@ -237,6 +255,7 @@
     state.popup = make("div", "nuvigo-popup", state.layer);
     state.popup.dataset.size = study.settings.size;
     document.documentElement.classList.add("nuvigo-choosing");
+    document.documentElement.classList.toggle("nuvigo-in-second", line.box === second());
     // The subtitle is higher while the controls are there.
     if (player.controlsVisible) settle();
     show(line, at);
@@ -352,7 +371,7 @@
     const before = state.paused;
     Object.assign(state, { open: false, line: null, layer: null, popup: null, copy: null, words: null, at: 0 });
     layer?.remove();
-    document.documentElement.classList.remove("nuvigo-choosing", "nuvigo-live");
+    document.documentElement.classList.remove("nuvigo-choosing", "nuvigo-live", "nuvigo-in-second");
     if (!inPlayer()) return;
     if (resume) {
       if (study.settings.pause && study.settings.again && line) again(line);
