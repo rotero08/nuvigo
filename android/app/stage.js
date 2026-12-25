@@ -49,7 +49,7 @@
   };
   let video = null; // its names, for tracking.js
   // `android`: the study tools leave out what Android cannot do yet.
-  globalThis.NuvigoTV = { android: true, watching: () => video && { ...video, position: seconds(), speed: clock.speed } };
+  globalThis.NuvigoTV = { android: true, phone: globalThis.NuvigoKind?.phone, watching: () => video && { ...video, position: seconds(), speed: clock.speed } };
 
   /** A QR code: Kotlin says which squares are black. */
   function drawCode(canvas, text, size) {
@@ -91,7 +91,7 @@
     if (!study?.inPlayer?.()) return;
     const open = Boolean(study.state?.open || study.panel?.isOpen?.() || study.addOpen?.());
     const words = Boolean(study.ready && !open && (study.current() || (study.empty() && Number(study.settings.explained ?? 0) < 3)));
-    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, first: Boolean(study.second?.drawsFirst?.()), log: study.settings.trackButton, button: study.settings.button };
+    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, first: Boolean(study.second?.drawsFirst?.()), log: study.settings.trackButton, button: study.settings.button, zones: study.zones?.() };
     const accounts = JSON.stringify(study.connections?.() ?? null);
     if (accounts !== connected) tell("accounts", JSON.parse((connected = accounts)));
     const text = JSON.stringify(now);

@@ -1,11 +1,11 @@
-# Starts a virtual Android TV and leaves `adb` ready for it. To be sourced; needs $ANDROID_HOME, as on GitHub's Linux.
+# Starts a virtual Android TV, or the device that $IMAGE and $DEVICE name, and leaves `adb` ready for it. To be sourced; needs $ANDROID_HOME, as on GitHub's Linux.
 mkdir -p out "$HOME/.android" "$HOME/avd"
 export ANDROID_AVD_HOME=$HOME/avd PATH=$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-image="system-images;android-34;android-tv;x86"
+image=${IMAGE:-system-images;android-34;android-tv;x86}
 yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$image" > out/sdk.txt 2>&1
-echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n tv -k "$image" -d tv_1080p --force > /dev/null
+echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n tv -k "$image" -d "${DEVICE:-tv_1080p}" --force > /dev/null
 adb start-server # makes the key that the emulator lets in, which has to be there before it starts
 emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 3072 > out/emulator.txt 2>&1 &
-timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done' || { echo "the TV does not start"; adb devices; exit 1; }
+timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done' || { echo "it does not start"; adb devices; exit 1; }

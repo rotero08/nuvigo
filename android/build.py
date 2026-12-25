@@ -31,12 +31,12 @@ def page(folder):
         shutil.copy(HERE / "app" / file, folder / file)
 
 
-def source(folder, address, tag, patches):
+def source(folder, address, tag, patches, written_for=WRITTEN_FOR):
     if not (folder / ".git").exists():
         folder.mkdir(parents=True, exist_ok=True)
         tv.run("git", "init", "-q", cwd=folder)
         tv.run("git", "remote", "add", "origin", address, cwd=folder)
-    for wanted in {tag, WRITTEN_FOR}:
+    for wanted in {tag, written_for}:
         tv.run("git", "fetch", "-q", "--depth", "1", "origin", f"+refs/tags/{wanted}:refs/tags/{wanted}", cwd=folder)
     subprocess.run(["git", "am", "--abort"], cwd=folder, capture_output=True)
     tv.run("git", "checkout", "-qf", "--detach", f"refs/tags/{tag}", cwd=folder)

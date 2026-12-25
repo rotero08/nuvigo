@@ -1273,14 +1273,14 @@ for (const name of wanted) if (!parts[name]) throw new Error(`there is no part $
 const SAMSUNG = ["jumps", "inside", "twofile", "links"];
 const names = wanted.length ? wanted : Object.keys(parts).filter((name) => !LG || !SAMSUNG.includes(name));
 // Two at a time, and the one that measures time alone.
-const queue = names.filter((n) => !["speed", "phone", "adding"].includes(n));
+const SERVICE_PARTS = ["phone", "adding", "tracking", "services"]; // they need the TV's service, and there is one port for it
+const queue = names.filter((n) => n !== "speed" && !SERVICE_PARTS.includes(n));
 let right = true;
 const work = async () => {
   for (let name = queue.shift(); name; name = queue.shift()) right = (await run(name)) && right;
 };
-// These two need the TV's service, and there is one port for it.
 const service = async () => {
-  for (const name of ["phone", "adding"]) if (names.includes(name)) right = (await run(name)) && right;
+  for (const name of SERVICE_PARTS) if (names.includes(name)) right = (await run(name)) && right;
 };
 await Promise.all([work(), service().then(work)]);
 if (names.includes("speed")) right = (await run("speed")) && right;
