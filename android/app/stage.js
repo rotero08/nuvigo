@@ -8,6 +8,7 @@
   const tell = (name, value = null) => globalThis.NuvigoApp?.tell(name, JSON.stringify(value));
   const clock = { at: 0, since: performance.now(), playing: false, speed: 1 };
   const box = document.getElementById("playerHtmlSubtitles");
+  let track = "";
   const seconds = () => (clock.at + (clock.playing ? (performance.now() - clock.since) * clock.speed : 0)) / 1000;
 
   // ---- The player, as far as the study tools know it ----
@@ -15,6 +16,7 @@
   const player = {
     controlsVisible: false,
     getPlaybackCurrentSeconds: seconds,
+    getActiveSubtitleSelectionKey: () => track,
     getPlaybackControlPaused: () => !clock.playing,
     togglePause() {
       clock.at = seconds() * 1000;
@@ -100,6 +102,11 @@
         cue.append(glyphs);
         box.append(cue);
       }
+      setTimeout(state);
+    },
+    /** Which subtitle is chosen. Lines from before belong to another one. */
+    track(name) {
+      track = name;
       setTimeout(state);
     },
     /** Where the video is, in milliseconds, and whether it plays. */

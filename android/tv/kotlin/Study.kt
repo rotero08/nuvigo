@@ -94,6 +94,7 @@ internal class Study(private val context: Context) {
     }
 
     fun line(text: String) = run("Nuvigo.line(${JSONObject.quote(text)})")
+    fun track(name: String) = run("Nuvigo.track(${JSONObject.quote(name)})")
     fun clock(ms: Long, playing: Boolean, speed: Float) = run("Nuvigo.clock($ms,$playing,$speed)")
     fun settings() = run("Nuvigo.settings('main')")
 

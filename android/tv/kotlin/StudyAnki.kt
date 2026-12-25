@@ -32,6 +32,9 @@ internal class StudyAnki(private val context: Context) {
     private fun state(): JSONObject {
         val answer = JSONObject().put("installed", installed()).put("allowed", allowed())
         if (!installed() || !allowed()) return answer
+        // It has no collection before its first steps are done, and no way to say so.
+        val ready = runCatching { resolver.query(uri("decks"), arrayOf("deck_name"), null, null, null)?.use { it.count > 0 } }.getOrNull()
+        if (ready != true) error("Open AnkiDroid and finish its first steps")
         val decks = JSONArray()
         rows("decks", "deck_name") { decks.put(it.getString(0)) }
         val notes = JSONArray()
