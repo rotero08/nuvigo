@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  Adds Nuvigo's source to SideStore or Feather, which install apps on an iPhone and keep them up to date. A README on
+  GitHub cannot have their links, so it leads here, with the name of the one behind a #. Nothing is loaded or sent.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Nuvigo on an iPhone or iPad</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 620px; padding: 48px 18px; background: #111113; color: #f2f2f4; font: 16px/1.5 system-ui, sans-serif; }
+h1 { margin: 0 0 8px; font-size: 24px; }
+p { margin: 0 0 16px; color: #a9a9b0; }
+p a { color: inherit; }
+.button { display: block; width: fit-content; margin-bottom: 12px; padding: 12px 22px; border-radius: 12px; background: #2a2a30; color: #f2f2f4; font-weight: 600; text-decoration: none; }
+.button.chosen { background: #f5f5f5; color: #111; }
+code { display: block; margin-top: 8px; padding: 12px; border: 1px solid #3a3a41; border-radius: 12px; background: #1b1b1f; font: 13px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
+</style>
+</head>
+<body>
+<h1>Nuvigo on an iPhone or iPad</h1>
+<p>Open this page there, and choose the app that you have. It asks whether to add the source, and then has Nuvigo and its updates.</p>
+<a class="button" id="altstore">Add to AltStore</a>
+<a class="button" id="sidestore">Add to SideStore</a>
+<a class="button" id="feather">Add to Feather</a>
+<p>None of them yet? Start with <a href="https://altstore.io">AltStore</a> or <a href="https://sidestore.io">SideStore</a>. <a href="https://github.com/claration/Feather">Feather</a> needs a certificate of your own.</p>
+<p>If nothing opens, add this address in the app, under its sources:<code id="source"></code></p>
+<script>
+"use strict";
+const SOURCE = "https://github.com/rotero08/nuvigo/releases/download/phones/altstore.json";
+const LINKS = {
+  altstore: `altstore://source?url=${encodeURIComponent(SOURCE)}`,
+  sidestore: `sidestore://source?url=${encodeURIComponent(SOURCE)}`,
+  feather: `feather://source/${SOURCE}`,
+};
+document.getElementById("source").textContent = SOURCE;
+const chosen = location.hash.slice(1);
+for (const [name, link] of Object.entries(LINKS)) {
+  const button = document.getElementById(name);
+  button.href = link;
+  button.classList.toggle("chosen", name === chosen || !Object.hasOwn(LINKS, chosen));
+}
+if (Object.hasOwn(LINKS, chosen) && /iPhone|iPad|Macintosh/.test(navigator.userAgent)) location.href = LINKS[chosen];
+</script>
+</body>
+</html>
