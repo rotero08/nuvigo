@@ -143,7 +143,7 @@ def study(folder):
     head = f"Object.assign((globalThis.NuvigoTV ??= {{}}), {json.dumps(texts, ensure_ascii=False)});\n"
     # An own scope and an own try for each part: Nuvio always starts.
     (folder / "study.js").write_text(head + "\n".join((HERE / "app" / part).read_text() for part in PARTS))
-    for name in ["study.css", "words.svg", "log.svg"]:
+    for name in ["study.css", "words.svg", "log.svg", "anilist.svg"]:
         shutil.copy(HERE / "app" / name, folder)
     for code, name in {"ja": "japanese", "en": "english", "fr": "french", "de": "german", "es": "spanish"}.items():
         shutil.copy(ROOT / f"assets/deinflect/{name}.json", folder / f"forms-{code}.json")

@@ -20,7 +20,7 @@
   const seconds = () => Date.now() / 1000;
   const own = (key) => study.settings[key];
   /** The key or token, if this service is in use. NihongoTracker is only for Japanese. */
-  const keyOf = (service) => (service === NT ? own("trackLog") && study.learned() === "ja" && own("trackKey") : own("trackList") && own("trackToken")) || "";
+  const keyOf = (service) => (service === NT ? own("trackLog") && study.learned() === "ja" && own("trackKey") : own("trackToken")) || "";
   const connected = () => SERVICES.filter(keyOf);
 
   let kept = { viewings: {}, queue: [] };
@@ -462,32 +462,40 @@
     return accounts.get(key);
   }
   const { onOff } = study;
-  const away = (service, key) => ({ id: `off:${key}`, title: "Disconnect", about: "The key is taken off the TV", act: () => study.set(key, "") });
+  const connect = (service, about) => ({ id: `connect:${service}`, title: `Connect ${service}`, about, act: () => void study.showAccounts(service) });
+  const away = (service, key) => ({ id: `off:${service}`, title: `Disconnect ${service}`, about: "The key is taken off the TV", act: () => study.set(key, "") });
 
-  study.trackingRow = () => ({ id: "tracking", title: "Tracking", about: "Logs what you have watched in NihongoTracker and AniList", value: connected().length ? connected().join(", ") : "Off", to: "tracking" });
+  study.trackingRow = () => ({ id: "tracking", title: "Tracking", about: `${NT}, and when a video counts as watched`, value: keyOf(NT) ? "On" : "Off", to: "tracking" });
+  /** On a page of the study tools, and in Nuvio's own "Tracking" below its services. */
   study.trackingRows = () => {
-    const rows = [{ id: "connect", title: "Connect your account", about: `Send your ${study.anilistClient ? "keys" : "key"} from a phone or a computer`, act: () => void study.showAccounts() }];
+    const rows = [{ group: NT }];
+    if (study.learned() !== "ja") rows.push({ info: `${NT} is only for Japanese`, about: `You learn ${study.language().name} now` });
+    else if (!own("trackKey")) rows.push(connect(NT, "Logs what you have watched. You send your key from a phone or a computer"));
+    else {
+      rows.push({ info: account(NT), about: `If ${NT} imports your list from AniList, connect only one of the two here, or each episode counts twice there` }, { key: "trackLog", title: `Log in ${NT}`, values: onOff });
+      rows.push({ key: "trackTime", title: "Time in a log", about: "Pauses do not count as watched", values: [["watched", "Watched"], ["episode", "Whole episode"]] });
+      rows.push({ key: "trackSound", title: "Only with Japanese sound", values: onOff }, { key: "trackPrivate", title: "Private logs", about: "Others cannot see them", values: onOff }, away(NT, "trackKey"));
+    }
     rows.push(
-      { group: "When" },
+      { group: `When it counts, for ${NT} and AniList` },
       { key: "trackAt", title: "A video counts as watched", about: "Nuvio knows the outro of many episodes", values: [["outro", "At its outro"], ["percent", "At a percentage"]] },
       { key: "trackPercent", title: own("trackAt") === "outro" ? "If the outro is not known" : "At this percentage", values: [50, 60, 70, 75, 80, 85, 90, 95].map((n) => [n, `${n} %`]) },
       { key: "trackButton", title: "Button in the player", about: "Logs what you have watched so far, or the whole episode", values: onOff },
-      { group: NT },
     );
-    if (study.learned() !== "ja") rows.push({ info: "Only for Japanese", about: `You learn ${study.language().name} now` });
-    else {
-      rows.push({ info: account(NT) }, { key: "trackLog", title: `Log in ${NT}`, values: onOff }, { key: "trackTime", title: "Time in a log", about: "Pauses do not count as watched", values: [["watched", "Watched"], ["episode", "Whole episode"]] });
-      rows.push({ key: "trackSound", title: "Only with Japanese sound", values: onOff }, { key: "trackPrivate", title: "Private logs", about: "Others cannot see them", values: onOff });
-      if (own("trackKey")) rows.push(away(NT, "trackKey"));
-    }
-    rows.push({ group: AL });
-    if (!study.anilistClient && !own("trackToken")) rows.push({ info: "Comes with an update", about: "Nuvigo has no place at AniList yet" });
-    else {
-      rows.push({ info: account(AL), about: `Only anime. If ${NT} imports your list from AniList, use only one of the two here, or each episode counts twice there` }, { key: "trackList", title: "Update your list", values: onOff });
-      if (own("trackToken")) rows.push(away(AL, "trackToken"));
-    }
     if (kept.queue.length) rows.push({ group: "Waiting" }, { id: "again", title: "Send again", about: "Logs that did not reach a service yet", value: String(kept.queue.length), act: () => sendAgain() });
     return rows;
+  };
+  /** AniList is one of Nuvio's services, and this is what opens there. */
+  study.anilistRows = () =>
+    own("trackToken")
+      ? [{ info: account(AL), about: "Anime episodes that you finish are added to your list. Nothing is ever taken back there" }, away(AL, "trackToken")]
+      : [connect(AL, "You allow it on a phone or a computer")];
+  /** For the row of AniList among the services: whether it is connected, and what it says. */
+  study.anilistState = () => ({ on: Boolean(own("trackToken")), text: own("trackToken") ? account(AL) : "Add the anime episodes that you finish to your list" });
+  /** What is connected, and whose accounts that are when that is known already. */
+  study.connections = () => {
+    const state = (key) => ({ on: Boolean(key), text: accounts.get(key)?.startsWith("Connected") ? accounts.get(key) : "" });
+    return { anilist: state(own("trackToken")), nihongotracker: state(study.learned() === "ja" && own("trackKey")) };
   };
   const sendAgain = () => {
     told.clear();
@@ -512,21 +520,18 @@
   };
 
   /** Keys are too long for a remote, so they come from a phone or a computer. */
-  study.showAccounts = (after) =>
+  study.showAccounts = (service) =>
     study.showCode({
-      title: "Connect your account",
+      title: `Connect ${service}`,
       steps: [
         "Scan this code with your phone, or open <b class=\"nuvigo-address\">…</b> in a browser on a computer. It has to be in the same network as the TV.",
-        "The page there shows where to get your key, and sends it to the TV.",
+        service === AL ? "The page there leads to AniList, where you allow it, and sends the text from AniList to the TV." : "The page there shows where to get your key, and sends it to the TV.",
       ],
       html: study.accountsPage,
-      after,
       async answer(body, say) {
-        const state = () => ({ ok: true, japanese: study.learned() === "ja", client: study.anilistClient, nihongotracker: Boolean(own("trackKey")), anilist: Boolean(own("trackToken")) });
-        if (body.do === "hello") return say("Connected. Go on there."), state();
-        const service = { nihongotracker: NT, anilist: AL }[body.service];
+        if (body.do === "hello") return say("Connected. Go on there."), { ok: true, service: service === NT ? "nihongotracker" : "anilist" };
         const key = String(body.key ?? "").trim();
-        if (body.do !== "key" || !service || !/^[\x21-\x7e]{8,4000}$/.test(key)) return { error: "This is not a key" };
+        if (body.do !== "key" || !/^[\x21-\x7e]{8,4000}$/.test(key)) return { error: "This is not a key" };
         let name;
         try {
           name = await study.accountOf(service, key);
@@ -535,8 +540,9 @@
         }
         accounts.set(key, `Connected as ${name}`);
         study.set(service === NT ? "trackKey" : "trackToken", key);
+        study.redraw?.();
         say(`${service} is connected as ${name}.`);
-        return { ...state(), name };
+        return { ok: true, name };
       },
     });
 

@@ -175,7 +175,7 @@ const NEEDS: &[Need] = &[
         expects: "Nuvio's settings screen with the calls that ours take the place of, and everything that our pages there use from Nuvio, Compose and Kotlin. \
             `agent/build.sh --version TAG` compiles them against another Nuvio and says what does not fit",
         ours: "agent/src/study/agent/SettingsTransformer.java, agent/door/, agent/page/",
-        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ (SettingsScreen.kt, SettingsComponents.kt) and core/ui/",
+        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ (SettingsScreen.kt, SettingsComponents.kt, TrackingSettingsPage.kt) and core/ui/",
     },
     Need {
         name: "brand",
@@ -288,7 +288,7 @@ fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, by_settings:
         }
     }
     let screen = read(&format!("{SETTINGS}.class")).unwrap_or_default();
-    let calls = ["SaveableStateProvider", "SettingsSidebarItem", "settingsRootContent", "settingsSearchRootContent"];
+    let calls = ["SaveableStateProvider", "SettingsSidebarItem", "settingsRootContent", "settingsSearchRootContent", "trackingSettingsContent"];
     let mut gone: Vec<String> = calls.iter().filter(|call| !has(&screen, call)).map(|call| format!("the call of {call} in {SETTINGS}")).collect();
     // Only Nuvio's own part is looked at here. The agent compares all of it when Nuvio runs.
     let mut unlike = |used: &str| {
@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn what_is_missing_raises_its_flag() {
         let bridge = b"\x01\x00\x06create\x01\x00\x07dispose\x01\x00\x12subtitleTracksJson\x01\x00\x12setSubtitleVisible";
-        let screen = b"\x01\x00\x15SaveableStateProvider\x01\x00\x13SettingsSidebarItem\x01\x00\x13settingsRootContent\x01\x00\x19settingsSearchRootContent";
+        let screen = b"\x01\x00\x15SaveableStateProvider\x01\x00\x13SettingsSidebarItem\x01\x00\x13settingsRootContent\x01\x00\x19settingsSearchRootContent\x01\x00\x17trackingSettingsContent";
         let whole: &[(&str, &[u8])] = &[
             (BRIDGE, bridge),
             ("com/nuvio/app/features/settings/SettingsScreenKt.class", screen),

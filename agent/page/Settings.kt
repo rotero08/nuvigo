@@ -20,6 +20,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -48,10 +50,15 @@ private fun JsonObject.textOrNull(name: String): String? = this[name].text.ifBla
 @Immutable
 internal class Described(json: JsonObject) {
     val revision = json["revision"].number?.toLong() ?: 0
-    val pages = json["pages"].objects.map(::Page)
+    private val all = json["pages"].objects.map(::Page)
+
+    /** Those that "Study tools" lists. */
+    val pages = all.filter { !it.elsewhere }
     val markers = (json["markers"] as? JsonObject).orEmpty().mapValues { (_, list) -> list.objects.map(::Choice) }
     val jobs = json["jobs"].objects.map(::Job)
     val notices = json["notices"].objects.map(::Notice).filter { it.text.isNotBlank() }
+
+    fun page(id: String) = all.find { it.id == id }
 }
 
 @Immutable
@@ -60,6 +67,7 @@ internal class Page(json: JsonObject) {
     val title = json["title"].text
     val note = json.textOrNull("note")
     val icon = json["icon"].text
+    val elsewhere = json["elsewhere"].flag == true
     val groups = json["groups"].objects.map { Group(it["id"].text, it["title"].text, it.textOrNull("note"), it["items"].objects.map(::Item)) }
 }
 
@@ -161,6 +169,7 @@ internal object Settings {
     val problems = mutableStateMapOf<String, String>()
     private val changes = mutableStateMapOf<String, Change>()
     private var turn = 0
+    private val follower = Mutex()
     private val again = Channel<Unit>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -168,8 +177,11 @@ internal object Settings {
     fun value(item: Item): JsonElement = changes[item.id]?.value ?: item.value
     fun busy(id: String): Boolean = id in changes
 
-    /** Keeps up with the program while the page is visible. Changes made in the file or during a video arrive here too. */
-    suspend fun follow() {
+    /**
+     * Keeps up with the program while the page is visible. Changes made in the file or during a video arrive here too.
+     * Of two parts of a page that ask for this, one does it, and the other one goes on when the first is gone.
+     */
+    suspend fun follow(): Unit = follower.withLock {
         var known: Long? = null
         while (true) {
             val began = System.nanoTime()

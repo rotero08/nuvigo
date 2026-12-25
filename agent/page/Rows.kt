@@ -179,7 +179,7 @@ private fun TextRow(item: Item, wide: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TextItemDialog(item: Item, markers: Map<String, List<Choice>>, close: () -> Unit) {
+internal fun TextItemDialog(item: Item, markers: Map<String, List<Choice>>, close: () -> Unit) {
     val lines = item.kind == "lines"
     val value = Settings.value(item)
     TextDialog(

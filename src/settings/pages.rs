@@ -21,6 +21,8 @@ pub struct Page {
     pub title: &'static str,
     pub note: &'static str,
     pub icon: &'static str,
+    /// Has a place of its own in Nuvio's settings, so the list of our pages leaves it out.
+    pub elsewhere: bool,
     pub groups: Vec<Group>,
 }
 
@@ -34,7 +36,7 @@ pub struct Group {
 
 impl Page {
     fn new(id: &'static str, title: &'static str, note: &'static str, icon: &'static str) -> Self {
-        Self { id, title, note, icon, groups: Vec::new() }
+        Self { id, title, note, icon, elsewhere: false, groups: Vec::new() }
     }
 
     fn group(mut self, id: &'static str, title: &'static str, items: Vec<Item>) -> Self {
@@ -229,6 +231,7 @@ pub fn describe(facts: &Facts) -> Vec<Page> {
         d.keys(),
         d.player(),
         d.tracking(),
+        d.anilist(),
         d.updates(),
     ]
 }
@@ -890,21 +893,25 @@ impl Describe<'_> {
             )
     }
 
-    fn tracking(&self) -> Page {
-        let (c, found) = (&self.facts.config.tracking, &self.facts.trackers);
-        let (nihongotracker, anilist) = (&c.nihongotracker, &c.anilist);
-        let japanese = self.facts.config.search.language == Language::Japanese;
-        let account = |id: &str, key: &str, said: &Option<Result<String, String>>| match said {
+    /// Whose account it is, or why a service does not accept the key.
+    fn account(&self, id: &str, key: &str, said: &Option<Result<String, String>>) -> Item {
+        match said {
             _ if key.trim().is_empty() => Item::info(id, "Account", "Not connected", None),
             None => Item::info(id, "Account", "Asking", None),
             Some(Ok(name)) => Item::info(id, "Account", name.as_str(), Some(State::Ok)),
             Some(Err(why)) => Item::info(id, "Account", "Not connected", Some(State::Error)).note(super::sentence(why)),
-        };
-        let mut own = vec![self.switch("tracking.nihongotracker.enabled", "Log in NihongoTracker").warn((!japanese).then_some("It is only for Japanese, and you learn another language now."))];
-        if nihongotracker.enabled && japanese {
-            own.push(account("tracking.nihongotracker.account", &nihongotracker.key, &found.nihongotracker));
         }
-        let on = nihongotracker.enabled;
+    }
+
+    /// Nuvio's own "Tracking" shows this page too, below the services that are connected there.
+    fn tracking(&self) -> Page {
+        let (c, found) = (&self.facts.config.tracking, &self.facts.trackers);
+        let on = c.nihongotracker.enabled;
+        let japanese = self.facts.config.search.language == Language::Japanese;
+        let mut own = vec![self.switch("tracking.nihongotracker.enabled", "Log in NihongoTracker").warn((!japanese).then_some("It is only for Japanese, and you learn another language now."))];
+        if on && japanese {
+            own.push(self.account("tracking.nihongotracker.account", &c.nihongotracker.key, &found.nihongotracker));
+        }
         own.extend([
             Item::action("tracking.nihongotracker.page", "Where you get the key", "Open", json!({"do": "open", "what": "nihongotracker"}))
                 .note("Make an API key in the settings of your account, and paste it below.")
@@ -916,21 +923,12 @@ impl Describe<'_> {
             self.switch("tracking.nihongotracker.japanese-sound", "Only with Japanese sound").only_if(on),
             self.switch("tracking.nihongotracker.private", "Private logs").note("Others cannot see them.").only_if(on),
         ]);
-        let mut list = vec![self.switch("tracking.anilist.enabled", "Update your list on AniList")];
-        if anilist.enabled {
-            list.push(account("tracking.anilist.account", &anilist.token, &found.anilist));
-        }
-        let ready = crate::tracking::services::has_client();
-        list.extend([
-            Item::action("tracking.anilist.page", "Where you get the token", "Open", json!({"do": "open", "what": "anilist"}))
-                .note(if ready { "Allow Nuvigo to change your list, and paste the token below." } else { "Nuvigo has no place at AniList yet. That comes with an update." })
-                .only_if(anilist.enabled && ready),
-            Item { secret: true, ..self.text("tracking.anilist.token", "Token") }.code().only_if(anilist.enabled),
-        ]);
-        let mut page = Page::new("tracking", "Tracking", "Logs in NihongoTracker and AniList", "check")
+        let mut page = Page::new("tracking", "Tracking", "Logs in NihongoTracker, and when a video counts", "check")
+            .group("nihongotracker", "NihongoTracker", own)
+            .note("If NihongoTracker imports your list from AniList, connect only one of the two here: otherwise each episode counts twice there.")
             .group(
                 "when",
-                "When",
+                "When it counts",
                 vec![
                     self.choice("tracking.at", "A video counts as watched", &[("outro", "When its outro starts"), ("percent", "At a part of its length")])
                         .note("Nuvio knows the outro of many episodes, from the chapters of the file or from sites that collect them."),
@@ -938,17 +936,26 @@ impl Describe<'_> {
                     self.switch("tracking.button", "Button in the player").note("Logs what you have watched so far, or the whole episode, whenever you press it."),
                 ],
             )
-            .group("nihongotracker", "NihongoTracker", own)
-            .group("anilist", "AniList", list)
-            .note(
-                "Only anime. Episodes are added when they are new to your list, and nothing is taken back. If NihongoTracker imports your list from AniList, \
-                 use only one of the two here: otherwise each episode counts twice there.",
-            );
+            .note("For NihongoTracker, and for AniList, which you connect in Nuvio's settings under Tracking.");
         if found.waiting > 0 {
             let logs = if found.waiting == 1 { "1 log".into() } else { format!("{} logs", found.waiting) };
             page = page.group("waiting", "Not sent yet", vec![Item::action("tracking.send", &logs, "Send now", json!({"do": "send-logs"})).note("They are sent by themselves as soon as it works.")]);
         }
         page
+    }
+
+    /// What the card of AniList in Nuvio's own "Tracking" is made of (Trackers.kt).
+    fn anilist(&self) -> Page {
+        let page = Page::new("anilist", "AniList", "Your anime list", "check").group(
+            "account",
+            "",
+            vec![
+                self.account("tracking.anilist.account", &self.facts.config.tracking.anilist.token, &self.facts.trackers.anilist),
+                Item::action("tracking.anilist.page", "Where you get the token", "Open", json!({"do": "open", "what": "anilist"})),
+                Item { secret: true, ..self.text("tracking.anilist.token", "Token") }.code().note("The text that AniList shows after you have allowed Nuvigo there."),
+            ],
+        );
+        Page { elsewhere: true, ..page }
     }
 
     fn updates(&self) -> Page {

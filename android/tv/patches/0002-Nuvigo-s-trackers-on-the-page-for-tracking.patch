@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+rotero08@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 03:39:28 -0500
+Subject: [PATCH 2/2] Nuvigo's trackers on the page for tracking
+
+---
+ .../com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt  | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt
+index 5e4ba57..f06a1f0 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt
+@@ -558,8 +558,10 @@ internal fun TrackingSettingsOverview(
+                                 .focusRequester(mdbListFocusRequester)
+                                 .testTag(TrackingSettingsTestTags.MDBLIST_PROVIDER)
+                         )
++                        com.nuvio.tv.nuvigo.AniListRow()
+                     }
+                 }
++                item(key = "tracking_nuvigo") { com.nuvio.tv.nuvigo.StudyTrackersCard() }
+                 item(key = "tracking_sources") {
+                     SettingsGroupCard(
+                         title = stringResource(R.string.tracking_sources_title),

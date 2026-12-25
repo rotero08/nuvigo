@@ -151,7 +151,7 @@ section!(Player { hide_pause_screen: bool, button: bool, settings_button: bool }
 section!(Streams { search_ahead: bool });
 section!(Tracking { at: LogAt, percent: f64, button: bool, nihongotracker: NihongoTracker, anilist: AniList });
 section!(NihongoTracker { enabled: bool, key: String, time: LoggedTime, japanese_sound: bool, private: bool });
-section!(AniList { enabled: bool, token: String });
+section!(AniList { token: String });
 
 /// One key, several keys, or the table of keys that run mpv commands, in the order of the file.
 #[derive(Clone, Debug, Serialize, Deserialize)]

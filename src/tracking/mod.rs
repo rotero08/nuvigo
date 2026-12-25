@@ -91,7 +91,7 @@ impl Service {
         let (on, key) = match self {
             // It is only for Japanese.
             Self::NihongoTracker => (c.nihongotracker.enabled && config.search.language == Language::Japanese, &c.nihongotracker.key),
-            Self::AniList => (c.anilist.enabled, &c.anilist.token),
+            Self::AniList => (true, &c.anilist.token),
         };
         Some(key.trim().to_string()).filter(|key| on && !key.is_empty())
     }

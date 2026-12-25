@@ -98,6 +98,7 @@ def android_tv(folder, tag, count, check):
     main = folder / "app/src/main"
     shutil.copytree(HERE / "tv/kotlin", main / "java/com/nuvio/tv/nuvigo")
     page(main / "assets/nuvigo")
+    shutil.copy(ROOT / "tv/app/anilist.svg", main / "res/raw/anilist.svg")
     pictures(main / "res")
     name(folder)
     keys(folder)

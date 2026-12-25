@@ -30,7 +30,7 @@
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackList: true, trackToken: "" };
+  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "" };
 
   let saved = {};
   try {
@@ -146,9 +146,10 @@
   };
   // Those of tracking.js.
   pages.tracking = () => study.trackingRows();
+  pages.anilist = () => study.anilistRows();
   pages.log = () => study.logRows();
   const above = { dictionaries: "main", one: "dictionaries", tracking: "main" };
-  const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary", tracking: "Tracking", log: "Log this video" };
+  const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary", tracking: "Tracking", anilist: "AniList", log: "Log this video" };
 
   /** Opens a page. Returns the row to go to, which is the one that was opened when it goes back. */
   function go(page, dictionary = view.dictionary) {
@@ -173,27 +174,24 @@
 
   // ---- In Nuvio's settings ----
 
-  function page(screen) {
+  /** The rows that `list` gives, in the look of Nuvio's. `own` makes the name of a row, and `open` goes to its page. */
+  function drawRows(screen, list, own, open) {
     const redraw = () => screen.render({ refreshModel: false });
-    const own = (id) => `${SECTION}:${id}`;
-    const move = (id) => {
-      screen.contentFocusKey = own(id);
-      return redraw();
-    };
-    screen.nuvigoBack = () => move(go(above[view.page]));
     let html = "";
-    if (view.page !== "main") {
-      screen.actionMap.set(own("back"), screen.nuvigoBack);
-      html += screen.renderActionRow({ focusKey: own("back"), title: "Back", subtitle: titles[above[view.page]], icon: "" });
+    // An account came from a phone, and the row that asked for it is gone.
+    const before = own("connect:");
+    const there = (id) => list().some((o) => own(idOf(o)) === id);
+    if (screen.contentFocusKey?.startsWith(before) && !there(screen.contentFocusKey) && there(screen.contentFocusKey.replace(before, own("off:")))) {
+      screen.contentFocusKey = own(idOf(list().find((o) => !o.group && !o.info)));
     }
-    for (const option of rows()) {
+    for (const option of list()) {
       if (option.group) html += screen.renderSectionLabel(option.group);
       else if (option.info) html += screen.renderInformationRow({ title: option.info, subtitle: option.about ?? "" });
       if (option.group || option.info) continue;
       const focusKey = own(idOf(option));
       const row = { focusKey, title: option.title, subtitle: option.about ?? "" };
       if (option.to) {
-        screen.actionMap.set(focusKey, () => move(go(option.to, option.dictionary)));
+        screen.actionMap.set(focusKey, () => open(option));
         html += screen.renderActionRow({ ...row, value: option.value });
       } else if (option.flip) {
         screen.actionMap.set(focusKey, () => careful(option.flip()));
@@ -204,7 +202,10 @@
           const { page } = view;
           const work = option.act();
           if (view.page !== page) screen.contentFocusKey = own(view.page === "main" ? "dictionaries" : "add");
-          else if (!rows().some((o) => idOf(o) === idOf(option))) screen.contentFocusKey = own(idOf(rows().find((o) => !o.group && !o.info)));
+          else if (!list().some((o) => idOf(o) === idOf(option))) {
+            const first = list().find((o) => !o.group && !o.info);
+            if (first) screen.contentFocusKey = own(idOf(first));
+          }
           await careful(work);
           return redraw();
         });
@@ -230,12 +231,69 @@
         html += screen.renderActionRow({ ...row, value: named(option) });
       }
     }
+    return html;
+  }
+
+  function page(screen) {
+    const redraw = () => screen.render({ refreshModel: false });
+    const own = (id) => `${SECTION}:${id}`;
+    const move = (id) => {
+      screen.contentFocusKey = own(id);
+      return redraw();
+    };
+    screen.nuvigoBack = () => move(go(above[view.page]));
+    let html = "";
+    if (view.page !== "main") {
+      screen.actionMap.set(own("back"), screen.nuvigoBack);
+      html += screen.renderActionRow({ focusKey: own("back"), title: "Back", subtitle: titles[above[view.page]], icon: "" });
+    }
+    html += drawRows(screen, rows, own, (option) => move(go(option.to, option.dictionary)));
     const problem = study.problems?.length && !study.dictionary ? screen.renderInformationRow({ title: "The dictionaries cannot be read", subtitle: study.problems[0] }) : "";
     return (
-      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: view.page === "tracking" ? "What you have watched, in NihongoTracker and AniList" : `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
+      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: view.page === "tracking" ? "What you have watched, in NihongoTracker" : `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
       `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${problem}${html}</div></div>`
     );
   }
+
+  // Nuvio's own page "Tracking" asks for these two. A mistake in them leaves it as it is without us.
+  const TRACKING = "tracking:nuvigo";
+  const apart = (draw) =>
+    function () {
+      try {
+        return draw(this);
+      } catch (error) {
+        study.report("tracking page", error);
+        return "";
+      }
+    };
+
+  /** AniList in the list of its services. Below that list is what opens with it, as for the other ones. */
+  const service = apart((screen) => {
+    const { on, text } = study.anilistState();
+    if (on && screen.contentFocusKey === `${TRACKING}:connect:AniList`) screen.contentFocusKey = `${TRACKING}:anilist`;
+    screen.actionMap.set(`${TRACKING}:anilist`, () => {
+      screen.expandedProvider = screen.expandedProvider === "anilist" ? null : "anilist";
+      return screen.render({ refreshModel: false });
+    });
+    return screen.renderActionRow({ focusKey: `${TRACKING}:anilist`, leadingIconSrc: `${study.folder}/anilist.svg`, title: "AniList", subtitle: text, value: on ? "Connected" : "Not connected", classes: on ? "is-tracking-connected" : "" });
+  });
+  const card = (title, about, html) =>
+    `<div class="settings-trakt-card"><h3 class="settings-trakt-card-title">${study.escape(title)}</h3>${about ? `<p class="settings-tracking-card-subtitle">${study.escape(about)}</p>` : ""}<div class="settings-trakt-options-stack">${html}</div></div>`;
+  const trackers = apart((screen) => {
+    const draw = (list) => drawRows(screen, list, (id) => `${TRACKING}:${id}`);
+    /** The rows of each heading, which has a card of its own here. */
+    const parts = () => {
+      const found = [];
+      for (const row of study.trackingRows()) row.group ? found.push({ title: row.group, rows: [] }) : found.at(-1).rows.push(row);
+      return found;
+    };
+    return (
+      (screen.expandedProvider === "anilist" ? card("AniList account", "", draw(study.anilistRows)) : "") +
+      parts()
+        .map(({ title }, at) => card(at ? title : "Study tool trackers", at ? "" : "What you have watched to learn the language", draw(() => parts()[at]?.rows ?? [])))
+        .join("")
+    );
+  });
 
   const redraws = new Set();
   study.redraw = () => {
@@ -269,8 +327,9 @@
       event.preventDefault?.();
       return this.nuvigoBack();
     };
+    Object.assign(screen, { renderNuvigoService: service, renderNuvigoTrackers: trackers });
     redraws.add(() => {
-      if (study.shared("ui/navigation/routerState")?.Router?.getCurrent?.() === "settings" && screen.activeSection === SECTION && !screen.optionDialog) return screen.render({ refreshModel: false });
+      if (study.shared("ui/navigation/routerState")?.Router?.getCurrent?.() === "settings" && [SECTION, "trakt"].includes(screen.activeSection) && !screen.optionDialog) return screen.render({ refreshModel: false });
     });
     screen.renderSection = function (section) {
       if (section?.id !== SECTION) {

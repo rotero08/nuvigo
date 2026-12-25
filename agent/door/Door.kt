@@ -4,7 +4,9 @@
  */
 package study.door
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,8 +58,10 @@ import com.nuvio.app.features.settings.SettingsSidebarItem
 import com.nuvio.app.features.settings.settingsSearchRootContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import study.page.AniListCard
 import study.page.StudyTools
 import study.page.StudyToolsPane
+import study.page.StudyTrackers
 
 private const val NOTE = "Looking words up, subtitles, cards and sound"
 
@@ -191,6 +195,31 @@ fun list(list: LazyListScope): LazyListScope = object : LazyListScope by list {
     }
 }
 
+/** Nuvio's page "Tracking" begins with its services. AniList is the last of them, and the trackers of the study tools come next. */
+fun tracking(list: LazyListScope, wide: Boolean): LazyListScope = object : LazyListScope by list {
+    private var first = true
+
+    override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
+        if (!first) return list.item(key, contentType, content)
+        first = false
+        list.item(key, contentType) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (wide) 16.dp else 12.dp)) {
+                content()
+                Ours { AniListCard(Net::guard) }
+            }
+        }
+        list.item(key = "study-trackers") { Ours { StudyTrackers(wide, Net::guard) } }
+    }
+}
+
+/** A part of ours on one of Nuvio's pages. After a mistake in it, the page goes on without. */
+@Composable
+private fun Ours(content: @Composable () -> Unit) {
+    if (Net.torn) return
+    remember { Net.Page {} }
+    content()
+}
+
 /** Nuvio's search finds the study tools too. */
 internal fun LazyListScope.search(
     query: String,
@@ -208,7 +237,14 @@ internal fun LazyListScope.search(
         query = query,
         entries = {
             door = LocalDoor.current
-            if (Net.torn) entries() else entries() + SettingsSearchEntry("study-tools", StudyTools.title, NOTE, StudyTools.title, "", StudyTools.title, StudyTools.icon, ours)
+            if (Net.torn) entries() else entries().let { theirs ->
+                // The trackers are on a page of Nuvio's, so they are named like its own ones there.
+                val services = theirs.find { it.key == "simkl-authentication" }
+                theirs + SettingsSearchEntry("study-tools", StudyTools.title, NOTE, StudyTools.title, "", StudyTools.title, StudyTools.icon, ours) + listOfNotNull(
+                    services?.copy(key = "study-anilist", title = "AniList", description = "Add the anime episodes that you finish to your list"),
+                    services?.copy(key = "study-nihongotracker", title = "NihongoTracker", description = "Log what you have watched", section = "Study tool trackers"),
+                )
+            }
         },
         isTablet = isTablet,
         showSearchField = showSearchField,

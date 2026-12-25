@@ -21,10 +21,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nuvio.tv.ui.navigation.Screen
 import com.nuvio.tv.ui.screens.player.PlayerScreen
+import com.nuvio.tv.ui.screens.settings.TrackingSettingsScreen
 import com.nuvio.tv.ui.theme.NuvioTheme
 import dagger.hilt.android.AndroidEntryPoint
 
-/** Only in test builds: Nuvio's real player with the video of `--es url`, without an account and without addons. */
+/** Only in test builds: Nuvio's real player with the video of `--es url`, without an account and without addons, or its page for tracking. */
 @AndroidEntryPoint
 class StudyCheckActivity : ComponentActivity() {
     /** `am broadcast -a nuvigo.hold --ei ms 900` holds OK, which `input` cannot do on every Android. */
@@ -56,6 +57,7 @@ class StudyCheckActivity : ComponentActivity() {
         val names = Regex("""\{(\w+)\}""").findAll(Screen.Player.route).map { it.groupValues[1] }.toList()
         setContent {
             NuvioTheme {
+                if (video == "tracking") return@NuvioTheme TrackingSettingsScreen(onBackPress = { finish() })
                 val pages = rememberNavController()
                 NavHost(pages, startDestination = "start") {
                     composable("start") {
