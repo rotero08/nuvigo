@@ -94,7 +94,7 @@ jobs:
     needs: look
     if: needs.look.outputs.skip != 'true'
     runs-on: xcode-27
-    timeout-minutes: 100
+    timeout-minutes: 150 # Nuvio's own releases take between one and two and a half hours
     continue-on-error: ${{ github.ref != 'refs/heads/main' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
