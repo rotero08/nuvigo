@@ -75,25 +75,31 @@ async fn talk(app: Arc<App>, socket: WebSocket) {
     while let Some(Ok(message)) = incoming.next().await {
         let Message::Text(text) = message else { continue };
         let Ok(request) = serde_json::from_str::<Value>(&text) else { continue };
-        let (app, send) = (app.clone(), send.clone());
-        tokio::spawn(async move {
-            let command = request["cmd"].as_str().unwrap_or_default();
-            let answer = match requests::handle(&app, command, &request).await {
-                Ok(data) => json!({"type": "answer", "id": request["id"], "data": data}),
-                Err(e) => json!({"type": "answer", "id": request["id"], "error": format!("{e:#}")}),
-            };
-            if !request["id"].is_null() {
-                let _ = send.send(answer.to_string().into());
-            } else if let Some(error) = answer["error"].as_str() {
-                app.toast("error", error);
-            }
-        });
+        take(&app, &send, request);
     }
     writer.abort();
     app.connected.fetch_sub(1, Ordering::Relaxed);
     if let Some(player) = app.player() {
         player.keep_native_hidden(&app).await;
     }
+}
+
+/// Each request has a task of its own, so a slow one holds up nobody, and later ones can be done before it.
+fn take(app: &Arc<App>, send: &tokio::sync::mpsc::UnboundedSender<Arc<str>>, request: Value) -> tokio::task::JoinHandle<()> {
+    requests::note(app, request["cmd"].as_str().unwrap_or_default(), &request);
+    let (app, send) = (app.clone(), send.clone());
+    tokio::spawn(async move {
+        let command = request["cmd"].as_str().unwrap_or_default();
+        let answer = match requests::handle(&app, command, &request).await {
+            Ok(data) => json!({"type": "answer", "id": request["id"], "data": data}),
+            Err(e) => json!({"type": "answer", "id": request["id"], "error": format!("{e:#}")}),
+        };
+        if !request["id"].is_null() {
+            let _ = send.send(answer.to_string().into());
+        } else if let Some(error) = answer["error"].as_str() {
+            app.toast("error", error);
+        }
+    })
 }
 
 async fn media(State(app): State<Arc<App>>, Params((dictionary, path)): Params<(String, String)>) -> Response {
@@ -314,5 +320,65 @@ mod tests {
         let page = with_script("<body><script src=\"controls.js\"></script></body></html>", "http://127.0.0.1:1/s", "");
         assert!(page.find("controls.js").unwrap() < page.find("study.js").unwrap());
         assert!(page.trim_end().ends_with("</body></html>"));
+    }
+
+    /// The list closes and the settings open at once: "no room" and "room". Whichever of them the player answers late,
+    /// the second one counts.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_last_word_on_the_room_counts() {
+        for late in 0..4 {
+            let said = room_with_a_late_answer(late).await;
+            assert_eq!(said.last(), Some(&0.39), "answer {late} was late: {said:?}");
+        }
+    }
+
+    /// What a player hears about its right side when one of its answers takes longer.
+    #[cfg(unix)]
+    async fn room_with_a_late_answer(late: usize) -> Vec<f64> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let folder = std::env::temp_dir().join(format!("nuvigo-test-{}-room-{late}", std::process::id()));
+        let place = |n: &str| folder.join(n);
+        let paths = crate::paths::Paths { config: place("config"), data: place("data"), cache: place("cache"), run: place("run") };
+        paths.create().unwrap();
+        let socket = place("mpv");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let right = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = right.clone();
+        tokio::spawn(async move {
+            let (read, write) = listener.accept().await.unwrap().0.into_split();
+            let write = Arc::new(tokio::sync::Mutex::new(write));
+            let (mut lines, mut count) = (BufReader::new(read).lines(), 0);
+            while let Ok(Some(line)) = lines.next_line().await {
+                let asked: Value = serde_json::from_str(&line).unwrap();
+                let name = asked["command"][1].as_str().unwrap_or_default();
+                if name == "video-margin-ratio-right" {
+                    heard.lock().unwrap().push(asked["command"][2].as_f64().unwrap());
+                }
+                let about_room = name.starts_with("video-margin");
+                let wait = if about_room && count == late { 200 } else { 0 };
+                count += usize::from(about_room);
+                let (write, id) = (write.clone(), asked["request_id"].clone());
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                    let answer = format!("{}\n", json!({"request_id": id, "error": "success", "data": null}));
+                    let _ = write.lock().await.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        let nuvio = crate::nuvio::Nuvio::for_tests(crate::nuvio::Version::released("0.1.45"));
+        let app = App::new(paths, "http://127.0.0.1:1/secret".into(), nuvio);
+        tokio::spawn(crate::player::Player::follow(app.clone(), 1, socket.display().to_string(), String::new()));
+        while app.player().is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let (send, _answers) = tokio::sync::mpsc::unbounded_channel();
+        let first = take(&app, &send, json!({"id": 1, "cmd": "dock", "side": "right", "size": 0}));
+        let second = take(&app, &send, json!({"id": 2, "cmd": "dock", "side": "right", "size": 0.39}));
+        first.await.unwrap();
+        second.await.unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        let said = right.lock().unwrap().clone();
+        said
     }
 }

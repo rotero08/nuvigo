@@ -15,6 +15,17 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// What has to happen in the order of the requests, before `handle`, which can overtake itself.
+pub fn note(app: &App, command: &str, r: &Value) {
+    if command == "dock"
+        && let Some(player) = app.player()
+    {
+        let size = r["size"].as_f64().unwrap_or(0.0).clamp(0.0, 0.8);
+        let (left, right) = if r["side"] == "left" { (size, 0.0) } else { (0.0, size) };
+        player.want_room(left, right);
+    }
+}
+
 pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
     let text = |key: &str| r[key].as_str().unwrap_or_default();
     let player = || app.player().context("nothing is playing");
@@ -70,14 +81,8 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
             }
             app.send(&json!({"type": "hidden", "hidden": *app.hidden.lock().unwrap()}));
         }
-        // Makes room for the subtitle list next to the video.
-        "dock" => {
-            let size = r["size"].as_f64().unwrap_or(0.0).clamp(0.0, 0.8);
-            let (left, right) = if r["side"] == "left" { (size, 0.0) } else { (0.0, size) };
-            let mpv = &player()?.mpv;
-            mpv.set("video-margin-ratio-left", left).await?;
-            mpv.set("video-margin-ratio-right", right).await?;
-        }
+        // Makes room for the subtitle list or the settings next to the video.
+        "dock" => player()?.make_room().await?,
         "link" => {
             let url = text("url");
             if !(url.starts_with("https://") || url.starts_with("http://")) {

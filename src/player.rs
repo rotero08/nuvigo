@@ -88,6 +88,16 @@ pub struct Player {
     state: Mutex<State>,
     /// Held while both subtitles change places.
     exchange: tokio::sync::Mutex<()>,
+    room: Room,
+}
+
+/// How much of the window the video leaves free on its left and right. The list and the settings take each other's
+/// place, which gives two wishes at once, and the last one has to win.
+#[derive(Default)]
+struct Room {
+    wanted: Mutex<(f64, f64)>,
+    /// Held while the player is told.
+    telling: tokio::sync::Mutex<()>,
 }
 
 const OBSERVED: [&str; 13] = [
@@ -113,7 +123,7 @@ impl Player {
         crate::log!("player {id}: connected");
         app.connection_works(&app.player_worked);
         let state = Mutex::new(State { wanted: true, ..State::default() });
-        let player = Arc::new(Self { id, mpv, libmpv, state, exchange: Default::default() });
+        let player = Arc::new(Self { id, mpv, libmpv, state, exchange: Default::default(), room: Room::default() });
         *app.player.write().unwrap() = Some(player.clone());
         player.apply_mpv_settings(&app.config()).await;
         for (i, property) in OBSERVED.iter().enumerate() {
@@ -188,6 +198,19 @@ impl Player {
                 crate::log!("{script}: {e:#}");
             }
         }
+    }
+
+    /// Notes how much room there has to be. Comes in the order of the requests, before `make_room`.
+    pub fn want_room(&self, left: f64, right: f64) {
+        *self.room.wanted.lock().unwrap() = (left, right);
+    }
+
+    /// Tells the player the newest wish, which may be a later one than that of the caller.
+    pub async fn make_room(&self) -> Result<()> {
+        let _one_at_a_time = self.room.telling.lock().await;
+        let (left, right) = *self.room.wanted.lock().unwrap();
+        self.mpv.set("video-margin-ratio-left", left).await?;
+        self.mpv.set("video-margin-ratio-right", right).await
     }
 
     /// Everything a page needs to start.
