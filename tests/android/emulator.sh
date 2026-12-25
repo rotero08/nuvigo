@@ -9,3 +9,12 @@ echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n tv -
 adb start-server # makes the key that the emulator lets in, which has to be there before it starts
 emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 3072 > out/emulator.txt 2>&1 &
 timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done' || { echo "it does not start"; adb devices; exit 1; }
+# A new device restarts Google's services once or twice soon after the start, and Android then ends every app that has a font
+# from them, as Nuvio does. So this waits until they have been the same for 40 seconds, or for three minutes.
+same=0; was=
+for _ in $(seq 36); do
+  now=$(adb shell pidof com.google.android.gms.persistent | tr -d '\r' || true)
+  if [ -n "$now" ] && [ "$now" = "$was" ]; then same=$((same + 1)); else same=0; fi
+  [ "$same" -lt 8 ] || break
+  was=$now; sleep 5
+done
