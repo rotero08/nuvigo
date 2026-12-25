@@ -1,0 +1,59 @@
+<!doctype html>
+<!--
+  Adds Nuvigo to Obtainium, an app for Android that installs apps from GitHub and keeps them up to date. A README on
+  GitHub cannot have an obtainium:// link, so it leads here. All versions of Nuvigo share one repository, and the name of
+  a release there stands for its version, which is what the settings in the links say. Nothing is loaded or sent.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Nuvigo in Obtainium</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 620px; padding: 48px 18px; background: #111113; color: #f2f2f4; font: 16px/1.5 system-ui, sans-serif; }
+h1 { margin: 0 0 24px; font-size: 24px; }
+ol { margin: 0; padding-left: 22px; }
+li { margin-bottom: 24px; }
+p { margin: 0 0 12px; color: #a9a9b0; }
+a { color: inherit; }
+.button { display: block; width: fit-content; margin-top: 12px; padding: 12px 22px; border-radius: 12px; background: #f5f5f5; color: #111; font-weight: 600; text-decoration: none; }
+.button.second { background: #2a2a30; color: #f2f2f4; }
+</style>
+</head>
+<body>
+<h1>Nuvigo in Obtainium</h1>
+<ol>
+<li>Install <a href="https://github.com/ImranR98/Obtainium/releases/latest">Obtainium</a> on your phone, if you do not have it, and open it once.</li>
+<li>Open this page on the phone, press the button and confirm with <b>Continue</b>.
+<a class="button" id="phone">Add Nuvigo</a>
+<a class="button second" id="tv">Add Nuvigo for Android TV</a></li>
+<li>Open Nuvigo in Obtainium's list and press <b>Install</b>. Android asks once whether Obtainium may install apps.</li>
+</ol>
+<p>From then on Obtainium looks for new versions. If you have Nuvigo already, it stays as it is, with your settings and dictionaries.</p>
+<script>
+"use strict";
+// What Nuvigo is signed with. Obtainium installs nothing else in its place.
+const KEY = "F7:2E:5B:2F:61:F2:19:46:97:2A:19:1A:5D:38:B9:43:8B:86:1C:27:B7:14:E5:55:4D:6B:22:E6:04:13:93:23";
+const add = (button, id, name, files) => {
+  const additionalSettings = JSON.stringify({
+    apkFilterRegEx: files,
+    autoApkFilterByArch: true,
+    fallbackToOlderReleases: true, // the newest release of the repository is often one for computers
+    versionSource: "releaseTitle",
+    releaseTitleAsVersion: true, // the same for Obtainium before 1.7
+    versionDetection: true,
+    useLatestAssetDateAsReleaseDate: true, // the files of a release are replaced, and its own date stays
+    updateHealthFilteredReleases: "off", // no warning about the releases for computers in between
+    allowedSigningCertHashes: KEY,
+  });
+  const app = { id, url: "https://github.com/rotero08/nuvigo", author: "rotero08", name, preferredApkIndex: 0, additionalSettings };
+  document.getElementById(button).href = `obtainium://app/${encodeURIComponent(JSON.stringify(app))}`;
+};
+add("phone", "com.nuvigo.app", "Nuvigo", "^Nuvigo-Android-");
+add("tv", "com.nuvigo.tv", "Nuvigo for Android TV", "^Nuvigo-AndroidTV\\.apk$");
+</script>
+</body>
+</html>

@@ -172,6 +172,7 @@ node tests/mobile/phone.mjs                  # Nuvio's real player on a virtual 
 
 The Android builds fit into 9 GB of memory with few workers and one process: `--no-daemon --max-workers=4 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1536m"`.
 
+- The app tells about updates and leaves them to the user or to Obtainium. It never installs one by itself, which its owner decided. `docs/obtainium/index.html` adds it to Obtainium, which goes by the names of the files and the title of the release, so both keep their form: `Nuvigo-Android-….apk`, `Nuvigo-AndroidTV.apk`, and a bare version as the title. It also has the fingerprint of the signing key there, and refuses every other file.
 - Nuvio has two players on Android, ExoPlayer with libass and mpv, and mpv on iPhones. `StudyExtractor.kt` keeps the lines of all tracks for the first, and `StudyNow.kt` hears the shown line of all of them.
 - Styled subtitles give nothing to the player's own output, as libass draws them. Our reader around its parser writes the line down first.
 - A page of an iPhone's app cannot read other servers, so `StudyPage.ios.kt` answers `/away?ADDRESS` for the downloads.

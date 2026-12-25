@@ -104,7 +104,7 @@ It tells you when there is an update here. Fire TV sticks with Vega OS, like the
 
 The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
 
-**Android**: install [Nuvigo-Android-arm64-v8a.apk](https://github.com/rotero08/nuvigo/releases/download/phones/Nuvigo-Android-arm64-v8a.apk), which fits nearly every phone. For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) as well and switch on *Make cards*. The app tells you when there is an update here.
+**Android**: install [Nuvigo-Android-arm64-v8a.apk](https://github.com/rotero08/nuvigo/releases/download/phones/Nuvigo-Android-arm64-v8a.apk), which fits nearly every phone. For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) as well and switch on *Make cards*. The app tells you when there is an update here. To have updates installed for you, use [Obtainium](https://github.com/ImranR98/Obtainium) and [add Nuvigo to it](https://rotero08.github.io/nuvigo/obtainium/) with one tap.
 
 **iPhone and iPad**: Apple allows apps from outside of its store only through a tool like [AltStore](https://altstore.io) or [SideStore](https://sidestore.io). Add this source there, and it installs Nuvigo and keeps it up to date:
 
