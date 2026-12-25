@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WORK = ROOT / "target/tv"
 UPSTREAM = "NuvioMedia/NuvioTVSmart"
-WRITTEN_FOR = "1.8.1"  # the release that the patches were made with
+WRITTEN_FOR = "1.8.2"  # the release that the patches were made with
 APP = "NuvioTV001.NuvioTV"  # launchers know the app by this
 PARTS = ["convert.js", "store.js", "dictionary.js", "languages.js", "words.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "tracking.js", "start.js"]
 NOBODY = ["-c", "user.name=build", "-c", "user.email=build@localhost", "-c", "commit.gpgsign=false"]

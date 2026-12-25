@@ -12,22 +12,21 @@ Subject: [PATCH 1/5] Launcher links, original language and embedded ASS
  js/data/local/playerSettingsStore.js          | 24 ++---
  js/data/local/themeStore.js                   |  2 +-
  ...02-has-in-progress-simkl-movie-progress.js |  9 +-
- ...nHelpers-04-format-subtitle-codec-label.js |  7 +-
  ...ods-19-refresh-loading-overlay-progress.js |  1 +
  ...tup-preferred-subtitle-language-targets.js |  2 +
  ...reenMethods-05-maybe-auto-resume-stream.js |  7 +-
  scripts/test-deeplink-parity.mjs              | 27 ++++++
  scripts/test-launcher-resume.mjs              | 88 +++++++++++++++++++
  scripts/test-source-fallback.mjs              |  4 +-
- 14 files changed, 241 insertions(+), 38 deletions(-)
+ 13 files changed, 239 insertions(+), 33 deletions(-)
  create mode 100644 js/core/streams/continueWatchingPlayback.js
  create mode 100644 scripts/test-launcher-resume.mjs
 
 diff --git a/js/app.js b/js/app.js
-index f909927..88ad9d1 100644
+index 96d7d11..de5ed3d 100644
 --- a/js/app.js
 +++ b/js/app.js
-@@ -74,6 +74,7 @@ import { installPartyEffects } from "./ui/screens/party/partyEffects.js";
+@@ -75,6 +75,7 @@ import { installPartyEffects } from "./ui/screens/party/partyEffects.js";
  import {
    hasPendingLaunchDeepLink,
    openPendingLaunchDeepLink,
@@ -35,7 +34,7 @@ index f909927..88ad9d1 100644
    takeTizenLaunchDeepLink,
    takeWebOsLaunchDeepLink
  } from "./core/deeplink/launchDeepLink.js";
-@@ -859,11 +860,22 @@ function setupProviderCredentialForegroundLifecycle() {
+@@ -860,11 +861,22 @@ function setupProviderCredentialForegroundLifecycle() {
  function setupTizenAppControlLifecycle() {
    if (!Platform.isTizen()) return;
  
@@ -333,24 +332,6 @@ index 8dce378..d5f4806 100644
        .map((value) => String(value || "").trim())
        .find(Boolean) || null
    );
-diff --git a/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js b/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js
-index cf7f929..2a5e2e6 100644
---- a/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js
-+++ b/js/ui/screens/player/playerScreenHelpers-04-format-subtitle-codec-label.js
-@@ -132,11 +132,8 @@ export function getTx3gSubtitleSupportState(track = {}) {
-   }
- 
-   const capabilities = TizenCapabilities.get();
--  if (
--    (capabilities.tizenVersionKnown && capabilities.tizenMajorVersion < 4) ||
--    !capabilities.engineFsServicePackaged ||
--    capabilities.webServiceSupported === false
--  ) {
-+  if ((capabilities.tizenVersionKnown && capabilities.tizenMajorVersion < 4) || !capabilities.engineFsServicePackaged) {
-+    // web.service is not checked: some TVs report false and still run the packaged service.
-     return { supported: false, unsupportedReason: "tizen-tx3g" };
-   }
-   return { supported: true, unsupportedReason: null };
 diff --git a/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js b/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
 index 05f0e17..f9d60e7 100644
 --- a/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
