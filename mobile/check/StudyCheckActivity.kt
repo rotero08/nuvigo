@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.nuvio.app.MainActivity
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.player.LockPlayerToLandscape
 import com.nuvio.app.features.player.PlayerScreen
 
 /** Only in test builds: Nuvio's real player with the video of `--es url`, without an account and without addons, or our rows of its settings. */
@@ -30,6 +31,7 @@ class StudyCheckActivity : MainActivity() {
                             studyTrackers(isTablet = false)
                         }
                     } else {
+                        LockPlayerToLandscape() // as Nuvio does around its player
                         PlayerScreen(
                             profileId = 1, title = "Test", sourceUrl = video, providerName = "", streamTitle = "Test", streamSubtitle = null,
                             onBack = { finish() }, parentMetaId = "tt0000001", parentMetaType = "movie",

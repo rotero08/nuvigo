@@ -8,11 +8,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -20,6 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.player.PlayerControlAction
 import kotlinx.coroutines.flow.first
@@ -56,10 +61,17 @@ internal object StudyWindow {
         return true
     }
 
+    /** On an iPhone every screen of Nuvio has one of these, and the one that is seen when the window opens shows it. */
+    private var host by mutableStateOf<Any?>(null)
+
     @Composable
     fun Host() {
-        val name = page ?: return
-        key(count) { Window(name) }
+        val own = remember { Any() }
+        val seen = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+        LaunchedEffect(count, seen, page, host) { if (seen && page != null && host == null) host = own }
+        DisposableEffect(own) { onDispose { if (host === own) close() } }
+        val name = page
+        if (name != null && host === own) key(count) { Window(name) }
     }
 
     @Composable
@@ -95,6 +107,7 @@ internal object StudyWindow {
 
     private fun close() {
         page = null
+        host = null
     }
 }
 

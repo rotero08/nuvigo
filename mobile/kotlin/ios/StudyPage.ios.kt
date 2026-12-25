@@ -26,6 +26,7 @@ import nuvio.composeapp.generated.resources.Res
 import platform.CoreGraphics.CGRectZero
 import platform.Foundation.NSData
 import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLSession
@@ -141,7 +142,7 @@ private class Files : NSObject(), WKURLSchemeHandlerProtocol {
         val address = task.request.URL ?: return
         asked += task
         if (address.path == "/away") {
-            val away = address.query?.stringByRemovingPercentEncoding?.takeIf { it.startsWith("https://") }?.let { NSURL(string = it) }
+            val away = address.query?.let { NSString.create(string = it).stringByRemovingPercentEncoding }?.takeIf { it.startsWith("https://") }?.let { NSURL(string = it) }
                 ?: return answer(task, address, 404, "text/plain", null)
             NSURLSession.sharedSession.dataTaskWithURL(away) { data, response, _ ->
                 val found = (response as? NSHTTPURLResponse)?.statusCode in 200L..299L
