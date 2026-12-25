@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nuvigo: connect your account</title>
+<title>Nuvigo: connect an account</title>
 <style>
 * { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 620px; padding: 28px 18px 40px; background: #111113; color: #f2f2f4; font: 16px/1.5 system-ui, sans-serif; }
@@ -20,9 +20,9 @@ output.wrong { color: #ff9b8f; }
 </style>
 </head>
 <body>
-<h1>Connect your account</h1>
+<h1>Connect an account</h1>
 <p>What you watch on the TV is logged there. The keys are kept on the TV only.</p>
-<form id="nihongotracker">
+<form id="nihongotracker" hidden>
 <h2>NihongoTracker</h2>
 <p>Make an API key in <a href="https://nihongotracker.app/settings" target="_blank" rel="noreferrer">the settings of your account</a>, and paste it here.</p>
 <input type="password" autocomplete="off" spellcheck="false" aria-label="API key" required><button>Send to the TV</button><output></output>
@@ -32,18 +32,19 @@ output.wrong { color: #ff9b8f; }
 <p><a href="https://anilist.co/api/v2/oauth/authorize?client_id=/* client */&amp;response_type=token" target="_blank" rel="noreferrer">Allow Nuvigo in your account</a>, and paste the text that AniList shows then.</p>
 <input type="password" autocomplete="off" spellcheck="false" aria-label="Token" required><button>Send to the TV</button><output></output>
 </form>
+<output id="trouble"></output>
 <script>
 async function ask(message) {
   let answer;
   try {
     answer = await fetch("/api/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message) });
   } catch (_) {}
-  const said = answer && answer.ok ? await answer.json() : { error: "The TV does not answer. Open “Connect your account” there again." };
+  const said = answer && answer.ok ? await answer.json() : { error: "The TV does not answer. Press “Connect” there again." };
   if (said.error) throw new Error(said.error);
   return said;
 }
 const say = (form, text, wrong) => {
-  const output = form.querySelector("output");
+  const output = form.querySelector("output") ?? form;
   output.textContent = text;
   output.className = wrong ? "wrong" : "";
 };
@@ -64,11 +65,8 @@ for (const form of document.querySelectorAll("form")) {
     button.disabled = false;
   };
 }
-ask({ do: "hello" }).then((state) => {
-  document.getElementById("anilist").hidden = !state.client;
-  for (const id of ["nihongotracker", "anilist"]) if (state[id]) say(document.getElementById(id), "Connected already. Another key takes its place.");
-  if (!state.japanese) say(document.getElementById("nihongotracker"), "It is only used while you learn Japanese.");
-}, (error) => say(document.getElementById("nihongotracker"), error.message, true));
+const trouble = document.getElementById("trouble");
+ask({ do: "hello" }).then(({ service }) => (document.getElementById(service).hidden = false), (error) => say(trouble, error.message, true));
 </script>
 </body>
 </html>

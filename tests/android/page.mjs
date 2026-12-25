@@ -23,7 +23,7 @@ const ok = (what, right, seen) => {
   console.log(`${right ? "ok   " : "WRONG"} ${what}${right ? "" : `: ${JSON.stringify(seen)}`}`);
 };
 // Kotlin: it keeps the last state, and what was asked of the player.
-const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
+const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else if (name === "accounts") window.accounts = v; else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
   ask(id, json) { const { address, method, headers, body } = JSON.parse(json); fetch0(address, { method, headers, body: body || undefined }).then(async (a) => Nuvigo.asked(id, { status: a.status, body: await a.text() }), () => Nuvigo.asked(id, {})); },
   anki(id, json) { const q = JSON.parse(json); asked.push(q); const a = q.action === "state" ? { installed: true, allowed: true, decks: ["Default", "Mining"], notes: [{ name: "Mine", fields: ["Expression", "Sentence", "Kana", "Glossary", "Audio"] }] } : q.action === "add" ? (cards.has(q.fields[q.first ?? Object.keys(q.fields)[0]]) ? { known: true } : (cards.add(Object.values(q.fields)[0]), { added: true })) : {}; setTimeout(() => Nuvigo.answer(id, a), 30); } }; window.asked = []; window.cards = new Set();`;
 const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: archives, pictures, before: KOTLIN });
@@ -175,6 +175,7 @@ try {
   // What was watched, in NihongoTracker
   const own = await trackers();
   await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); NuvigoTV.set("trackKey", "${API_KEY}"); 0`);
+  ok("Kotlin hears which accounts are connected", await tv.until(`accounts?.nihongotracker?.on === true && accounts.anilist.on === false`, 3, "the accounts").catch(() => false), await tv.js("accounts"));
   ok("the player has no button for logs at first", await state("s.log === false"), await tv.js("last"));
   await tv.js(`NuvigoTV.set("trackButton", true); 0`);
   ok("and one with the setting", await state("s.log === true"), await tv.js("last"));

@@ -162,6 +162,43 @@ async function two(kind) {
   await sleep(500);
 }
 
+/** Nuvio's own page for tracking: AniList is one of its services, and the trackers of the study tools are below. */
+async function tracking() {
+  adb("shell", "am", "force-stop", APP);
+  adb("shell", "am", "start", "-W", "-n", ENTRY, "--es", "url", "tracking");
+  const shown = () => {
+    adb("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
+    return [...adb("shell", "cat", "/sdcard/nuvigo.xml").matchAll(/ text="([^"]+)"/g)].map((m) => m[1]);
+  };
+  const see = async (what, test, seconds = 20) => {
+    let texts = [];
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(400)) {
+      try {
+        if (test((texts = shown()))) return ok(what, true);
+      } catch {} // it cannot look while something moves
+    }
+    ok(what, false, texts);
+  };
+  await see("Nuvio's page for tracking opens", (texts) => texts.includes("MDBList"), 40);
+  await sleep(1500);
+  for (let i = 0; i < 3; i++) press("DPAD_DOWN"), await sleep(400);
+  await see("AniList is one of its services, before the trackers of the study tools", (texts) => texts.indexOf("AniList") > texts.indexOf("MDBList") && texts.findIndex((t) => /^study tool trackers$/i.test(t)) > texts.indexOf("AniList"));
+  picture("tracking");
+  press("DPAD_CENTER");
+  await connect();
+  await until(`/Connect AniList/.test(document.querySelector(".nuvigo-panel")?.innerText)`, 30, "the page for AniList");
+  await sleep(500);
+  picture("tracking-anilist");
+  ok("OK opens AniList's page", true);
+  // No account: the name is made up, and nobody is asked for it.
+  await js(`NuvigoTV.accountOf = async () => "lister"; NuvigoTV.set("trackToken", "made-up-token"); NuvigoTV.redraw(); 0`);
+  await until(`/Connected as lister/.test(document.querySelector(".nuvigo-panel").innerText)`, 5, "the account");
+  await sleep(1000);
+  press("BACK");
+  await see("Back leads to Nuvio's page, which says whose list it is", (texts) => texts.includes("Connected as lister") && texts.includes("NihongoTracker"));
+  picture("tracking-connected");
+}
+
 /** OK that stays down for a while. `input` lets it go at once, so the test build's window does it. */
 async function hold(ms) {
   adb("shell", "am", "broadcast", "-a", "nuvigo.hold", "--ei", "ms", String(ms));
@@ -232,6 +269,7 @@ try {
   }
   if (process.env.ANKI) await anki();
   ok("nothing went wrong in the scripts", !(await js("NuvigoTV.problems ?? null")), await js("NuvigoTV.problems ?? null"));
+  await tracking();
 } catch (error) {
   ok("it runs to the end", false, error.message);
   try {

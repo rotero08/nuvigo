@@ -211,24 +211,29 @@ internal fun StudySettingsContent(initialFocusRequester: FocusRequester?) {
         onClick = { open = true },
         modifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
     )
-    if (!open) return
-    Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    if (open) StudyDialog("main") { open = false }
+}
+
+/** A page of the study tools over the whole screen, without a video. */
+@Composable
+internal fun StudyDialog(page: String, close: () -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val study = rememberStudy()
         val focus = remember { FocusRequester() }
         val view = study.view
         LaunchedEffect(study) {
             runCatching { focus.requestFocus() }
             if (view == null) {
-                open = false
+                close()
                 return@LaunchedEffect
             }
             study.loaded.first { it }
-            study.settings()
+            study.settings(page)
             study.state.first { it.open }
             study.state.first { !it.open }
-            open = false
+            close()
         }
-        BackHandler { open = false }
+        BackHandler { close() }
         Box(
             Modifier.fillMaxSize().background(Color(0xFF0D0D0D)).focusRequester(focus)
                 .onPreviewKeyEvent { study.key(it.nativeKeyEvent, free = false) }

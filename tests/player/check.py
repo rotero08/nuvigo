@@ -1136,7 +1136,7 @@ def tracking():
     until(lambda: js("ask('tracking').then(a => a.name)") == "Film")
     js("ask('track', { whole: true }).then(() => 0)")
     check("a film has its own kind of log", until(lambda: len(logs()) == 3 and (logs()[2]["type"], logs()[2]["mediaId"]) == ("movie", "m129"), 10), logs())
-    accounts = lambda: js("ask('settings', { request: { do: 'get' } }).then(a => a.settings.pages.find(p => p.id === 'tracking').groups.flatMap(g => g.items).filter(i => i.id.endsWith('.account')).map(i => i.value))")
+    accounts = lambda: js("ask('settings', { request: { do: 'get' } }).then(a => a.settings.pages.filter(p => ['tracking', 'anilist'].includes(p.id)).flatMap(p => p.groups).flatMap(g => g.items).filter(i => i.id.endsWith('.account')).map(i => i.value))")
     check("the settings say whose accounts they are", until(lambda: accounts() == ["tester", "lister"], 10), accounts)
     configure()
     check("without a setting there is no button", until(lambda: not js("logger.isConnected")))

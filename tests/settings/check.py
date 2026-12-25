@@ -33,6 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "player"))
 import driver  # noqa: E402
+import standins  # noqa: E402
 from driver import until  # noqa: E402
 
 OUT = ROOT / "target" / "settings-check"
@@ -111,12 +112,19 @@ class Nuvio:
             "STUDY_TOOLS_DEBUG": "1",
             "STUDY_TOOLS_ALONE": "1",
             "STUDY_TOOLS_GITHUB": "http://127.0.0.1:9",
+            "STUDY_TOOLS_TRACKERS": f"http://127.0.0.1:{trackers.port}",
             "JAVA_TOOL_OPTIONS": f'"-Duser.home={home}" "-javaagent:{PROBE}={self.port}" {java}',
         } | dict(environment)
         if WINDOWS:
             environment |= {"APPDATA": str(home), "LOCALAPPDATA": str(home)}
         self.display, command = None, []
         if LINUX:
+            # In the place of a browser: it only writes down what it was asked to open.
+            opener = self.out / "bin" / "xdg-open"
+            opener.parent.mkdir(exist_ok=True)
+            opener.write_text(f'#!/bin/sh\necho "$1" >> "{self.out}/opened.txt"\n')
+            opener.chmod(0o755)
+            environment["PATH"] = f"{opener.parent}:{environment['PATH']}"
             self.display = driver.Display(self.log)
             environment |= {"DISPLAY": self.display.name, "XDG_RUNTIME_DIR": self.display.folder, "GDK_BACKEND": "x11", "PULSE_SERVER": "none", "DBUS_SESSION_BUS_ADDRESS": "disabled:"}
             if shutil.which("dbus-run-session"):
@@ -208,6 +216,13 @@ class Nuvio:
             self.scroll(OURS)
         self.click(OURS)
 
+    def tracking(self):
+        """Opens Nuvio's own page for tracking."""
+        self.click("Services") if self.wide else self.scroll("Tracking")
+        self.click("Tracking")
+        until(lambda: self.shows("Back", "Connect Trakt"))
+        time.sleep(0.4)
+
     def our_page(self):
         self.ours()
         self.click(PAGE)
@@ -269,6 +284,7 @@ class Nuvio:
 # ---- Words for the checks ----
 
 nuvio: Nuvio
+trackers = standins.Trackers()
 passed, failed, raised = [], [], []
 
 
@@ -396,6 +412,61 @@ def search():
     until(lambda: nuvio.shows("Appearance"))
 
 
+def nuvios_tracking():
+    """Nuvio's page for tracking has AniList as one of the services, and the trackers of the study tools below them."""
+    nuvio.tracking()
+    nuvio.scroll("Connect AniList")
+    place, above = nuvio.find("AniList"), nuvio.find("Connect MDBList")
+    check("AniList is one of Nuvio's services", place and (not above or above["box"][3] < place["box"][1]), seen)
+    picture("anilist")
+    if LINUX:
+        nuvio.click("Connect AniList")
+        opened = nuvio.out / "opened.txt"
+        check("its page opens in the browser", until(lambda: opened.exists() and "anilist.co/api/v2/oauth/authorize?client_id=" in opened.read_text()), lambda: opened.exists() and opened.read_text())
+        check("and the card waits for the text from there", until(lambda: nuvio.shows("Finish on AniList", "Paste it")), seen)
+        picture("anilist-waiting")
+        nuvio.scroll("Type it in")
+        nuvio.click("Type it in")
+        until(lambda: nuvio.shows("Token"))
+        time.sleep(0.5)
+        nuvio.hands.type(trackers.TOKEN)
+        nuvio.click("Save")
+    else:
+        nuvio.config.write_text(nuvio.config.read_text(encoding="utf-8") + f'\n[tracking.anilist]\ntoken = "{trackers.TOKEN}"\n', encoding="utf-8")
+    check("then it says whose list it is", until(lambda: nuvio.shows("Connected as lister"), 8), seen)
+    picture("anilist-connected")
+    nuvio.scroll("Disconnect")
+    nuvio.click("Disconnect")
+    until(lambda: nuvio.shows("Disconnect AniList?"))
+    time.sleep(0.4)
+    boxes = [n["box"] for n in nuvio.screen() if "Disconnect" in (n["text"], n["label"])]
+    nuvio.press(*max(boxes, key=lambda box: box[0]))
+    check("it can be disconnected", until(lambda: nuvio.shows("Connect AniList") and 'token = ""' in nuvio.config.read_text(encoding="utf-8")), seen)
+    nuvio.scroll("Log in NihongoTracker")
+    check("the trackers of the study tools are below", nuvio.shows("Log in NihongoTracker") and any(n["text"].lower() == "study tool trackers" for n in nuvio.screen()), seen)
+    picture("study-trackers")
+    nuvio.scroll("Library source" if nuvio.shows("Library source") else "Button in the player")
+    check("with when a video counts", nuvio.shows("Button in the player"), seen)
+    picture("study-trackers-2")
+    nuvio.hands.key("Escape")
+    until(lambda: not nuvio.shows("Back"))
+    nuvio.start()
+    nuvio.ours()
+    nuvio.scroll("Tracking")
+    check("the study tools have only their own", nuvio.shows("Tracking") and not nuvio.shows("AniList"), seen)
+    nuvio.start()
+    nuvio.click("Search settings...")
+    nuvio.hands.type("anilist")
+    result = until(lambda: next((n["text"] for n in nuvio.screen() if n["text"].startswith("AniList\n")), None))
+    check("Nuvio's search finds it", result, seen)
+    nuvio.click(result)
+    # Nuvio shows its pages where they were scrolled to.
+    check("and opens the page", until(lambda: nuvio.shows("Connect AniList") or nuvio.shows("Button in the player")), seen)
+    nuvio.hands.key("Escape")
+    nuvio.hands.key("Escape")
+    until(lambda: nuvio.shows("Appearance"))
+
+
 def another_tab():
     nuvio.our_page()
     nuvio.tab("Home")
@@ -476,6 +547,24 @@ def a_mistake_in_the_background():
     end_with("Settings follow", "in the background")
 
 
+def a_mistake_in_nuvios_page():
+    """The same in what one of Nuvio's own pages has from us."""
+    assert nuvio.ask("break study.page.TrackersKt StudyTrackers") == "1", "there is no StudyTrackers any more"
+    nuvio.tracking()
+    # It is drawn once it comes into view.
+    for _ in range(12):
+        if nuvio.flags():
+            break
+        nuvio.wheel()
+        time.sleep(0.2)
+    check("a mistake on one of Nuvio's pages raises the flag", until(lambda: nuvio.flags(), 8), nuvio.flags)
+    nuvio.start()
+    check("and Nuvio goes on without our part", until(lambda: not nuvio.offers_ours()) and works(), seen)
+    nuvio.start()
+    nuvio.tracking()
+    check("also on that page", nuvio.shows("Connect MDBList", "Sources") and not nuvio.shows("AniList") and not nuvio.shows("Log in NihongoTracker"), seen)
+
+
 def the_next_start():
     check("the next start leaves the settings alone", nuvio.flags() and not nuvio.said("settings prepared"), nuvio.flags)
     check("they open without our entry", works() and not nuvio.offers_ours(), seen)
@@ -541,7 +630,7 @@ def archive():
     return next((OUT / "quick").rglob("*.jsa"), None)
 
 
-FIRST = [brand, entry, a_setting, keyboard, search, another_tab, narrow, no_flag, mistakes]
+FIRST = [brand, entry, a_setting, keyboard, search, nuvios_tracking, another_tab, narrow, no_flag, mistakes]
 # These need the layout with the categories. GitHub's smallest displays have no room for it.
 WIDE_ONLY = [entry, keyboard]
 
@@ -584,6 +673,7 @@ def used(path, chosen):
 def spoiled(path, chosen):
     session(path, "start", [a_mistake_at_the_start], chosen)
     session(path, "background", [a_mistake_in_the_background], chosen)
+    session(path, "tracking", [a_mistake_in_nuvios_page], chosen)
     session(renamed(path), "missing", [something_missing], chosen)
 
 

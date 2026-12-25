@@ -49,7 +49,8 @@ final class SettingsTransformer implements ClassFileTransformer {
         NARROW("the call that shows a page in the narrow layout"),
         SIDEBAR("the call that draws a category in the sidebar"),
         LIST("the call that lists the categories in the narrow layout"),
-        SEARCH("the call that draws the search");
+        SEARCH("the call that draws the search"),
+        TRACKING("the call that shows the page for tracking");
 
         final String what;
 
@@ -147,6 +148,7 @@ final class SettingsTransformer implements ClassFileTransformer {
                 !name.equals("SaveableStateProvider") ? null : narrow ? Call.NARROW : wide ? Call.WIDE : Call.SCREEN;
             case FOLDER + "SettingsComponentsKt" -> name.equals("SettingsSidebarItem") ? Call.SIDEBAR : null;
             case FOLDER + "SettingsSearchKt" -> name.equals("settingsSearchRootContent") ? Call.SEARCH : null;
+            case FOLDER + "TrackingSettingsPageKt" -> name.equals("trackingSettingsContent") ? Call.TRACKING : null;
             case FOLDER + "SettingsRootPageKt" -> narrow && name.startsWith("settingsRootContent") ? Call.LIST : null;
             default -> null;
         };
@@ -165,14 +167,15 @@ final class SettingsTransformer implements ClassFileTransformer {
             switch (call) {
                 case SIDEBAR -> code.invokestatic(DOOR, "sidebarItem", type);
                 case SEARCH -> code.invokestatic(DOOR, "search", type);
-                case LIST -> {
-                    // Only the list itself changes, which is the first argument.
+                case LIST, TRACKING -> {
+                    // Only the list itself changes, which is the first argument. The second one of the tracking page is the layout.
                     int[] slots = new int[type.parameterCount()];
                     for (int i = slots.length - 1; i > 0; i--) {
                         TypeKind kind = TypeKind.from(type.parameterType(i));
                         code.storeLocal(kind, slots[i] = code.allocateLocal(kind));
                     }
-                    code.invokestatic(DOOR, "list", MethodTypeDesc.of(LIST, LIST));
+                    if (call == Call.LIST) code.invokestatic(DOOR, "list", MethodTypeDesc.of(LIST, LIST));
+                    else code.iload(slots[1]).invokestatic(DOOR, "tracking", MethodTypeDesc.of(LIST, LIST, ConstantDescs.CD_boolean));
                     for (int i = 1; i < slots.length; i++) code.loadLocal(TypeKind.from(type.parameterType(i)), slots[i]);
                     code.with(element);
                 }

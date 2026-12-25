@@ -2294,7 +2294,7 @@ const makePage = ({ icon: name, title, note, open }) => el("button", { type: "bu
 /** Settings with these words in them. Those with the words in their name come first. */
 const findSettings = words => {
   const found = [];
-  for (const page of panel.about.pages) for (const group of page.groups) for (const item of group.items) {
+  for (const page of panel.about.pages) if (!page.elsewhere) for (const group of page.groups) for (const item of group.items) {
     const place = group.title && ![page.title, item.title].includes(group.title) ? `${page.title} › ${group.title}` : page.title;
     const choices = (item.choices || []).slice(0, 12).map(c => c.title).join(" ");
     if (matches(`${item.title} ${item.note || ""} ${choices} ${place}`, words)) found.push({ icon: page.icon, title: item.title || group.title || page.title, note: place, open: [page.id, item.id], first: matches(item.title, words) });
@@ -2333,7 +2333,7 @@ const drawPanel = () => {
     for (const [id, row] of panel.rows) if (row.drawn !== panel.stamp) panel.rows.delete(id);
   } else {
     const words = panel.finder.input.value.trim();
-    const pages = !about ? [] : words ? findSettings(words) : about.pages.map(p => ({ icon: p.icon, title: p.title, note: p.note, open: [p.id] }));
+    const pages = !about ? [] : words ? findSettings(words) : about.pages.filter(p => !p.elsewhere).map(p => ({ icon: p.icon, title: p.title, note: p.note, open: [p.id] }));
     refill(panel.pages, pages, makePage);
     say(panel.none, about ? words && !pages.length && "Nothing found" : panel.trouble);
     arrange(sheet, [panel.notices, ...(about ? [panel.finder.node] : []), panel.pages, panel.none]);

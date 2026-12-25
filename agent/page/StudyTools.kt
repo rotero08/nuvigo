@@ -318,6 +318,14 @@ private fun Head(title: String, note: String?) = Column(Modifier.fillMaxWidth().
     if (note != null) Text(note, color = MaterialTheme.nuvio.colors.textMuted, style = MaterialTheme.typography.bodySmall)
 }
 
+@Composable
+internal fun Rows(items: List<Item>, wide: Boolean, markers: Map<String, List<Choice>>) = SettingsGroup(isTablet = wide) {
+    for ((index, item) in items.withIndex()) key(item.id) {
+        if (index > 0) SettingsGroupDivider(isTablet = wide)
+        ItemRow(item, wide, markers)
+    }
+}
+
 private val Item.movable get() = kind == "records" && json["movable"].flag == true
 
 /** The groups of a level as Nuvio's cards. */
@@ -334,7 +342,7 @@ private class Cards(
                     Head(group.title, group.note)
                     Spacer(Modifier.height(if (wide) MaterialTheme.nuvio.spacing.listGap else NuvioTokens.Space.s10))
                 }
-                if (group.items.isNotEmpty()) Rows(group.items)
+                if (group.items.isNotEmpty()) Rows(group.items, wide, markers)
             }
         }
         // Records can be dragged, so each of them is an item of the list, drawn as a part of one card.
@@ -367,14 +375,6 @@ private class Cards(
     private fun unique(parts: List<Part>): List<Part> {
         val seen = HashSet<String>()
         return parts.mapIndexed { index, part -> if (seen.add(part.key)) part else Part("$index ${part.key}", content = part.content) }
-    }
-
-    @Composable
-    private fun Rows(items: List<Item>) = SettingsGroup(isTablet = wide) {
-        for ((index, item) in items.withIndex()) key(item.id) {
-            if (index > 0) SettingsGroupDivider(isTablet = wide)
-            ItemRow(item, wide, markers)
-        }
     }
 
     private fun records(list: Item, labelled: Boolean): List<Part> = buildList {

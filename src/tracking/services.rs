@@ -10,10 +10,6 @@ use std::time::Duration;
 const CLIENT: &str = include_str!("../../assets/anilist-client.txt");
 pub const KEY_PAGE: &str = "https://nihongotracker.app/settings";
 
-pub fn has_client() -> bool {
-    !CLIENT.trim().is_empty()
-}
-
 /// Where AniList shows people a token for Nuvigo.
 pub fn token_page() -> String {
     format!("https://anilist.co/api/v2/oauth/authorize?client_id={}&response_type=token", CLIENT.trim())

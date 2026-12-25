@@ -128,7 +128,7 @@ internal class Study(private val context: Context) {
     fun line(text: String) = run("Nuvigo.line(${JSONObject.quote(text)})")
     fun track(name: String) = run("Nuvigo.track(${JSONObject.quote(name)})")
     fun clock(ms: Long, playing: Boolean, speed: Float) = run("Nuvigo.clock($ms,$playing,$speed)")
-    fun settings() = run("Nuvigo.settings('main')")
+    fun settings(page: String) = run("Nuvigo.settings('$page')")
     fun log() = run("Nuvigo.settings('log')")
     fun video(about: String) = run("Nuvigo.video($about)")
     fun secondLine(text: String) = run("Nuvigo.second(${JSONObject.quote(text)})")
@@ -283,6 +283,7 @@ internal class Study(private val context: Context) {
             }
             "second" -> (value as JSONObject).let { choose(Second(it.optString("id"), it.optLong("delay"))) }
             "language" -> (value as JSONObject).let { prefer(it.getString("before"), it.getString("now")) }
+            "accounts" -> StudyAccounts.hear(context, value as JSONObject)
             "play" -> onPlay(value as Boolean)
             "seek" -> onSeek((value as Number).toLong())
             "controls" -> onControls()

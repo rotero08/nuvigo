@@ -119,9 +119,8 @@ time = "watched"            # "watched": the minutes you have watched. "episode"
 japanese-sound = true       # only videos with Japanese sound
 private = false             # others cannot see the logs
 
-# Your anime list on anilist.co
+# Your anime list on anilist.co. Nuvio's own page "Tracking" connects it
 [tracking.anilist]
-enabled = true              # once there is a token
 token = ""                  # Whoever has it can change your list
 
 # Keys: "Ctrl+D", "Shift+F3", "Delete"... Several: ["Ctrl+D", "F8"]. "" turns one off.
