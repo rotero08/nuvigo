@@ -4,17 +4,23 @@
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-export const KEY = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 10009, play: 415, pause: 19, toggle: 10252 };
+/** The app for LG: LG=1. */
+export const LG = Boolean(process.env.LG);
+/** What the checks run in the page, for a browser that is as old as the TV: OLDER=1. */
+const lower = process.env.OLDER ? ((esbuild) => (code) => esbuild.transformSync(code, { target: "chrome64" }).code)(createRequire(new URL("../../target/tv/nuvio/package.json", import.meta.url))("esbuild")) : (code) => code;
+
+export const KEY = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: LG ? 461 : 10009, play: 415, pause: 19, toggle: 10252 };
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".srt": "text/plain; charset=utf-8", ".ass": "text/plain; charset=utf-8", ".wasm": "application/wasm", ".xml": "text/xml" };
 
 /** Runs in the page before Nuvio does. */
-function standIn() {
-  const tv = (window.__tv = { state: "NONE", at: 0, since: 0, duration: 1440000, tracks: [], calls: [], control: null, exited: 0, silent: false });
-  const now = () => (tv.state === "PLAYING" ? tv.at + (Date.now() - tv.since) * (tv.speed ?? 1) : tv.at);
+function standIn(lgTv) {
+  const tv = (window.__tv = { lg: lgTv, state: "NONE", at: 0, since: 0, duration: 1440000, tracks: [], calls: [], control: null, exited: 0, silent: false });
+  const now = (tv.now = () => (tv.state === "PLAYING" ? tv.at + (Date.now() - tv.since) * (tv.speed ?? 1) : tv.at));
   const set = (state) => {
     tv.at = now();
     tv.since = Date.now();
@@ -67,6 +73,7 @@ function standIn() {
     if (i !== said && i >= 0) tv.listener?.onsubtitlechange?.((tv.texts[i][1] - at) * 1000, `${tv.texts[i][2]}\n\0`, 0, []);
     said = i;
   }, 40);
+  if (tv.lg) return lg();
   window.webapis = { avplay, network: { getIp: () => "127.0.0.1" }, productinfo: { getModel: () => "TEST", isUdPanelSupported: () => true }, appcommon: { setScreenSaver() {}, AppCommonScreenSaverState: {} } };
   window.tizen = {
     application: {
@@ -87,6 +94,86 @@ function standIn() {
     },
     tvinputdevice: { registerKey() {}, getSupportedKeys: () => [] },
   };
+
+  /** An LG plays in the page's own video element, and its services answer over a bridge. */
+  function lg() {
+    const known = Object.getOwnPropertyDescriptors(HTMLMediaElement.prototype);
+    const ours = (video) => video.id === "videoPlayer";
+    const say = (video, ...names) => names.forEach((name) => video.dispatchEvent(new Event(name)));
+    const range = () => ({ length: 1, start: () => 0, end: () => tv.duration / 1000 });
+    const value = (name, get, set) =>
+      Object.defineProperty(HTMLMediaElement.prototype, name, {
+        ...known[name],
+        get() {
+          return ours(this) ? get(this) : known[name].get.call(this);
+        },
+        ...(set && {
+          set(given) {
+            if (ours(this)) set(this, given);
+            else known[name].set.call(this, given);
+          },
+        }),
+      });
+    const does = (name, work) =>
+      (HTMLMediaElement.prototype[name] = function (...given) {
+        return ours(this) ? work(this) : known[name].value.apply(this, given);
+      });
+    const open = (video) => {
+      const url = video.getAttribute("src") || video.querySelector("source")?.src;
+      if (!url) return set("NONE");
+      if (tv.url === url && tv.state !== "NONE") return;
+      Object.assign(tv, { url, at: 0 });
+      set("IDLE");
+      setTimeout(() => {
+        if (tv.url !== url) return;
+        if (tv.state === "IDLE") set("READY");
+        say(video, "loadstart", "durationchange", "loadedmetadata", "loadeddata", "canplay", "canplaythrough");
+        if (video.autoplay) video.play();
+      }, 60);
+    };
+    value("src", (video) => video.getAttribute("src") ?? "", (video, url) => (video.setAttribute("src", url), open(video)));
+    value("currentSrc", () => tv.url ?? "");
+    value("currentTime", () => now() / 1000, (video, s) => {
+      tv.calls.push(["seekTo", [s * 1000]]);
+      Object.assign(tv, { at: s * 1000, since: Date.now(), seeking: true });
+      say(video, "seeking");
+      setTimeout(() => ((tv.seeking = false), say(video, "seeked", "timeupdate")), 30);
+    });
+    value("duration", () => (["NONE", "IDLE"].includes(tv.state) ? NaN : tv.duration / 1000));
+    value("paused", () => tv.state !== "PLAYING");
+    value("ended", () => false);
+    value("seeking", () => Boolean(tv.seeking));
+    value("readyState", () => (["NONE", "IDLE"].includes(tv.state) ? 0 : 4));
+    value("networkState", () => (tv.url ? 1 : 0));
+    value("error", () => null);
+    value("buffered", range);
+    value("seekable", range);
+    does("canPlayType", () => "probably");
+    does("load", open);
+    does("play", async (video) => {
+      open(video);
+      if (tv.state === "PLAYING") return;
+      tv.calls.push(["play", []]);
+      set("PLAYING");
+      say(video, "play", "playing");
+    });
+    does("pause", (video) => {
+      if (tv.state !== "PLAYING") return;
+      tv.calls.push(["pause", []]);
+      set("PAUSED");
+      say(video, "pause");
+    });
+    setInterval(() => tv.state === "PLAYING" && document.getElementById("videoPlayer") && say(document.getElementById("videoPlayer"), "timeupdate"), 250);
+    window.webOSSystem = window.PalmSystem = { identifier: "space.nuvigo.webos 1", deviceInfo: JSON.stringify({ platformVersionMajor: 6, platformVersion: "6.0.0", modelName: "TEST" }), platformBack: () => (tv.exited += 1), windowOrientation: "", launchParams: "{}", stageReady() {}, activate() {} };
+    window.PalmServiceBridge = class {
+      call(address, text) {
+        tv.calls.push([address, [text]]);
+        const right = address.includes("space.nuvigo.webos.plugin.service/ping") ? { returnValue: true, protocolVersion: 1, serviceVersion: 1, runtimeVersion: "test", quickjsVersion: "test", workerSupport: true, maxConcurrency: 10, memoryTier: "bounded", jsPluginCapability: true, networkBoundary: true, port: 2721 } : { returnValue: false, errorCode: -1, errorText: "no services here" };
+        setTimeout(() => this.onservicecallback?.(JSON.stringify(right)), 5);
+      }
+      cancel() {}
+    };
+  }
 }
 
 function serve(folder, extra) {
@@ -115,8 +202,8 @@ export class Tv {
     tv.address = `http://127.0.0.1:${tv.server.address().port}`;
     tv.profile = mkdtempSync(path.join(tmpdir(), "nuvigo-tv-"));
     tv.browser = spawn(chromium, [
-      "--remote-debugging-port=0", `--user-data-dir=${tv.profile}`, "--window-size=1920,1080", "--force-device-scale-factor=1", "--hide-scrollbars", "--mute-audio",
-      "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "--user-agent=Mozilla/5.0 (SMART-TV; LINUX; Tizen 9.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.5 TV Safari/537.36", "about:blank",
+      "--remote-debugging-port=0", `--user-data-dir=${tv.profile}`, "--window-size=1920,1080", "--force-device-scale-factor=1", "--hide-scrollbars", "--mute-audio", ...(/headless/.test(path.basename(chromium)) ? [] : ["--headless", "--no-sandbox", "--disable-gpu"]),
+      "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", `--user-agent=Mozilla/5.0 (${LG ? "Web0S; Linux/SmartTV" : `SMART-TV; LINUX; Tizen ${process.env.OLDER ? "5.5" : "9.0"}`}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.env.OLDER ? "68.0.3440.0" : "120.0.6099.5"} TV Safari/537.36`, "about:blank",
     ]);
     const debug = await new Promise((done, fail) => {
       let said = "";
@@ -138,7 +225,7 @@ export class Tv {
     await tv.send("Page.enable");
     await tv.send("Runtime.enable");
     if (slow > 1) await tv.send("Emulation.setCPUThrottlingRate", { rate: slow });
-    await tv.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${standIn})();${before}` });
+    await tv.send("Page.addScriptToEvaluateOnNewDocument", { source: lower(`(${standIn})(${LG});${before}`) });
     await tv.send("Page.navigate", { url: `${tv.address}/index.html` });
     return tv;
   }
@@ -202,7 +289,7 @@ export class Tv {
 
   /** The value of an expression in the page. Promises are waited for. */
   async js(expression) {
-    const { result, exceptionDetails: e } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    const { result, exceptionDetails: e } = await this.send("Runtime.evaluate", { expression: lower(expression), awaitPromise: true, returnByValue: true, userGesture: true });
     if (e) throw new Error(`${e.exception?.description ?? e.text}\n  in ${expression.slice(0, 200)}`);
     return result.value;
   }

@@ -105,7 +105,7 @@ def android_tv(folder, tag, count, check):
     version = number(folder, tag, count)
     if check:
         test = folder / "app/src/benchmark"
-        (test / "java/com/nuvio/tv/nuvigo").mkdir(parents=True)
+        (test / "java/com/nuvio/tv/nuvigo").mkdir(parents=True, exist_ok=True)
         shutil.copy(HERE / "tv/check/StudyCheckActivity.kt", test / "java/com/nuvio/tv/nuvigo")
         shutil.copy(HERE / "tv/check/AndroidManifest.xml", test)
     print(f"Nuvio {tag} becomes Nuvigo {version} for Android TV, in {folder}")

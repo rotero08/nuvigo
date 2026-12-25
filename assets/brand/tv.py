@@ -95,6 +95,13 @@ def main():
     tile = Image.new("RGB", (1080, 1080), BACK)
     tile.paste(icon, (540 - icon.width // 2, 540 - icon.height // 2), icon)
     tile.save(HERE / "tv-icon.png", optimize=True)
+    # LG wants two sizes without transparency, and one picture for the start.
+    for size in (80, 130):
+        tile.resize((size, size), Image.LANCZOS).save(HERE / f"lg-{size}.png", optimize=True)
+    start, word = Image.new("RGB", (1920, 1080), BACK), Image.open(HERE / "wordmark.png").convert("RGBA")
+    word = word.resize((760, round(760 * word.height / word.width)), Image.LANCZOS)
+    start.paste(word, (580, 540 - word.height // 2), word)
+    start.save(HERE / "lg-splash.png", optimize=True)
 
     theirs = Image.open(Path(nuvio) / "assets/brand/splash.webp")
     assert theirs.size == SIZE

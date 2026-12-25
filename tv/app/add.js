@@ -63,7 +63,7 @@
     let worker;
     try {
       own = await study.store.receive(item.bytes);
-      const work = `${study.converter}
+      const work = `${study.older ?? ""}${study.converter}
         onmessage = async ({ data }) => {
           try {
             const answer = await fetch(data);
@@ -72,7 +72,7 @@
             const index = await NuvigoConvert.convert(await answer.blob(), (name, bytes) => postMessage({ name, bytes }), (share) => postMessage({ share: 0.05 + share * 0.9 }));
             postMessage({ index });
           } catch (error) {
-            postMessage({ problem: String(error?.message ?? error) });
+            postMessage({ problem: String((error && error.message) || error) }); // no newer words here: tv/older does not see them
           }
         };`;
       const address = URL.createObjectURL(new Blob([work], { type: "text/javascript" }));
