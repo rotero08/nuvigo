@@ -6,11 +6,14 @@ echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sud
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 B=$ANDROID_HOME/cmdline-tools/latest/bin; I="system-images;android-34;android-tv;x86"
 yes | "$B/sdkmanager" emulator platform-tools "$I" | tail -3
+export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
 export PATH=$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator
 echo no | "$B/avdmanager" create avd -n tv -k "$I" -d tv_1080p --force
+emulator -list-avds | grep -qx tv || { echo "there is no virtual TV"; exit 1; }
 emulator -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > out/emulator.txt 2>&1 &
-timeout 300 adb wait-for-device; timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
-adb root; sleep 3; adb wait-for-device
+timeout 120 adb wait-for-device || { echo "the TV does not start"; exit 1; }
+timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+adb root; sleep 3; timeout 60 adb wait-for-device
 adb shell pm list features | grep -iE "touch|leanback"
 gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86.apk' -D /tmp/anki
 adb install -g /tmp/anki/*.apk
