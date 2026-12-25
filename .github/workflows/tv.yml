@@ -1,4 +1,4 @@
-# Nuvigo for Samsung TVs. Every change is built and checked, and once a day so is the newest version of Nuvio's TV
+# Nuvigo for Samsung and LG TVs. Every change is built and checked, and once a day so is the newest version of Nuvio's TV
 # app. Whatever is new and passes becomes the release "tv", from which the TVs update themselves. As long as a new
 # Nuvio does not pass, an issue is open and the TVs keep what they have.
 name: TV
@@ -27,7 +27,7 @@ jobs:
   build:
     name: Build and check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     outputs:
       version: ${{ steps.look.outputs.version }}
       nuvio: ${{ steps.look.outputs.nuvio }}
@@ -62,6 +62,9 @@ jobs:
           mkdir -p target/tv/chrome
           curl -sSfL https://storage.googleapis.com/chrome-for-testing-public/120.0.6099.109/linux64/chrome-headless-shell-linux64.zip -o chrome.zip
           unzip -q chrome.zip -d target/tv/chrome
+          # And one as old as the TVs of 2020.
+          curl -sSfL https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/561703/chrome-linux.zip -o older.zip
+          unzip -q older.zip -d target/tv/older
       - if: steps.look.outputs.skip != 'true'
         run: |
           set -o pipefail
@@ -70,7 +73,12 @@ jobs:
       - if: steps.look.outputs.skip != 'true'
         run: |
           set -o pipefail
-          node tests/tv/check.mjs 2>&1 | tee -a result.txt || node tests/tv/check.mjs 2>&1 | tee result.txt
+          again() { "$@" 2>&1 | tee -a result.txt || "$@" 2>&1 | tee -a result.txt; }
+          again node tests/tv/check.mjs
+          echo "LG:" | tee -a result.txt
+          LG=1 again node tests/tv/check.mjs
+          echo "A TV of 2020:" | tee -a result.txt
+          OLDER=1 CHROMIUM=$PWD/target/tv/older/chrome-linux/chrome again node tests/tv/check.mjs words page adding
       - if: always() && steps.look.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:
@@ -113,7 +121,7 @@ jobs:
           fi
           gh release edit tv --latest=false --title "$VERSION" --notes-file notes.md
           # A TV may be fetching the version before, so that one stays until the next.
-          gh release view tv --json assets --jq '.assets | sort_by(.createdAt) | .[:-4] | .[].name' | xargs -rn1 gh release delete-asset tv --yes
+          gh release view tv --json assets --jq '.assets | sort_by(.createdAt) | .[:-8] | .[].name' | xargs -rn1 gh release delete-asset tv --yes
           gh issue list --search 'in:title "TV version:"' --json number --jq '.[].number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
 
   report:

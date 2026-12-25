@@ -84,17 +84,21 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 
 ## The TV version
 
-`tv/` makes Nuvigo for Samsung TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, and dictionaries that the user adds.
+`tv/` makes Nuvigo for Samsung and LG TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, and dictionaries that the user adds.
 
-- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests, and the fifth opens Nuvio's page for tracking to ours.
+- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests, the fifth opens Nuvio's page for tracking to ours, and the sixth is what LG needs for all of that.
 - `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js`, `menu.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
 - `tv/app/convert.js` makes a small dictionary from a Yomitan file: explanations without examples, in packed blocks. It runs on the page that the TV shows to a phone or a computer (`add.html`), and in a worker on the TV for the free ones. `store.js` keeps the result in IndexedDB, where it outlives updates, and `dictionary.js` looks words up in whichever are there. The format is described at the top of `convert.js`. A change in it needs a way for dictionaries that are on a TV already.
 - `second.js` reads and draws the second subtitle, and `menu.js` puts it into Nuvio's own menu: while "Second" is marked there, Nuvio's functions for the menu get our answers, and only during a key or a drawing. Words belong to the subtitle that is chosen: the main one, or the second one when only that is in the language that is learned.
+- `tv/older/` makes the study tools run on TVs from 2020 on. Browsers before Chromium 103 cannot unpack dictionaries, so they get pako for it. What `add.js` writes as a text for its worker is not translated, and has to do without newer words.
+- An LG has the same page, but plays in a video element, reaches its service over a bridge, and has an ID of its own, which `build.py` writes at the end (`space.nuvigo.webos`). `phone.js` asks Nuvio for the port of that service.
 - One dictionary says where words begin and end, JMdict if it is there, and every one that is switched on explains them, in the user's order. `languages.js` does it for languages with spaces, the same way as `src/dict/search.rs`, so a change belongs into both.
 
 ```sh
 python3 tv/build.py                          # the newest Nuvio with its tests. The package is in target/tv/out
 node tests/tv/check.mjs                      # the package in a stand-in for the TV, a minute and a half, or parts by name
+LG=1 node tests/tv/check.mjs                 # the same for the LG package. Links from a launcher and jumps are for Samsung only
+OLDER=1 CHROMIUM=PATH node tests/tv/check.mjs words page adding    # in Chromium 68, which .github/workflows/tv.yml downloads
 node tests/tv/look.mjs                       # the stand-in stays open, for --js, --keys and --picture
 node tests/tv/device.mjs IP                  # the same for the app on a TV in developer mode
 ```

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+rotero08@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 03:37:10 -0500
-Subject: [PATCH 5/5] Nuvigo's trackers on the page for tracking
+Subject: [PATCH 5/6] Nuvigo's trackers on the page for tracking
 
 ---
  js/ui/screens/settings/trackingSettingsMethods.js | 2 ++

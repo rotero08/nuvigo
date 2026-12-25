@@ -80,6 +80,16 @@ There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https:
 
 After that it updates itself from here. It has been tried on one TV so far, an S90F from 2025.
 
+## On an LG TV
+
+The same version runs on LG TVs with webOS 5 or newer, from 2020 on. It is an app of its own, so Nuvio can stay.
+
+1. Install *Developer Mode* from the TV's store, sign in with a free [LG developer account](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app), and switch on *Dev Mode Status* and *Key Server*.
+2. Download the file that ends in `.ipk` from the [TV release](https://github.com/rotero08/nuvigo/releases/tag/tv), with `FullHD` in its name if the TV is not 4K, and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop).
+3. Choose your language and add dictionaries under *Study tools* in the app's settings, as on a Samsung TV.
+
+LG ends developer mode after a while, and removes the app with it. Nuvio's app keeps extending it while the TV is online, and so does this one. So far it has only been tried in a simulation of such a TV. If something is off on yours, please open an [issue](https://github.com/rotero08/nuvigo/issues).
+
 ## On Android TV and Fire TV
 
 There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words and a second subtitle, and it makes Anki cards: hold **OK** on a word. It is an app of its own, so Nuvio can stay.

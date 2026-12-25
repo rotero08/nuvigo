@@ -194,7 +194,7 @@
         if (this.recent.size > 10) this.recent.delete(this.recent.keys().next().value);
       }
       const packed = new Uint8Array(await whole, at, size);
-      return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+      return globalThis.NuvigoConvert.inflate(new Blob([packed]));
     }
   }
 

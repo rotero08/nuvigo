@@ -7,10 +7,11 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Tv, sleep } from "./tv.mjs";
+import { LG, Tv, sleep } from "./tv.mjs";
 import { KEY, TOKEN, anilistWeb, trackers } from "./trackers.mjs";
 import { DICTIONARIES, OTHERS } from "./dictionaries.mjs";
 import { CHINESE, CHROMIUM, ENGLISH, GERMAN, INSIDE, LINES, PICTURES, at, files, play, unpacked } from "./video.mjs";
+import { SERVICE, tvService } from "./service.mjs";
 
 const say = console.log.bind(console);
 mkdirSync(PICTURES, { recursive: true });
@@ -368,7 +369,7 @@ const parts = {
     const set = await tv.js(`__tv.calls.filter(([name]) => name === "setBufferingParam").map(([, given]) => given.join(" "))`);
     check.ok("a source opens with a small buffer", set.some((s) => /RESUME .* 2$/.test(s)) && set.some((s) => /PLAY .* 2$/.test(s)), set);
     const place = (seconds) => tv.js(`__tv.at = ${seconds * 1000}; __tv.since = Date.now(); NuvigoTV.player().setControlsVisible(false); 0`);
-    const now = () => tv.js("webapis.avplay.getCurrentTime() / 1000");
+    const now = () => tv.js("__tv.now() / 1000");
     await place(243);
     await sleep(400);
     for (const most of [231.5, 222.5]) {
@@ -471,13 +472,13 @@ const parts = {
     await with_({ skip: false }, "up right right");
     await check.see("skip: particles are words too", (s) => s.word === "を");
     await with_({ again: true });
-    for (const [keys, jumps] of [[0, 1], [2500, 2]]) {
+    for (const [keys, jumps] of LG ? [[0, 1]] : [[0, 1], [2500, 2]]) {
       await check.line(2);
       await check.keys("up");
       const said = await tv.js(`__tv.keys = ${keys}; __tv.calls.length = 0; NuvigoTV.state.line.start`);
       await check.keys("ok");
       await tv.until(`__tv.calls.some(([name]) => name === "play")`, 4, "the video to go on");
-      const [from, times] = await tv.js(`[webapis.avplay.getCurrentTime() / 1000, __tv.calls.filter(([name]) => name === "seekTo").length]`);
+      const [from, times] = await tv.js(`[__tv.now() / 1000, __tv.calls.filter(([name]) => name === "seekTo").length]`);
       check.ok(`again: from before the start of the line, with a key picture ${keys ? "now and then" : "everywhere"}`, from < said && from > said - 4 && times === jumps, [said, from, times]);
       await check.see("again: the video goes on", (s) => !s.open && s.tv === "PLAYING" && !s.controls);
     }
@@ -623,11 +624,10 @@ const parts = {
     const { tv } = check;
     const quiet = ["log", "info", "warn"].map((name) => [name, console[name]]);
     for (const [name] of quiet) console[name] = () => {};
-    const service = createRequire(import.meta.url)(path.join(folder, "services/tizen/plugin-service.js"));
-    service.onStart();
+    const service = tvService(folder);
     const own = await trackers();
     try {
-      await tv.until(`fetch("http://127.0.0.1:2711/health").then((r) => r.ok)`, 8, "Nuvio's service");
+      await tv.until(SERVICE, 8, "Nuvio's service");
       await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); ${ROUTER}.navigate("settings"); 0`);
       await tv.until(`document.querySelector('[data-section="trakt"]')`, 10, "Nuvio's settings");
       await sleep(400);
@@ -793,10 +793,9 @@ const parts = {
     const { tv } = check;
     const quiet = ["log", "info", "warn"].map((name) => [name, console[name]]);
     for (const [name] of quiet) console[name] = () => {};
-    const service = createRequire(import.meta.url)(path.join(folder, "services/tizen/plugin-service.js"));
-    service.onStart();
+    const service = tvService(folder);
     try {
-      await tv.until(`fetch("http://127.0.0.1:2711/health").then((r) => r.ok)`, 8, "Nuvio's service");
+      await tv.until(SERVICE, 8, "Nuvio's service");
       await check.line(0);
       await check.set({ pointer: "phone" });
       await tv.js(`NuvigoTV.showPhone(); 0`);
@@ -841,11 +840,10 @@ const parts = {
     const { tv } = check;
     const quiet = ["log", "info", "warn"].map((name) => [name, console[name]]);
     for (const [name] of quiet) console[name] = () => {};
-    const service = createRequire(import.meta.url)(path.join(folder, "services/tizen/plugin-service.js"));
-    service.onStart();
+    const service = tvService(folder);
     const list = () => tv.js("NuvigoTV.dictionaries.map((d) => d.id).join()");
     try {
-      await tv.until(`fetch("http://127.0.0.1:2711/health").then((r) => r.ok)`, 8, "Nuvio's service");
+      await tv.until(SERVICE, 8, "Nuvio's service");
       const line = () => tv.js(`NuvigoTV.player().setControlsVisible(false); __tv.speed = 0.04; __tv.at = 1300; __tv.since = Date.now(); if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); 0`).then(() => sleep(300));
       await line();
       check.ok("there are none", (await list()) === "", await list());
@@ -882,6 +880,7 @@ const parts = {
       check.ok("the address is short enough to type", /^[\d.]+:\d+\/[a-z]{5}$/.test(typed), typed);
       await sleep(200);
       await tv.picture("add");
+      if (process.env.OLDER) return; // from here on it is about the phone, which is no older than others
       const page = await tv.page(`http://${typed.replace(/^[^:]+/, "127.0.0.1")}`);
       await page.until(`document.querySelector("#list")?.innerText === "JMdict"`, 6, "the page to say what the TV has");
       const choose = (items) => page.js(`(() => {
@@ -925,8 +924,7 @@ const parts = {
     const { tv } = check;
     const quiet = ["log", "info", "warn"].map((name) => [name, console[name]]);
     for (const [name] of quiet) console[name] = () => {};
-    const service = createRequire(import.meta.url)(path.join(folder, "services/tizen/plugin-service.js"));
-    service.onStart();
+    const service = tvService(folder);
     const own = await trackers();
     const until = async (right, seconds = 6) => {
       for (let i = 0; i < seconds * 20 && !right(); i++) await sleep(50);
@@ -943,7 +941,7 @@ const parts = {
       await sleep(2300);
     };
     try {
-      await tv.until(`fetch("http://127.0.0.1:2711/health").then((r) => r.ok)`, 8, "Nuvio's service");
+      await tv.until(SERVICE, 8, "Nuvio's service");
       await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); { const { watching } = NuvigoTV; NuvigoTV.watching = () => { const v = watching(); return v && { ...v, speed: __tv.speed || 1 }; }; } if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); 0`);
 
       // The key comes from a phone.
@@ -1271,7 +1269,9 @@ async function run(name) {
 
 const wanted = process.argv.slice(2);
 for (const name of wanted) if (!parts[name]) throw new Error(`there is no part ${name}: ${Object.keys(parts).join(", ")}`);
-const names = wanted.length ? wanted : Object.keys(parts);
+// Samsung's own player and its links from a launcher.
+const SAMSUNG = ["jumps", "inside", "twofile", "links"];
+const names = wanted.length ? wanted : Object.keys(parts).filter((name) => !LG || !SAMSUNG.includes(name));
 // Two at a time, and the one that measures time alone.
 const queue = names.filter((n) => !["speed", "phone", "adding"].includes(n));
 let right = true;

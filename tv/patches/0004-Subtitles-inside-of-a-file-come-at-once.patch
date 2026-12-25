@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+rotero08@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 20:19:33 -0500
-Subject: [PATCH 4/5] Subtitles inside of a file come at once
+Subject: [PATCH 4/6] Subtitles inside of a file come at once
 
 The reader went through the forwarding address of the addon for every line,
 opened a connection each time and read 64 KB for a line, 120 seconds of the

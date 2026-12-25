@@ -87,7 +87,7 @@
         const head = new DataView(await blob.slice(file.at, file.at + 30).arrayBuffer());
         const from = file.at + 30 + head.getUint16(26, true) + head.getUint16(28, true);
         const packed = blob.slice(from, from + file.size);
-        return JSON.parse(await (file.how ? new Response(packed.stream().pipeThrough(new DecompressionStream("deflate-raw"))) : packed).text());
+        return JSON.parse(file.how ? await inflate(packed) : await new Response(packed).text());
       },
     };
   }
@@ -269,7 +269,17 @@
 
   // ---- The files ----
 
-  const pack = async (data) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  const pack = async (data) => {
+    const older = globalThis.NuvigoOlder;
+    if (older) return older.deflateRaw(typeof data === "string" ? new TextEncoder().encode(data) : data);
+    return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  };
+  /** The text in a packed blob. TVs before 2024 cannot do that by themselves (tv/older). */
+  const inflate = async (packed) => {
+    const older = globalThis.NuvigoOlder;
+    if (older) return new TextDecoder().decode(older.inflateRaw(new Uint8Array(await new Response(packed).arrayBuffer())));
+    return new Response(packed.stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  };
   const hiragana = (text) => text.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
   /** Packed blocks, several in one file. */
@@ -657,5 +667,5 @@
     return { id: short(String(about.title)), title: String(about.title), revision: String(about.revision ?? ""), of, bytes, ...made };
   }
 
-  globalThis.NuvigoConvert = { convert, hash, short };
+  globalThis.NuvigoConvert = { convert, hash, inflate, short };
 })();

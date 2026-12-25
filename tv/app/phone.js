@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const study = (globalThis.NuvigoTV ??= {});
-  const PORT = 2711;
+  let port = 2711; // on Samsung TVs. The service says it itself where it is another one
   const LETTERS = "abcdefghjkmnpqrstuvwxyz";
   const random = (count) => [...crypto.getRandomValues(new Uint8Array(count))];
 
@@ -13,7 +13,7 @@
   }
 
   async function service(action, more = {}) {
-    const answer = await fetch(`http://127.0.0.1:${PORT}/phone-config`, {
+    const answer = await fetch(`http://127.0.0.1:${port}/phone-config`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, token: token(), ...more }),
@@ -31,10 +31,10 @@
   study.showPage = async ({ html, answer, wait, lost = () => {} }) => {
     clearTimeout(current?.timer);
     const own = (current = { timer: 0 });
-    await study.shared("platform/pluginServiceClient")?.PluginServiceClient?.ensureReady?.();
+    port = Number((await study.shared("platform/pluginServiceClient")?.PluginServiceClient?.ensureReady?.())?.port) || port;
     // The token is far too long to type, so there is a short address for a computer.
     const code = random(5).map((b) => LETTERS[b % LETTERS.length]).join("");
-    const { port, address } = await service("start", { html, code });
+    const { port: outside, address } = await service("start", { html, code });
     let host = address;
     try {
       host ||= globalThis.webapis?.network?.getIp?.();
@@ -64,7 +64,7 @@
       if (current === own) own.timer = setTimeout(look, wait() ?? 0);
     };
     own.timer = setTimeout(look, 50);
-    return { long: `http://${host}:${port}/${token()}/`, short: `${host}:${port}/${code}` };
+    return { long: `http://${host}:${outside}/${token()}/`, short: `${host}:${outside}/${code}` };
   };
   study.endPage = () => {
     clearTimeout(current?.timer);

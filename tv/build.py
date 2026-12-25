@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Builds Nuvigo for Samsung TVs: a release of Nuvio's TV app, our changes to its source, and the study tools.
+"""Builds Nuvigo for Samsung and LG TVs: a release of Nuvio's TV app, our changes to its source, and the study tools.
 
     python3 tv/build.py                     the newest Nuvio
     python3 tv/build.py --nuvio 1.8.1       another one
     python3 tv/build.py --release 1         for everybody, with a version number of its own
 
-The package is in target/tv/out. It is not signed: the installer does that.
+The packages are in target/tv/out: .wgt for Samsung, .ipk for LG. They are not signed: Samsung's installer does that.
 
 Needs git and the version of Node.js that Nuvio asks for. The keys of Nuvio's services are not part of its
 source, so they come from the official package of the same release.
@@ -30,6 +30,7 @@ WORK = ROOT / "target/tv"
 UPSTREAM = "NuvioMedia/NuvioTVSmart"
 WRITTEN_FOR = "1.8.2"  # the release that the patches were made with
 APP = "NuvioTV001.NuvioTV"  # launchers know the app by this
+LG = ("space.nuvio.webos", "space.nuvigo.webos")  # there it is an app of its own, next to Nuvio
 PARTS = ["convert.js", "store.js", "dictionary.js", "languages.js", "words.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "tracking.js", "start.js"]
 NOBODY = ["-c", "user.name=build", "-c", "user.email=build@localhost", "-c", "commit.gpgsign=false"]
 
@@ -152,7 +153,8 @@ def brand(folder):
     pictures = ROOT / "assets/brand"
     for name in (folder / "assets/brand").glob("app_logo_wordmark*.png"):
         shutil.copy(pictures / "wordmark.png", name)
-    for name, places in {"tv-icon.png": ["images/tizenIcon.png"], "tv-splash.webp": ["brand/splash.webp"], "tv-splash-first.webp": ["brand/ic_splash_logo.webp"]}.items():
+    for name, places in {"tv-icon.png": ["images/tizenIcon.png"], "tv-splash.webp": ["brand/splash.webp"], "tv-splash-first.webp": ["brand/ic_splash_logo.webp"],
+                         "lg-80.png": ["images/icon.png"], "lg-130.png": ["images/largeIcon.png"], "lg-splash.png": ["images/splash.png"]}.items():
         for place in places:
             if not (folder / "assets" / place).exists():
                 raise Problem(f"Nuvio has no assets/{place} any more")
@@ -216,6 +218,24 @@ def package(folder, out):
     return out / name
 
 
+def package_lg(folder, out, number):
+    """One for screens where apps have 1920 x 1080 points, and one for older Full HD sets, which have fewer."""
+    places = [folder / "appinfo.json", folder / "scripts/package-webos.mjs", *(folder / "services/webos").rglob("*.js*"), *(folder / "dist").rglob("*.js*")]
+    for file in places:
+        if file.is_file() and LG[0] in (text := file.read_text(encoding="utf-8")):
+            file.write_text(text.replace(*LG), encoding="utf-8")
+    made = []
+    for size, name in {"1920x1080": f"NuvioTV-webOS-{number}.ipk", "1280x720": f"NuvioTV-webOS-FullHD-{number}.ipk"}.items():
+        run("node", "scripts/package-webos.mjs", f"--resolution={size}", cwd=folder)
+        file = next(folder.glob(f"{LG[1]}_*{'_1280x720' if size == '1280x720' else ''}_all.ipk"))
+        made.append(shutil.move(file, out / name))
+    app = folder / ".cache/webos-package/app"
+    about = json.loads((app / "appinfo.json").read_text())
+    if about["id"] != LG[1] or not all((app / "study" / name).exists() for name in ["study.js", "study-plane.css"]):
+        raise Problem("The package for LG is not as it should be")
+    return made
+
+
 def main():
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("--nuvio", metavar="TAG", help="a release of Nuvio's TV app instead of the newest")
@@ -230,6 +250,7 @@ def main():
     install_tools(folder)
     keys = official_keys(tag)
     study(folder / "study")
+    run("node", HERE / "older/build.mjs", folder, folder / "study", cwd=folder)
     brand(folder)
     about = json.loads((folder / "package.json").read_text())
     (folder / "package.json").write_text(json.dumps({**about, "version": number}, indent=2) + "\n")
@@ -237,8 +258,8 @@ def main():
     if not options.skip_tests:
         tests(folder, tag)
     (folder / "dist/nuvio.env.js").write_text(keys)
-    made = package(folder, WORK / "out")
-    print(f"{made.relative_to(ROOT)}: {made.stat().st_size / 1e6:.1f} MB")
+    for made in [package(folder, WORK / "out"), *package_lg(folder, WORK / "out", number)]:
+        print(f"{made.relative_to(ROOT)}: {made.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":
