@@ -737,6 +737,13 @@ def panel_opens():
     check("the settings open with their key, in the place of the list", until(lambda: js("panel.open && !list.open")))
     check("all pages are there", until(lambda: js("panel.pages.children.length") >= 12), lambda: js("panel.node.textContent"))
     check("the video makes room for them", until(lambda: margin() > 0.3), margin)
+    # One closes the other, which tells the player twice at once. The last word counts, each time.
+    ends = []
+    for _ in range(10):
+        js("(() => { for (let i = 0; i < 5; i++) { openDock(list); openDock(panel); } return 0; })()")
+        time.sleep(0.3)
+        ends.append(round(margin(), 2))
+    check("also when they take the place of the list again and again", min(ends) > 0.3, ends)
     drawn("the settings", "panel.node", (22, 23, 29), 0.5)
     picture("settings")
     key("Ctrl+comma")
