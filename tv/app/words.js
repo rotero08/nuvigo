@@ -35,7 +35,7 @@
   const watched = new Map();
 
   const GROUPS = ".ASS-dialogue, .player-html-subtitle-glyphs"; // what is drawn as one text
-  const second = () => (study.second?.hasWords?.() ? study.second.node : null); // when only that one is Japanese
+  const second = () => (study.second?.hasWords?.() ? study.second.node : null); // when only that one is in the language that is learned
   const boxes = () => [...["playerHtmlSubtitles", "playerAssSubtitles"].map((id) => document.getElementById(id)), second()].filter(Boolean);
   const shown = (box) => !box.classList.contains("hidden");
 
@@ -122,7 +122,7 @@
       return;
     }
     if (last) last.gone ??= now;
-    if (!study.isJapanese(text)) return;
+    if (!study.canRead(text, second() ? study.second.language : study.second?.main?.())) return;
     const line = { text, copy: copyOf(box), box, start: now };
     lines.push(line);
     if (lines.length > KEPT) lines.shift();
@@ -449,36 +449,38 @@
 
   const chip = (text, kind = "") => `<span class="chip ${kind}">${text}</span>`;
   const spoken = (view, reading) => (view.pitch.length ? accent(reading, view.pitch[0]) : "");
+  const tongue = () => `lang="${study.language().tag}"`;
   const gist = (view) => view.parts[0]?.senses[0]?.meaning ?? [""];
 
   /** What one dictionary says. */
   function definition(part, view, { alone, top }) {
     const most = study.settings.meanings;
-    const japanese = part.language === "ja";
+    // Explained in the language that is learned, in whole sentences.
+    const own = part.language === study.learned();
     let senses = part.senses.slice(0, most);
-    if (japanese && most < ALL) {
+    if (own && most < ALL) {
       // Two short meanings are better than a long one and a half.
-      let room = alone ? 170 : 84;
+      let room = (alone ? 170 : 84) * (study.language().spaced ? 2 : 1);
       senses = senses.filter(({ meaning: [text] }, i) => (room -= text.length) >= 0 || !i);
     }
     const kinds = top ? [view.kind, view.note].filter(Boolean).map((text) => chip(escape(text))) : [];
     const trace = top && view.trace.length ? `<span class="trace">${escape(view.trace.join(" « "))}</span>` : "";
     const list = senses.map((sense, i) => {
-      if (japanese) return `<li>${escape(sense.meaning[0])}</li>`;
+      if (own) return `<li>${escape(sense.meaning[0])}</li>`;
       const note = i && sense.note && sense.note !== view.note ? `<em>${escape(sense.note)}</em> ` : "";
       return `<li>${note}${escape(brief(sense.meaning, (senses.length > 1 ? LINE : LINE * 2) - (note ? sense.note.length : 0)))}</li>`;
     });
     return (
       `<div class="definition"><p>${kinds.join("")}${chip(escape(part.id), "dictionary")}${trace}</p>` +
-      `<ol${japanese ? ' lang="ja"' : ""}${senses.length > 1 ? "" : ' class="one"'}>${list.join("")}</ol></div>`
+      `<ol${own ? ` ${tongue()}` : ""}${senses.length > 1 ? "" : ' class="one"'}>${list.join("")}</ol></div>`
     );
   }
 
   /** The word itself. */
   function entry(view) {
     if (view.names) {
-      const names = view.names.map((n) => `<li><span lang="ja">${escape(n.reading)}</span> <em>${escape(n.kind)}</em></li>`).join("");
-      return `<section><header><div><b lang="ja">${escape(view.word)}</b></div></header><div class="definition"><p>${chip(escape(view.from), "dictionary")}</p><ol class="one">${names}</ol></div></section>`;
+      const names = view.names.map((n) => `<li><span ${tongue()}>${escape(n.reading)}</span> <em>${escape(n.kind)}</em></li>`).join("");
+      return `<section><header><div><b ${tongue()}>${escape(view.word)}</b></div></header><div class="definition"><p>${chip(escape(view.from), "dictionary")}</p><ol class="one">${names}</ol></div></section>`;
     }
     const kana = view.kana && view.reading;
     const reading = view.reading || view.word;
@@ -489,7 +491,7 @@
     const often = view.frequencies.map((f) => chip(`${escape(f.list)} <b>${f.number.toLocaleString("en-US")}</b>`, "frequency")).join("");
     const listed = view.parts;
     return (
-      `<section><header><div>${above ? `<span class="reading" lang="ja">${above}</span>` : ""}<b lang="ja"${kana || !view.reading ? ' class="reading"' : ""}>${head}</b></div>` +
+      `<section><header><div>${above ? `<span class="reading" ${tongue()}>${above}</span>` : ""}<b ${tongue()}${kana || !view.reading ? ' class="reading"' : ""}>${head}</b></div>` +
       `${often ? `<span class="chips">${often}</span>` : ""}</header>` +
       `${listed.map((part, i) => definition(part, view, { alone: listed.length === 1, top: !i })).join("")}</section>`
     );
@@ -499,11 +501,12 @@
   function other(view, main) {
     if (view.names) {
       const [first] = view.names;
-      return `<div class="other"><b lang="ja">${escape(first.reading)}</b> ${escape(first.kind)}</div>`;
+      return `<div class="other"><b ${tongue()}>${escape(first.reading)}</b> ${escape(first.kind)}</div>`;
     }
+    if (study.language().spaced) return `<div class="other"><b ${tongue()}>${escape(view.word)}</b> ${view.kind ? `<em>${escape(view.kind)}</em> ` : ""}${escape(brief(gist(view), 40))}</div>`;
     const reading = view.reading || view.word;
-    const word = view.word !== main.word && view.word !== reading && !view.kana ? `<b lang="ja">${escape(view.word)}</b> ` : "";
-    return `<div class="other">${word}<span class="reading" lang="ja">${spoken(view, reading) || escape(reading)}</span>${escape(brief(gist(view), 46))}</div>`;
+    const word = view.word !== main.word && view.word !== reading && !view.kana ? `<b ${tongue()}>${escape(view.word)}</b> ` : "";
+    return `<div class="other">${word}<span class="reading" ${tongue()}>${spoken(view, reading) || escape(reading)}</span>${escape(brief(gist(view), 46))}</div>`;
   }
 
   function card(token) {
@@ -682,6 +685,34 @@
     else if (lines.length) split(lines[lines.length - 1]);
   };
 
+  /** The rules for the forms of words. Chinese has none. */
+  const rules = () =>
+    new Promise((done, fail) => {
+      const language = study.learned();
+      if (language === "zh") return done({ conditions: [], transforms: [] });
+      // A page from a file has no fetch for files.
+      const ask = new XMLHttpRequest();
+      ask.open("GET", `${study.folder}/forms-${language}.json`);
+      ask.responseType = "json";
+      ask.onload = () => (ask.response ? done(ask.response) : fail(new Error("the rules for conjugated words are missing")));
+      ask.onerror = () => fail(new Error("the rules for conjugated words cannot be read"));
+      ask.send();
+    });
+
+  /** Another language is learned now. */
+  study.languageChanged = async () => {
+    if (!dictionary) return;
+    close({ resume: false });
+    lines.length = 0;
+    const language = study.learned();
+    const next = await rules();
+    if (language !== study.learned()) return;
+    dictionary.speak(next);
+    await dictionary.use(study.dictionaries);
+    for (const { box } of watched.values()) remember(box);
+    study.redraw();
+  };
+
   Object.assign(study, { shared, escape, make, open, close, move, choose, scroll, current, empty, free, inPlayer, player: () => player, steps, place });
 
   study.startWords = async () => {
@@ -703,16 +734,7 @@
         if (state.open && !study.settings.pause && BUSY_NOW.some((name) => player[name]?.() === true)) close({ resume: false });
       }, 700);
     });
-    const forms = await new Promise((done, fail) => {
-      // A page from a file has no fetch for files.
-      const ask = new XMLHttpRequest();
-      ask.open("GET", `${study.folder}/forms.json`);
-      ask.responseType = "json";
-      ask.onload = () => (ask.response ? done(ask.response) : fail(new Error("the rules for conjugated words are missing")));
-      ask.onerror = () => fail(new Error("the rules for conjugated words cannot be read"));
-      ask.send();
-    });
-    const own = new study.Dictionary(forms, study.store.read);
+    const own = new study.Dictionary(await rules(), study.store.read);
     const list = await study.store.list();
     study.dictionary = dictionary = own;
     study.dictionaries = list;

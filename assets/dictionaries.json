@@ -1,0 +1,34 @@
+{
+  "about": "Free dictionaries, for src/dict/free.rs and tv/app/add.js. explained: the languages that explain, with the name in the files of JMdict. wiktionary: those that each language is explained in there; pairs with only a few hundred words are left out.",
+  "explained": [
+    ["en", "English", "english"],
+    ["zh", "Chinese", ""],
+    ["nl", "Dutch", "dutch"],
+    ["fr", "French", "french"],
+    ["de", "German", "german"],
+    ["el", "Greek", ""],
+    ["hu", "Hungarian", "hungarian"],
+    ["cs", "Czech", ""],
+    ["it", "Italian", ""],
+    ["ja", "Japanese", ""],
+    ["ko", "Korean", ""],
+    ["ku", "Kurdish", ""],
+    ["ms", "Malay", ""],
+    ["pl", "Polish", ""],
+    ["pt", "Portuguese", ""],
+    ["ru", "Russian", "russian"],
+    ["sl", "Slovenian", "slovenian"],
+    ["es", "Spanish", "spanish"],
+    ["sv", "Swedish", "swedish"],
+    ["th", "Thai", ""],
+    ["tr", "Turkish", ""],
+    ["vi", "Vietnamese", ""]
+  ],
+  "wiktionary": {
+    "zh": ["en", "zh", "fr", "ja", "ko", "pl", "th", "vi"],
+    "en": ["en", "zh", "nl", "fr", "de", "el", "it", "ja", "ko", "ku", "ms", "pl", "pt", "ru", "es", "th", "tr", "vi", "cs"],
+    "fr": ["en", "zh", "nl", "fr", "de", "el", "it", "ja", "ko", "ku", "pl", "pt", "ru", "es", "th", "tr", "vi", "cs"],
+    "de": ["en", "zh", "nl", "fr", "de", "el", "it", "ja", "ko", "ku", "pl", "pt", "ru", "es", "th", "tr", "cs"],
+    "es": ["en", "zh", "nl", "fr", "de", "el", "it", "ja", "ko", "pl", "pt", "ru", "es", "th", "tr", "cs"]
+  }
+}

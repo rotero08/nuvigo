@@ -237,6 +237,7 @@ impl App {
     /// The settings the page needs, plus names it cannot know.
     pub fn page_config(&self) -> Value {
         let config = self.config();
+        let free = crate::dict::free::starter(config.search.language, &config.dictionaries.explained_in);
         let css = Some(config.popup.custom_css.trim()).filter(|p| !p.is_empty()).and_then(|p| std::fs::read_to_string(expand(p)).ok());
         json!({
             "search": config.search,
@@ -250,7 +251,9 @@ impl App {
             "ocr": !config.ocr.command.is_empty(),
             "custom-css": css.unwrap_or_default(),
             "styles": self.dictionary_styles(),
-            "dictionaries": self.library.all().len(),
+            "dictionaries": self.library.all().iter().filter(|d| d.is_for(config.search.language)).count(),
+            "free": {"title": free.title, "about": free.about},
+            "spaced": config.search.language.spaced(),
             "repair": config.develops().then(|| State::load(&self.paths).to_repair()),
         })
     }

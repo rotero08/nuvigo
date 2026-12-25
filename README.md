@@ -5,8 +5,8 @@
   <img src=".github/assets/logo-dark.svg" width="420" alt="Nuvigo">
 </picture>
 
-**The media centre for learning Japanese from what you watch.**<br>
-Point at a word in the subtitles to look it up, and turn it into an Anki card with one key.
+**The media centre for learning languages from what you watch.**<br>
+Japanese, Chinese, English, French, German and Spanish. Point at a word in the subtitles to look it up, and turn it into an Anki card with one key.
 
 [![Download](https://img.shields.io/badge/Download-FF5468?style=for-the-badge)](#install)
 [![All settings](https://img.shields.io/badge/All_settings-1D1836?style=for-the-badge)](assets/default-config.toml)
@@ -26,7 +26,7 @@ Nuvigo is [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) with a player for 
 
 ### Looks words up
 
-Rest the pointer on a subtitle to see the word under it, in any conjugation, with frequencies, pitch accents and kanji. It reads [Yomitan](https://yomitan.wiki) dictionaries, looks up words inside definitions, plays recordings of them, and can read text in the picture with an OCR program of your choice.
+Rest the pointer on a subtitle to see the word under it, in any form: *went* finds *go*, *ging … aus* finds *ausgehen*, and 食べられなかった finds 食べる. For Japanese there are pitch accents and kanji, too. It reads [Yomitan](https://yomitan.wiki) dictionaries, looks up words inside definitions, plays recordings of them, and can read text in the picture with an OCR program of your choice.
 
 ### Makes Anki cards
 
@@ -62,17 +62,17 @@ curl -fLo nuvigo https://github.com/rotero08/nuvigo/releases/latest/download/nuv
 chmod +x nuvigo && ./nuvigo install
 ```
 
-Then start **Nuvigo** from the menu, open a video with Japanese subtitles and point at a word. It comes without dictionaries. The first time, you are offered JMdict and KANJIDIC, which are free, and you can add your own in the settings. Updates come from here and install themselves.
+Then start **Nuvigo** from the menu, choose *Language you learn* under *Study tools > Looking words up* in the settings, open a video with subtitles in it and point at a word. It comes without dictionaries. The first time, you are offered a free one for your language, and you can add your own in the settings. Updates come from here and install themselves.
 
 `./nuvigo doctor` checks the setup, Anki included, and `./nuvigo uninstall` removes it. On Windows and macOS, only automatic checks have used it so far. If something is off there, please open an [issue](https://github.com/rotero08/nuvigo/issues).
 
 ## On a Samsung TV
 
-There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a Japanese subtitle is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. *Two subtitles* in the settings adds a second one, in another language, at the other end of the picture. There are no Anki cards on the TV.
+There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a subtitle in the language you learn is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. *Two subtitles* in the settings adds a second one, in another language, at the other end of the picture. There are no Anki cards on the TV.
 
 1. Switch on [developer mode](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) on the TV, with the address of your computer.
 2. Download the file that ends in `.wgt` from the [TV release](https://github.com/rotero08/nuvigo/releases/tag/tv), and install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung). It takes the place of Nuvio's own app, so if that is on the TV, remove it first.
-3. Open *Study tools > Dictionaries* in the app's settings. JMdict is a download there, and *Add dictionaries* shows an address where a phone or a computer sends your own Yomitan files to the TV.
+3. Choose *Language you learn* under *Study tools* in the app's settings, then open *Dictionaries* there. Free ones are a download, and *Add dictionaries* shows an address where a phone or a computer sends your own Yomitan files to the TV.
 
 After that it updates itself from here. It has been tried on one TV so far, an S90F from 2025.
 
@@ -81,7 +81,7 @@ After that it updates itself from here. It has been tried on one TV so far, an S
 There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words and a second subtitle, and it makes Anki cards: hold **OK** on a word. It is an app of its own, so Nuvio can stay.
 
 1. Get [Nuvigo-AndroidTV.apk](https://github.com/rotero08/nuvigo/releases/download/android-tv/Nuvigo-AndroidTV.apk) onto the TV. The easiest way is the app *Downloader* from the TV's store, which opens this address and installs the file. Android asks once whether Downloader may install apps.
-2. Open *Study tools > Dictionaries* in the app's settings and add some, as on a Samsung TV.
+2. Choose your language and add dictionaries under *Study tools* in the app's settings, as on a Samsung TV.
 3. For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) the same way, open it once and allow what it asks for. Then switch on *Make cards* in *Study tools*.
 
 It tells you when there is an update here. Fire TV sticks with Vega OS, like the 4K Select, cannot run Android apps. So far it has only been tried on a virtual TV. If something is off on yours, please open an [issue](https://github.com/rotero08/nuvigo/issues).
@@ -114,8 +114,9 @@ agent/build.sh && cargo build --release
 ## Credits
 
 - [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) is the app underneath, and its logo the base of this one.
-- [Yomitan](https://github.com/yomidevs/yomitan) worked out the rules for conjugated words. It and [Memento](https://github.com/ripose-jp/Memento) were the inspiration for the study tools, whose code is their own.
+- [Yomitan](https://github.com/yomidevs/yomitan) worked out the rules for the forms of words. It and [Memento](https://github.com/ripose-jp/Memento) were the inspiration for the study tools, whose code is their own.
 - JMdict and KANJIDIC are from the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html), packaged by [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
+- The free dictionaries for the other languages are from [Wiktionary](https://www.wiktionary.org), packaged by [wiktionary-to-yomitan](https://github.com/yomidevs/wiktionary-to-yomitan), and for Chinese from [CC-CEDICT](https://cc-cedict.org), packaged by [cc-cedict-yomitan](https://github.com/MarvNC/cc-cedict-yomitan). Both are [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
 - Recordings of words come from [Tofugu's collection for WaniKani](https://github.com/tofugu/japanese-vocabulary-pronunciation-audio) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the volunteers of [Wikimedia Commons](https://commons.wikimedia.org), and JapanesePod101.
 - The pictures show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 

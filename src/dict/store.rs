@@ -1,6 +1,7 @@
 //! Dictionaries on disk. Each one is its own SQLite file, so adding one cannot damage another,
 //! removing one is deleting a file, and several can be searched at the same time.
 
+use super::language::Language;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,8 @@ pub struct Info {
     pub title: String,
     pub revision: String,
     pub terms: u64,
+    /// How many of them only say which word they are a form of.
+    pub forms: u64,
     pub meta: u64,
     pub kanji: u64,
     /// "rank-based" or "occurrence-based", when the dictionary says so.
@@ -46,6 +49,8 @@ pub struct Info {
     pub attribution: String,
     pub index_url: String,
     pub download_url: String,
+    /// The language of its words, if it says so.
+    pub language: String,
     /// Seconds since 1970, the order they are listed in.
     pub added: u64,
 }
@@ -53,7 +58,7 @@ pub struct Info {
 impl Info {
     /// How much is in it, in words.
     pub fn contents(&self) -> String {
-        let count = [(self.terms, "words"), (self.kanji, "kanji"), (self.meta, "frequencies and accents")];
+        let count = [(self.terms - self.forms.min(self.terms), "words"), (self.forms, "forms of them"), (self.kanji, "kanji"), (self.meta, "frequencies and accents")];
         count.iter().filter(|c| c.0 > 0).map(|(n, what)| format!("{} {what}", thousands(*n))).collect::<Vec<_>>().join(", ")
     }
 }
@@ -75,6 +80,7 @@ pub struct Dictionary {
     pub info: Info,
     packing: Option<zstd::dict::DecoderDictionary<'static>>,
     connections: Mutex<Vec<Connection>>,
+    language: Option<Language>,
 }
 
 impl Dictionary {
@@ -82,12 +88,24 @@ impl Dictionary {
         let connection = connect(path)?;
         let text: String = connection.query_row("SELECT value FROM info WHERE key = 'info'", [], |r| r.get(0))?;
         let packing: Option<Vec<u8>> = connection.query_row("SELECT value FROM info WHERE key = 'packing'", [], |r| r.get(0)).optional()?;
+        let info: Info = serde_json::from_str(&text)?;
         Ok(Self {
             path: path.into(),
-            info: serde_json::from_str(&text)?,
+            language: Language::of(&info.language).or_else(|| guess(&connection)),
+            info,
             packing: packing.map(|p| zstd::dict::DecoderDictionary::copy(&p)),
             connections: Mutex::new(vec![connection]),
         })
+    }
+
+    /// The language of its words, as far as that can be told.
+    pub fn language(&self) -> Option<Language> {
+        self.language
+    }
+
+    /// Whether it can have words of this language. One for another language that cannot be learned here has not.
+    pub fn is_for(&self, language: Language) -> bool {
+        self.language.map_or(self.info.language.is_empty(), |own| own == language)
     }
 
     pub fn title(&self) -> &str {
@@ -133,6 +151,26 @@ impl Dictionary {
     pub fn media(&self, path: &str) -> Result<Option<Vec<u8>>> {
         self.with(|c| Ok(c.prepare_cached("SELECT data FROM media WHERE path = ?")?.query_row([path], |r| r.get(0)).optional()?))
     }
+}
+
+/// Most dictionaries for Japanese do not say that they are. Kana tells, and pinyin does it for Chinese.
+fn guess(connection: &Connection) -> Option<Language> {
+    let mut chinese = false;
+    for sql in [
+        "SELECT expression || ' ' || reading FROM term LIMIT 400",
+        "SELECT expression || ' ' || data FROM term_meta LIMIT 400",
+        "SELECT character || ' ' || onyomi || ' ' || kunyomi FROM kanji LIMIT 100",
+    ] {
+        let mut statement = connection.prepare(sql).ok()?;
+        let texts = statement.query_map([], |r| r.get::<_, String>(0)).ok()?;
+        for text in texts.flatten() {
+            if text.chars().any(super::text::is_kana) {
+                return Some(Language::Japanese);
+            }
+            chinese |= text.chars().next().is_some_and(super::text::is_kanji) && text.chars().any(|c| "āáǎàēéěèīíǐìōóǒòūúǔùǚǜ".contains(c));
+        }
+    }
+    chinese.then_some(Language::Chinese)
 }
 
 fn connect(path: &Path) -> Result<Connection> {

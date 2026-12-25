@@ -430,7 +430,7 @@ impl Player {
         let languages = match &second {
             Second::Off => return,
             Second::Language(l) => vec![l.clone()],
-            Second::Auto => config.subtitle.secondary.languages.clone(),
+            Second::Auto => config.second_languages(),
         };
         let unseen = app.connected.load(Ordering::Relaxed) == 0;
         if unseen || !config.subtitle.enabled || !config.subtitle.secondary.enabled || languages.is_empty() {
@@ -699,7 +699,7 @@ pub fn same_language(a: &str, b: &str) -> bool {
             &["de", "ger", "deu", "german"],
             &["pt", "por", "pob", "pb", "portuguese"],
             &["it", "ita", "italian"],
-            &["zh", "chi", "zho", "chinese", "zht", "ze"],
+            &["zh", "chi", "zho", "chinese", "zht", "ze", "cmn"],
             &["ko", "kor", "korean"],
             &["ru", "rus", "russian"],
             &["ar", "ara", "arabic"],

@@ -42,15 +42,19 @@ def srt(lines):
     return "".join(f"{i}\n{time(a)} --> {time(b)}\n{text}\n\n" for i, (a, b, text) in enumerate(lines, 1))
 
 
-def dictionary(file, title, words):
-    """A Yomitan dictionary with everything the popup can show."""
+# A form of an irregular word only points to it, as in the dictionaries that are made from Wiktionary.
+ENGLISH = [("go", "", "v", "v", ["to move from one place to another"]), ("went", "", "non-lemma", "", [["go", ["past"]]]), ("movie", "", "n", "n", ["a film"]), ("gaze", "", "v", "v", ["to look for long"])]
+
+
+def dictionary(file, title, words, language=None):
+    """A Yomitan dictionary with everything the popup can show. Without a language it is Japanese."""
     terms = [[word, reading, kind, rule, 10 - i, meanings, i, ""] for i, (word, reading, kind, rule, meanings) in enumerate(words)]
     meta = [["食べる", "freq", {"reading": "たべる", "frequency": 184}], ["食べる", "pitch", {"reading": "たべる", "pitches": [{"position": 2}]}]]
     kanji = [["食", "ショク ジキ", "く.う た.べる", "", ["eat", "food"], {"strokes": "9"}]]
     tags = [["v1", "partOfSpeech", 0, "Ichidan verb", 0], ["n", "partOfSpeech", 0, "noun", 0]]
     with zipfile.ZipFile(file, "w") as out:
         for name, content in {
-            "index.json": {"title": title, "format": 3, "revision": "1"},
+            "index.json": {"title": title, "format": 3, "revision": "1", **({"sourceLanguage": language} if language else {})},
             "term_bank_1.json": terms, "term_meta_bank_1.json": meta, "kanji_bank_1.json": kanji, "tag_bank_1.json": tags,
         }.items():
             out.writestr(name, json.dumps(content, ensure_ascii=False))

@@ -7,7 +7,7 @@ name: Android
 on:
   push:
     branches: [main, android]
-    paths: ["android/**", "tests/android/**", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "tests/android/**", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", ".github/workflows/android.yml"]
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:
@@ -40,7 +40,7 @@ jobs:
       - id: look
         run: |
           nuvio=$(gh api repos/NuvioMedia/NuvioTV/releases/latest --jq .tag_name)
-          source=$(git rev-parse HEAD:android HEAD:tv/app HEAD:tv/build.py HEAD:assets/brand HEAD:assets/deinflect | sha256sum | cut -c1-16)
+          source=$(git rev-parse HEAD:android HEAD:tv/app HEAD:tv/build.py HEAD:assets/brand HEAD:assets/deinflect HEAD:assets/dictionaries.json | sha256sum | cut -c1-16)
           release=$(gh release view android-tv --json name,body 2>/dev/null || echo '{"name":"","body":""}')
           if jq -e --arg made "Nuvio $nuvio, $source" '.body | contains($made)' <<< "$release" > /dev/null; then made=true; else made=false; fi
           number=$(python3 tv/next.py "$nuvio" "$(jq -r .name <<< "$release")")
@@ -98,8 +98,10 @@ jobs:
         with: { name: build, path: built }
       # A hiccup gets a second try.
       - run: |
-          gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86.apk' -O anki.apk; export ANKI=$PWD/anki.apk
-          mkdir -p out; sudo apt-get update -qq; sudo apt-get install -qq ffmpeg > /dev/null
+          # A download that stands still would take the whole time of this job.
+          again() { "$@" || "$@" || "$@"; }
+          again timeout 120 gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86.apk' -O anki.apk --clobber; export ANKI=$PWD/anki.apk
+          mkdir -p out; again sudo timeout -k 10 120 apt-get update -qq; again sudo timeout -k 10 240 apt-get install -qq ffmpeg > /dev/null
           source tests/android/emulator.sh
           set -o pipefail
           adb install -g built/*.apk

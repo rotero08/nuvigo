@@ -108,7 +108,7 @@ internal class StudyAnki(private val context: Context) {
         return made?.lastPathSegment?.toLongOrNull() ?: error("Anki has no deck \"$name\"")
     }
 
-    /** A note type of our own, for those who have none for Japanese. */
+    /** A note type of our own, for those who have none yet. */
     private fun create(): Pair<Long, List<String>> {
         val names = listOf("Word", "Reading", "Meaning", "Sentence", "Pitch", "Frequency")
         val made = resolver.insert(uri("models"), ContentValues().apply {

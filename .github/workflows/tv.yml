@@ -6,7 +6,7 @@ name: TV
 on:
   push:
     branches: [main]
-    paths: ["tv/**", "tests/tv/**", "assets/brand/**", "assets/deinflect/**", ".github/workflows/tv.yml"]
+    paths: ["tv/**", "tests/tv/**", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", ".github/workflows/tv.yml"]
   pull_request:
     paths: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml"]
   schedule:
@@ -38,7 +38,7 @@ jobs:
       - id: look
         run: |
           nuvio=$(gh api repos/NuvioMedia/NuvioTVSmart/releases/latest --jq .tag_name)
-          source=$(git rev-parse HEAD:tv HEAD:assets/brand HEAD:assets/deinflect | sha256sum | cut -c1-16)
+          source=$(git rev-parse HEAD:tv HEAD:assets/brand HEAD:assets/deinflect HEAD:assets/dictionaries.json | sha256sum | cut -c1-16)
           release=$(gh release view tv --json name,body 2>/dev/null || echo '{"name":"","body":""}')
           if jq -e --arg made "Nuvio $nuvio, $source" '.body | contains($made)' <<< "$release" > /dev/null; then made=true; else made=false; fi
           number=$(python3 tv/next.py "$nuvio" "$(jq -r .name <<< "$release")")

@@ -27,6 +27,11 @@ h2 { margin: 26px 0 8px; font-size: 17px; }
 <p>Choose dictionaries for Yomitan, as .zip files. There is a list at <a href="https://yomitan.wiki/dictionaries/" target="_blank" rel="noreferrer">yomitan.wiki</a>. Keep this page open until they are on the TV.</p>
 <label id="drop"><span>Choose .zip files<small>or drop them here</small></span><input id="files" type="file" accept=".zip,application/zip" multiple></label>
 <ul id="jobs"></ul>
+<div id="offers" hidden>
+<h2>Free dictionaries</h2>
+<p>Download one, then choose the file above.</p>
+<ul id="free"></ul>
+</div>
 <h2>On the TV</h2>
 <ul id="list"><li>…</li></ul>
 <script>/* convert.js */</script>
@@ -116,7 +121,15 @@ for (const type of ["dragover", "dragleave", "drop"]) addEventListener(type, (e)
   if (type === "drop") add([...e.dataTransfer.files]);
 });
 addEventListener("beforeunload", (e) => { if (document.querySelector("progress")) e.preventDefault(); });
-ask({ do: "hello" }).then(({ list }) => show(list), (error) => show([{ id: error.message }]));
+function offer(free) {
+  for (const { id, about, url } of free) {
+    const row = document.createElement("li");
+    row.append(Object.assign(document.createElement("a"), { href: url, textContent: id, rel: "noreferrer" }), Object.assign(document.createElement("small"), { textContent: about }));
+    $("free").append(row);
+  }
+  $("offers").hidden = !free.length;
+}
+ask({ do: "hello" }).then(({ list, free = [] }) => (show(list), offer(free)), (error) => show([{ id: error.message }]));
 </script>
 </body>
 </html>

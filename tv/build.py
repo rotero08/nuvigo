@@ -30,7 +30,7 @@ WORK = ROOT / "target/tv"
 UPSTREAM = "NuvioMedia/NuvioTVSmart"
 WRITTEN_FOR = "1.8.1"  # the release that the patches were made with
 APP = "NuvioTV001.NuvioTV"  # launchers know the app by this
-PARTS = ["convert.js", "store.js", "dictionary.js", "words.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "start.js"]
+PARTS = ["convert.js", "store.js", "dictionary.js", "languages.js", "words.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "start.js"]
 NOBODY = ["-c", "user.name=build", "-c", "user.email=build@localhost", "-c", "commit.gpgsign=false"]
 
 
@@ -137,13 +137,15 @@ def study(folder):
     # Dictionaries are made smaller on the page that a phone shows, or by a worker on the TV.
     converter = (HERE / "app/convert.js").read_text()
     adding = (HERE / "app/add.html").read_text().replace("/* convert.js */", converter)
-    texts = {"phonePage": (HERE / "app/phone.html").read_text(), "addPage": adding, "converter": converter}
+    offers = json.loads((ROOT / "assets/dictionaries.json").read_text())
+    texts = {"phonePage": (HERE / "app/phone.html").read_text(), "addPage": adding, "converter": converter, "offers": offers}
     head = f"Object.assign((globalThis.NuvigoTV ??= {{}}), {json.dumps(texts, ensure_ascii=False)});\n"
     # An own scope and an own try for each part: Nuvio always starts.
     (folder / "study.js").write_text(head + "\n".join((HERE / "app" / part).read_text() for part in PARTS))
     for name in ["study.css", "words.svg"]:
         shutil.copy(HERE / "app" / name, folder)
-    shutil.copy(ROOT / "assets/deinflect/japanese.json", folder / "forms.json")
+    for code, name in {"ja": "japanese", "en": "english", "fr": "french", "de": "german", "es": "spanish"}.items():
+        shutil.copy(ROOT / f"assets/deinflect/{name}.json", folder / f"forms-{code}.json")
 
 
 def brand(folder):
@@ -204,7 +206,7 @@ def package(folder, out):
     with zipfile.ZipFile(made) as files:
         names, config = set(files.namelist()), files.read("config.xml").decode()
         manifest = files.read("update.json")
-    wrong = [n for n in ["study/study.js", "study/forms.json", "services/tizen/plugin-service.js", "services/tizen/enginefs-service.js"] if n not in names]
+    wrong = [n for n in ["study/study.js", "study/forms-ja.json", "study/forms-es.json", "services/tizen/plugin-service.js", "services/tizen/enginefs-service.js"] if n not in names]
     wrong += [n for n in names if n.startswith("study/dict")][:1]  # most dictionaries are not free to share
     if wrong or f'id="{APP}"' not in config:
         raise Problem(f"The package is not as it should be: {wrong}")

@@ -21,7 +21,7 @@
   const calm = (text) => text.replace(/([ぁ-ゖァ-ヺ])[っッー〜～]+(?=.)/g, "$1");
   const less = (text) => text.replace(/([っッー〜～])\1+/g, "$1");
 
-  // ---- Dictionary forms, with Yomitan's rules (assets/deinflect/japanese.json) ----
+  // ---- Dictionary forms, with Yomitan's rules (assets/deinflect) ----
 
   class Forms {
     constructor(raw) {
@@ -36,13 +36,21 @@
       }
       const all = (names) => names.reduce((sum, name) => sum | flags.get(name), 0);
       // The classes as convert.js writes them.
-      this.classes = ["v1", "v5", "vk", "vs", "vz", "adj-i"].map((name) => flags.get(name) || 0);
+      this.classes = (flags.has("v5") ? ["v1", "v5", "vk", "vs", "vz", "adj-i"] : ["v", "n", "adj", "adv"]).map((name) => flags.get(name) || 0);
+      // Words that a verb can have further on (geht … aus), and those that cannot be between the two.
+      this.particles = new Set(raw.particles);
+      this.between = new Set(raw.between);
       this.names = raw.transforms.map((t) => t.name);
       this.known = new Map();
       this.byEnding = new Map();
+      this.beginnings = [];
       raw.transforms.forEach((transform, t) => {
-        for (const [kind, from, to, before, after] of transform.rules) {
-          const rule = { t, whole: kind === "w", from, to, before: all(before), after: all(after) };
+        for (const [kind, from, to, before, after, otherFrom = "", otherTo = ""] of transform.rules) {
+          const rule = { t, kind, from, to, before: all(before), after: all(after), otherFrom, otherTo };
+          if (kind === "p") {
+            this.beginnings.push(rule);
+            continue;
+          }
           const ending = from[from.length - 1];
           if (!this.byEnding.has(ending)) this.byEnding.set(ending, []);
           this.byEnding.get(ending).push(rule);
@@ -50,9 +58,21 @@
       });
     }
 
+    /** The word that a rule makes of a text, or "" when it is not for it. The kinds are in tools/update-deinflection.mjs. */
+    static apply({ kind, from, to, otherFrom, otherTo }, text) {
+      if (kind === "p") return text.startsWith(from) ? to + text.slice(from.length) : "";
+      if (!text.endsWith(from)) return "";
+      const stem = text.slice(0, text.length - from.length);
+      if (kind === "s") return stem + to;
+      if (kind === "w") return stem ? "" : to;
+      if (kind === "c") return stem.startsWith(otherFrom) && stem.length > otherFrom.length ? otherTo + stem.slice(otherFrom.length) + to : "";
+      const at = stem.indexOf(otherFrom);
+      return at < 0 ? "" : stem.slice(0, at) + otherTo + stem.slice(at + otherFrom.length) + to;
+    }
+
     conditions(classes) {
       let out = 0;
-      for (let i = 0; i < 6; i++) if (classes & (1 << i)) out |= this.classes[i];
+      for (let i = 0; i < this.classes.length; i++) if (classes & (1 << i)) out |= this.classes[i];
       return out;
     }
 
@@ -70,14 +90,11 @@
       const out = [{ text, conditions: 0, trace: [] }];
       for (let at = 0; at < out.length && out.length < 1500; at++) {
         const form = out[at];
-        const rules = this.byEnding.get(form.text[form.text.length - 1]);
-        if (!rules || form.trace.length > 9) continue;
-        for (const rule of rules) {
+        const rules = this.byEnding.get(form.text[form.text.length - 1]) ?? [];
+        if (form.trace.length > 9) continue;
+        for (const rule of this.beginnings.length ? [...rules, ...this.beginnings] : rules) {
           if (form.conditions && !(form.conditions & rule.before)) continue;
-          if (!form.text.endsWith(rule.from)) continue;
-          const stem = form.text.length - rule.from.length;
-          if (rule.whole && stem) continue;
-          const next = form.text.slice(0, stem) + rule.to;
+          const next = Forms.apply(rule, form.text);
           if (next) out.push({ text: next, conditions: rule.after, trace: [rule.t, ...form.trace] });
         }
       }
@@ -217,13 +234,21 @@
 
   class Dictionary {
     constructor(rules, read) {
-      Object.assign(this, { read, forms: new Forms(rules), open: new Map(), lines: new Map(), turn: 0 });
+      Object.assign(this, { read, open: new Map(), lines: new Map(), turn: 0 });
       this.using = { main: null, words: [], names: null, frequency: [], pitch: [] };
+      this.speak(rules);
+    }
+
+    /** The rules of the language that is learned. */
+    speak(rules) {
+      this.forms = new Forms(rules);
+      this.lines.clear();
     }
 
     /** Uses the dictionaries of this list that are switched on, in its order. */
     async use(list) {
       const turn = ++this.turn;
+      list = list.filter(study.fits);
       // JMdict knows best where a word ends, so it also does that when its meanings are switched off.
       const guide = list.some((d) => d.on && d.kind === "words") && !list.some((d) => d.on && d.tagged) ? list.find((d) => d.tagged) : null;
       const wanted = list.filter((d) => d.on || d === guide);
@@ -265,6 +290,7 @@
     /** How common a word is as it is written here. A small number is a common word. */
     rank(word, kana) {
       const own = !KANJI.test(word.expression);
+      if (study.learned() === "zh") return this.often(word, 60000 / Math.max(1, word.grade));
       let best = 0;
       for (const list of this.usual) {
         const found = about(list.common.find(word.expression, 0), word.expression, word.reading);
@@ -279,11 +305,22 @@
       return [none, some, usual, common][word.grade] ?? none;
     }
 
+    /** The same for a language without kana. `none` is for words that no list has. */
+    often(word, none = 1e6) {
+      let best = 0;
+      for (const list of this.usual) {
+        const found = about(list.common.find(word.expression, 0), word.expression, word.reading);
+        const number = Number(found?.[1] || 0);
+        if (number && (!best || number < best)) best = number;
+      }
+      return best || none;
+    }
+
     /** The words that a line consists of: [{text, start, words}] with gaps between them left out. */
     split(line) {
       let work = this.lines.get(line);
       if (!work) {
-        work = this.work(line);
+        work = study.language().spaced ? study.splitWords(this, line) : this.work(line);
         this.lines.set(line, work);
         work.catch(() => this.lines.delete(line));
         if (this.lines.size > 80) this.lines.delete(this.lines.keys().next().value);
@@ -457,7 +494,7 @@
         spellings: spellings.split(","),
         senses: senses.map((sense) => {
           const [kind, note, meaning] = sense.split("|");
-          return { kind, note, meaning: d.language === "ja" ? [meaning] : meaning.split("; ") };
+          return { kind, note, meaning: d.language === study.learned() ? [meaning] : meaning.split("; ") };
         }),
       };
     }
@@ -468,9 +505,9 @@
       for (const expression of [word.expression, ...same.slice(0, 5).map(([other]) => other)]) {
         if (!d.known.has(expression)) continue;
         await d.keys.load(d.keys.where(expression));
-        const items = (d.keys.find(expression) ?? "").split("\t").filter(Boolean).map((item) => Dictionary.parse(item, expression));
-        // Words without a reading of their own were found by their spelling alone.
-        const right = items.filter((item) => (word.own ? item.expression === expression : item.expression === expression && hiragana(item.reading) === hiragana(word.reading)));
+        const items = (d.keys.find(expression) ?? "").split("\t").filter((item) => item && item[0] !== "=").map((item) => Dictionary.parse(item, expression));
+        // Words without a reading of their own were found by their spelling alone. Pinyin is not written the same way everywhere.
+        const right = items.filter((item) => (word.own || study.learned() !== "ja" ? item.expression === expression : item.expression === expression && hiragana(item.reading) === hiragana(word.reading)));
         if (!right.length) continue;
         const entries = await Promise.all([...new Set(right.map((item) => item.entry))].slice(0, 3).map((n) => this.entry(d, n)));
         return { reading: right[0].reading, senses: entries.flatMap((e) => e.senses).slice(0, 8) };
@@ -499,7 +536,8 @@
 
     async view(word) {
       if (word.name) return { word: word.expression, reading: "", from: this.using.names?.id, names: word.name.map(([reading, kind]) => ({ reading, kind })), parts: [], frequencies: [], pitch: [], trace: [] };
-      const { main, words } = this.using;
+      const { words } = this.using;
+      const main = word.from ?? this.using.main;
       const own = word.own || !main ? { spellings: [], senses: [] } : await this.entry(main, word.entry);
       const found = await Promise.all(words.map((d) => (d === main ? own : this.explained(d, word, own.spellings))));
       const parts = words.map((d, i) => ({ id: d.id, language: d.language, senses: found[i]?.senses ?? [] })).filter((part) => part.senses.length);
@@ -520,7 +558,7 @@
         parts,
         frequencies: numbers.map((n) => ({ list: n.list, number: (word.kana && n.kana) || n.plain || n.kana })).filter((f) => f.number),
         pitch,
-        trace: word.trace.map((t) => this.forms.names[t]),
+        trace: [...(word.said ?? []), ...word.trace.map((t) => this.forms.names[t])],
       };
     }
 

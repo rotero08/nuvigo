@@ -1,6 +1,6 @@
 # Working on Nuvigo
 
-Nuvio Desktop with Japanese study tools, as an app of its own next to a normal Nuvio. Its parts talk over 127.0.0.1:
+Nuvio Desktop with study tools for learners of Japanese, Chinese, English, French, German and Spanish, as an app of its own next to a normal Nuvio. Its parts talk over 127.0.0.1:
 
 - **Program** (`src/`, Rust): starts Nuvio, looks words up, makes cards, keeps the settings, updates Nuvio and itself.
 - **Agent** (`agent/src/`, Java): loaded into Nuvio with `-javaagent`. It changes Nuvio's classes in memory, one `…Transformer.java` for each purpose: the player bridge, the name and logo, the choice of streams, the settings, the updater.
@@ -54,6 +54,15 @@ There Nuvigo uses a new Nuvio at once, and a raised flag comes with the prompt f
 
 Done when no flag is raised and the player check passes, with the new Nuvio and with the last one that worked.
 
+## Languages
+
+`Language` in `src/dict/language.rs` and `LANGUAGES` in `tv/app/languages.js` are the languages that can be learned. `assets/deinflect/` has the rules for forms, made from Yomitan's source by `tools/update-deinflection.mjs`, and `assets/dictionaries.json` the free dictionaries, for every version.
+
+- Most forms are found through the dictionary: those of Wiktionary have an entry for each form, with the tag `non-lemma`, that points to its word. Whether a word is a noun or a pronoun stands in its tags, and in `rules` only for a few kinds.
+- A usual word has a long entry, and that is the only hint at how usual it is. So "est" is être before it is the east.
+- `NUVIGO_DICTIONARIES=FOLDER NUVIGO_LOOK="de|Er ging gestern aus.|ging" cargo test look_around -- --nocapture --ignored` shows what is found in a real sentence, one for each line of `NUVIGO_LOOK`. Judge a change by many of them, in all languages.
+- French explained in French and German in German are too large to be made on a TV. A computer does it on the page of *Add dictionaries*.
+
 ## Publishing
 
 `.github/workflows/ci.yml` builds for Linux, Windows and macOS and runs the checks on each of them, for every push that changes more than the TV version or a text like this one. GitHub sends the owner an email for each run that fails, so run the checks here before a push, and try things out for Windows and macOS in one run by hand (`gh workflow run ci.yml`) instead of many pushes. A pushed tag `vX.Y.Z` that equals the version in `Cargo.toml` becomes a release once all of them pass, with the message of the annotated tag as its text. Installed copies update themselves from there.
@@ -67,8 +76,8 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 - `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests.
 - `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js`, `menu.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
 - `tv/app/convert.js` makes a small dictionary from a Yomitan file: explanations without examples, in packed blocks. It runs on the page that the TV shows to a phone or a computer (`add.html`), and in a worker on the TV for the free ones. `store.js` keeps the result in IndexedDB, where it outlives updates, and `dictionary.js` looks words up in whichever are there. The format is described at the top of `convert.js`. A change in it needs a way for dictionaries that are on a TV already.
-- `second.js` reads and draws the second subtitle, and `menu.js` puts it into Nuvio's own menu: while "Second" is marked there, Nuvio's functions for the menu get our answers, and only during a key or a drawing. Words belong to the subtitle that is chosen: the main one, or the second one when only that is Japanese.
-- One dictionary says where words begin and end, JMdict if it is there, and every one that is switched on explains them, in the user's order.
+- `second.js` reads and draws the second subtitle, and `menu.js` puts it into Nuvio's own menu: while "Second" is marked there, Nuvio's functions for the menu get our answers, and only during a key or a drawing. Words belong to the subtitle that is chosen: the main one, or the second one when only that is in the language that is learned.
+- One dictionary says where words begin and end, JMdict if it is there, and every one that is switched on explains them, in the user's order. `languages.js` does it for languages with spaces, the same way as `src/dict/search.rs`, so a change belongs into both.
 
 ```sh
 python3 tv/build.py                          # the newest Nuvio with its tests. The package is in target/tv/out

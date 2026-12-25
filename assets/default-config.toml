@@ -8,6 +8,7 @@
 # Colors are "#RRGGBB" or "#RRGGBBAA". Sizes "of the window height" are fractions: 0.05 is 5 %.
 
 [search]
+language = "ja"             # the language you learn: "ja", "zh", "en", "fr", "de" or "es"
 method = "hover"            # "hover": rest the pointer on a word. "modifier": the same while holding the key below.
 modifier = "shift"          # "shift", "ctrl", "alt" or "super"
 delay = 200                 # milliseconds the pointer has to rest on a word
@@ -33,7 +34,7 @@ show-frequencies = true
 show-pitch = true
 show-checkboxes = true      # tick boxes that choose which definitions go on the card
 auto-play-audio = false     # play the word's audio when the popup opens
-font = ""                   # empty: a Japanese sans-serif from your system
+font = ""                   # empty: a sans-serif from your system, for your language
 expression-font = ""
 expression-size = 28
 reading-size = 16
@@ -60,7 +61,7 @@ blur = false                # blurred until the pointer is on it
 position = "bottom"         # "bottom" or "top"
 offset = 0.06               # distance from that edge, of the window height
 size = 0.055                # text size, of the window height
-font = ""                   # empty: a Japanese sans-serif from your system
+font = ""                   # empty: a sans-serif from your system, for your language
 bold = true
 color = "#FFFFFF"
 background = "#00000000"
@@ -140,22 +141,24 @@ open-config = "Ctrl+Comma"  # these settings, next to the video
 #   "Alt+C" = "script-binding my_script/toggle"
 [keys.mpv]
 
-# Word audio. {term} and {reading} are filled in. The first source that has the word is used,
+# Word audio. {term}, {reading} and {language} are filled in. The first source that has the word is used,
 # the others are in the right-click menu of the speaker button.
 [audio]
 volume = 100
-website = "https://forvo.com/word/{term}/#ja"   # a page about the word, in the same menu. It opens in the browser. "" for none
+website = "https://forvo.com/word/{term}/#{language}"   # a page about the word, in the same menu. It opens in the browser. "" for none
 
 [[audio.sources]]
 name = "JapanesePod101"
 url = "https://assets.languagepod101.com/dictionary/japanese/audiomp3.php?kanji={term}&kana={reading}"
 type = "file"               # "file": the address is the audio. "json": a Yomitan custom audio list
 skip-md5 = "7e2c2f954ef6051373ba916f000168dc"   # their "not available" message
+languages = ["ja"]          # only asked while you learn one of these. Without this line, always
 
 [[audio.sources]]
 name = "WaniKani"           # 6,000 words by voice actors, shared by Tofugu (CC BY-SA 4.0)
 url = "https://raw.githubusercontent.com/tofugu/japanese-vocabulary-pronunciation-audio/master/lib/mp3/{term}【{reading}】.mp3"
 type = "file"
+languages = ["ja"]
 
 [[audio.sources]]
 name = "Wikimedia Commons"  # words read by volunteers
@@ -218,6 +221,7 @@ disabled = []
 collapsed = []              # shown folded
 not-on-cards = []           # never copied to cards by default
 sort-by-frequency = "auto"  # what comes first among equal matches: "auto", the name of a frequency dictionary, or ""
+explained-in = "en"         # the language of the free dictionaries that can be downloaded in the settings
 
 # mpv options for the player, as in mpv.conf
 [mpv]

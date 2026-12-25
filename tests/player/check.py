@@ -150,9 +150,9 @@ class Nuvio:
         return ["--nuvio", self.path] if self.path else []
 
     @staticmethod
-    def dictionary(title, words):
+    def dictionary(title, words, language=None):
         file = OUT / f"{title}.zip"
-        files.dictionary(file, title, words)
+        files.dictionary(file, title, words, language)
         return file
 
     def wait(self, simulated=False):
@@ -991,6 +991,30 @@ def dictionaries():
     check("the commands add and remove one", said[0].returncode == 0 and "Removed Third" in said[1].stdout, lambda: [s.stdout + s.stderr for s in said])
 
 
+def languages():
+    shutil.move(nuvio.dictionary("Made-up English", files.ENGLISH, "en"), MOD / "config" / "dictionaries")
+    check("a dictionary for another language is added", until(lambda: "Made-up English" in nuvio.run("dict", "list").stdout, 15))
+    time.sleep(1)
+    configure('\n[search]\nlanguage = "en"\nsecondary = true\n[subtitle.secondary]\nvisibility = "always"\n')
+    seek(3)
+    line = files.LINES[0][3]
+    until(lambda: js("subs.secondary.text") == line)
+    check("a conjugated word of another language is found", point(line.index("went") + 2, "secondary") and js("view().name") == "go", lambda: js("[popup.open, view()?.name]"))
+    check("all of the word is marked", js("[...subs.secondary.node.querySelectorAll('.front .hit')].map(n => n.textContent).join('')") == "went", lambda: js("subs.secondary.node.querySelector('.front').innerHTML.slice(0, 900)"))
+    picture("english")
+    go(f"letter({line.index('movie')}, 'secondary')")
+    check("another word takes its place there, too", until(lambda: js("view()?.name") == "movie"), lambda: js("view()?.name"))
+    fields = add_card(lambda: key("Ctrl+d"))
+    check("the card has the sentence with the word", fields and "<b>movie</b>" in fields["Sentence"], fields)
+    check("and other languages have no Japanese buttons", not js("Boolean(document.querySelector('.kana') || above.root.querySelector('.tool.kana'))"))
+    key("Escape")
+    until(lambda: not js("popup.open"))
+    check("words of the first language are not looked up", not point(0) or js("view()?.name") != "昨日", lambda: js("view()?.name"))
+    key("Escape")
+    configure()
+    nuvio.run("dict", "remove", "Made-up English")
+
+
 def flags():
     result = nuvio.run("repair", "--check", *nuvio.chosen())
     raised = [line.strip() for line in result.stdout.splitlines() if line.startswith("  ")]
@@ -1042,7 +1066,7 @@ def installing():
     check("it uninstalls itself", until(lambda: not copy.program.exists() and not copy.entry.exists(), 20), said)
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, flags, updates, installing]
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, flags, updates, installing]
 
 
 def start_again():

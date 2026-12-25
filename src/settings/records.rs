@@ -83,6 +83,9 @@ pub fn add_source(config: &Config, text: &str, source: AudioSource) -> Result<St
     if !source.skip_md5.is_empty() {
         new["skip-md5"] = toml_edit::value(&source.skip_md5);
     }
+    if !source.languages.is_empty() {
+        new["languages"] = toml_edit::value(Array::from_iter(source.languages.iter().map(|l| l.code())));
+    }
     change_sources(text, |all| {
         all.push(new);
         Ok(())
@@ -261,7 +264,7 @@ mod tests {
         let names = |text: &str| config(text).audio.sources.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
         let url = "http://localhost:5050/?term={term}&reading={reading}";
         let add =
-            |text: &str, url: &str, kind| add_source(&config(text), text, AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new() });
+            |text: &str, url: &str, kind| add_source(&config(text), text, AudioSource { name: String::new(), url: url.into(), kind, skip_md5: String::new(), languages: Vec::new() });
         let one = add(DEFAULT, url, SourceType::Json).unwrap();
         let two = add(&one, url, SourceType::File).unwrap();
         let known = ["JapanesePod101", "WaniKani", "Wikimedia Commons"];
