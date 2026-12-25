@@ -143,13 +143,25 @@ export class Tv {
     return tv;
   }
 
-  /** Another page in the same browser, such as the one that a phone shows. */
-  async page(address) {
+  /**
+   * Another page in the same browser, such as the one that a phone shows. `web(address)` plays the internet for it:
+   * the text of a page, or `{ to }` for one that leads on.
+   */
+  async page(address, web = null) {
     const page = new Tv();
-    const { id, webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(address)}`, { method: "PUT" })).json();
+    const { id, webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(web ? "about:blank" : address)}`, { method: "PUT" })).json();
     Object.assign(page, { problems: [], waiting: new Map(), id: 0, leave: () => (page.socket.close(), fetch(`http://127.0.0.1:${this.port}/json/close/${id}`)) });
     await page.connect(webSocketDebuggerUrl);
     await page.send("Runtime.enable");
+    if (web) {
+      page.asked = ({ requestId, request }) => {
+        const said = web(request.url);
+        const headers = said?.to ? [{ name: "Location", value: said.to }] : [{ name: "Content-Type", value: "text/html; charset=utf-8" }];
+        void page.send("Fetch.fulfillRequest", { requestId, responseCode: said?.to ? 302 : said ? 200 : 404, responseHeaders: headers, body: Buffer.from(typeof said === "string" ? said : "").toString("base64") });
+      };
+      await page.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
+      await page.send("Page.navigate", { url: address });
+    }
     return page;
   }
 
@@ -167,6 +179,7 @@ export class Tv {
     this.socket.onmessage = ({ data }) => {
       const message = JSON.parse(data);
       if (message.id) return this.waiting.get(message.id)?.(message);
+      if (message.method === "Fetch.requestPaused") return this.asked?.(message.params);
       if (message.method === "Runtime.exceptionThrown") {
         const { exceptionDetails: e } = message.params;
         this.problems.push(`${e.exception?.description ?? e.text} (${e.url ?? ""}:${e.lineNumber})`);

@@ -444,3 +444,16 @@ async fn sample() {
         std::fs::write(file, serde_json::to_string_pretty(&answer).unwrap()).unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_way_back_from_anilist_is_open_once_and_for_who_was_asked() {
+    let home = home("anilist", DEFAULT);
+    assert!(!home.asked_anilist(""));
+    let page = home.anilist_page().unwrap();
+    let (web, code) = page.split_once("#to=127.0.0.1:1/anilist/").unwrap();
+    assert_eq!((web, code.len()), ("https://rotero08.github.io/nuvigo/anilist/", 32));
+    assert!(home.asked_anilist(code) && !home.asked_anilist("0") && !home.asked_anilist(""));
+    // The next press takes the place of this one.
+    let next = home.anilist_page().unwrap();
+    assert!(!home.asked_anilist(code) && home.asked_anilist(next.rsplit('/').next().unwrap()));
+}

@@ -171,7 +171,7 @@ fn ipc_prefix(paths: &Paths) -> String {
     }
 }
 
-fn random() -> Result<String> {
+pub fn random() -> Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("no random numbers: {e}"))?;
     Ok(hex::encode(bytes))

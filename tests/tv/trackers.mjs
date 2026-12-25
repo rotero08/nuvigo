@@ -1,4 +1,5 @@
 // NihongoTracker, AniList and the two services that know which episode is which, for the checks. It keeps what it gets.
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 export const KEY = "test-key-0001";
@@ -54,3 +55,13 @@ export async function trackers() {
   own.end = () => (server.closeAllConnections(), server.close());
   return own;
 }
+
+const HOME = "https://rotero08.github.io/nuvigo/anilist/";
+const PAGE = readFileSync(new URL("../../docs/anilist/index.html", import.meta.url), "utf8");
+/** The internet for a phone that connects AniList: Nuvigo's own page there, and an AniList where somebody allows it. */
+export const anilistWeb = (seen, answer = `access_token=${TOKEN}&token_type=Bearer&expires_in=31536000`) => (address) => {
+  seen.push(address);
+  if (address.split("#")[0] === HOME) return PAGE;
+  if (address === "https://anilist.co/api/v2/oauth/authorize?client_id=61495&response_type=token") return { to: `${HOME}#${answer}` };
+  return null;
+};

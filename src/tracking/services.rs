@@ -4,15 +4,28 @@ use super::matching::{Match, Source, ids};
 use super::{Job, Video};
 use crate::app::App;
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Nuvigo's number at AniList, which stands in the address where people get their token. Empty: there is none yet.
-const CLIENT: &str = include_str!("../../assets/anilist-client.txt");
 pub const KEY_PAGE: &str = "https://nihongotracker.app/settings";
 
-/// Where AniList shows people a token for Nuvigo.
-pub fn token_page() -> String {
-    format!("https://anilist.co/api/v2/oauth/authorize?client_id={}&response_type=token", CLIENT.trim())
+/// Nuvigo's page on the web, which leads to AniList and back to whoever has asked (docs/anilist/index.html).
+const ANILIST_PAGE: &str = "https://rotero08.github.io/nuvigo/anilist/";
+/// How long somebody may take to allow it there.
+const ANILIST_PATIENCE: Duration = Duration::from_secs(20 * 60);
+
+impl App {
+    /// The address that connects AniList. The browser comes back from there to the local server, with the text that is the key.
+    pub fn anilist_page(&self) -> anyhow::Result<String> {
+        let code = crate::launch::random()?;
+        let here = self.base.trim_start_matches("http://").split('/').next().unwrap_or_default();
+        let page = format!("{ANILIST_PAGE}#to={here}/anilist/{code}");
+        *self.anilist_code.lock().unwrap() = Some((code, Instant::now()));
+        Ok(page)
+    }
+
+    pub fn asked_anilist(&self, code: &str) -> bool {
+        self.anilist_code.lock().unwrap().as_ref().is_some_and(|(own, since)| own == code && since.elapsed() < ANILIST_PATIENCE)
+    }
 }
 
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -277,6 +290,12 @@ pub fn day(at: i64, offset: i64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_on_the_web_is_for_the_same_app_at_anilist() {
+        let page = include_str!("../../docs/anilist/index.html");
+        assert!(page.contains(&format!("const CLIENT = \"{}\";", include_str!("../../assets/anilist-client.txt").trim())));
+    }
 
     #[test]
     fn days_and_times() {

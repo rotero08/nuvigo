@@ -153,7 +153,10 @@
       setTimeout(() => ((told = ""), state()));
     },
     settings(page) {
-      globalThis.NuvigoTV.panel.open(page, null, true);
+      const study = globalThis.NuvigoTV;
+      // One press on AniList shows the code at once, as for Nuvio's other services.
+      if (page === "anilist" && !study.settings.trackToken) study.showAccounts("AniList");
+      else study.panel.open(page, null, true);
       state();
     },
     state: () => ((told = ""), state()),

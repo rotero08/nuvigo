@@ -28,6 +28,7 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener, secret: &st
         .route(&format!("/{secret}/ws"), get(socket))
         .route(&format!("/{secret}/media/{{dictionary}}/{{*path}}"), get(media))
         .route(&format!("/{secret}/agent/{{what}}"), post(agent))
+        .route("/anilist/{code}", get(from_anilist).post(connect_anilist))
         .with_state(app);
     axum::serve(listener, router).await.context("the local server stopped")
 }
@@ -120,6 +121,35 @@ fn content_type(path: &str) -> &'static str {
         "tif" | "tiff" => "image/tiff",
         _ => "application/octet-stream",
     }
+}
+
+// ---- The way back from AniList ----
+
+const BACK_FROM_ANILIST: &str = include_str!("../assets/web/anilist.html");
+
+/// Only the browser that Nuvigo has opened knows the code, and only for a while.
+async fn from_anilist(State(app): State<Arc<App>>, Params(code): Params<String>) -> Response {
+    if !app.asked_anilist(&code) {
+        return (StatusCode::NOT_FOUND, "Press \"Connect AniList\" in Nuvigo again.").into_response();
+    }
+    let policy = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
+    let headers = [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::CONTENT_SECURITY_POLICY, policy)];
+    (headers, BACK_FROM_ANILIST).into_response()
+}
+
+async fn connect_anilist(State(app): State<Arc<App>>, Params(code): Params<String>, token: String) -> Response {
+    if !app.asked_anilist(&code) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if !(8..4000).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let answer = settings::handle(&app, &json!({"do": "set", "id": "tracking.anilist.token", "value": token})).await;
+    if let Some(error) = answer["error"].as_str() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+    }
+    *app.anilist_code.lock().unwrap() = None;
+    StatusCode::NO_CONTENT.into_response()
 }
 
 // ---- The agent inside Nuvio ----

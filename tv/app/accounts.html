@@ -17,6 +17,9 @@ button { margin-top: 12px; padding: 12px 22px; border: 0; border-radius: 12px; b
 button:disabled { opacity: .5; }
 output { display: block; min-height: 1.5em; margin-top: 10px; }
 output.wrong { color: #ff9b8f; }
+details { margin-top: 18px; color: #a9a9b0; }
+summary { cursor: pointer; }
+details p { margin: 10px 0; }
 </style>
 </head>
 <body>
@@ -29,8 +32,12 @@ output.wrong { color: #ff9b8f; }
 </form>
 <form id="anilist" hidden>
 <h2>AniList</h2>
-<p><a href="https://anilist.co/api/v2/oauth/authorize?client_id=/* client */&amp;response_type=token" target="_blank" rel="noreferrer">Allow Nuvigo in your account</a>, and paste the text that AniList shows then.</p>
-<input type="password" autocomplete="off" spellcheck="false" aria-label="Token" required><button>Send to the TV</button><output></output>
+<p id="way">Allow Nuvigo in your account, and the TV is connected.</p>
+<button type="button" id="go">Go to AniList</button>
+<details><summary>It does not come back here</summary>
+<p>Copy the text that it shows, and paste it here.</p>
+<input type="password" autocomplete="off" spellcheck="false" aria-label="Token" required><button>Send to the TV</button></details>
+<output></output>
 </form>
 <output id="trouble"></output>
 <script>
@@ -52,7 +59,7 @@ for (const form of document.querySelectorAll("form")) {
   form.onsubmit = async (event) => {
     event.preventDefault();
     const input = form.querySelector("input");
-    const button = form.querySelector("button");
+    const button = event.submitter ?? form.querySelector("button:not([type])");
     button.disabled = true;
     say(form, "One moment…");
     try {
@@ -66,7 +73,27 @@ for (const form of document.querySelectorAll("form")) {
   };
 }
 const trouble = document.getElementById("trouble");
-ask({ do: "hello" }).then(({ service }) => (document.getElementById(service).hidden = false), (error) => say(trouble, error.message, true));
+// AniList leads back to Nuvigo's page on the web, and that one back here, with the text that is the key (docs/anilist).
+const token = new URLSearchParams(location.hash.slice(1)).get("anilist");
+history.replaceState(null, "", location.pathname);
+const go = () => (location.href = `https://rotero08.github.io/nuvigo/anilist/#to=${location.host}${location.pathname}`);
+document.getElementById("go").onclick = go;
+ask({ do: "hello" }).then(
+  ({ service }) => {
+    const form = document.getElementById(service);
+    form.hidden = false;
+    if (service !== "anilist") return;
+    if (token) {
+      form.querySelector("input").value = token;
+      form.requestSubmit();
+    } else if (!sessionStorage.getItem("gone")) {
+      // At once the first time. Whoever comes back without an answer finds the button.
+      sessionStorage.setItem("gone", "yes");
+      go();
+    }
+  },
+  (error) => say(trouble, error.message, true),
+);
 </script>
 </body>
 </html>

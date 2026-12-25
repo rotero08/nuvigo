@@ -462,6 +462,7 @@
     return accounts.get(key);
   }
   const { onOff } = study;
+  const ANILIST = "Anime episodes that you finish are added to your list. Nothing is ever taken back there";
   const connect = (service, about) => ({ id: `connect:${service}`, title: `Connect ${service}`, about, act: () => void study.showAccounts(service) });
   const away = (service, key) => ({ id: `off:${service}`, title: `Disconnect ${service}`, about: "The key is taken off the TV", act: () => study.set(key, "") });
 
@@ -485,11 +486,9 @@
     if (kept.queue.length) rows.push({ group: "Waiting" }, { id: "again", title: "Send again", about: "Logs that did not reach a service yet", value: String(kept.queue.length), act: () => sendAgain() });
     return rows;
   };
-  /** AniList is one of Nuvio's services, and this is what opens there. */
-  study.anilistRows = () =>
-    own("trackToken")
-      ? [{ info: account(AL), about: "Anime episodes that you finish are added to your list. Nothing is ever taken back there" }, away(AL, "trackToken")]
-      : [connect(AL, "You allow it on a phone or a computer")];
+  /** AniList is one of Nuvio's services. Android has a page for it while it is connected. */
+  study.anilistRows = () => [{ info: account(AL), about: ANILIST }, away(AL, "trackToken")];
+  study.anilistAbout = ANILIST;
   /** For the row of AniList among the services: whether it is connected, and what it says. */
   study.anilistState = () => ({ on: Boolean(own("trackToken")), text: own("trackToken") ? account(AL) : "Add the anime episodes that you finish to your list" });
   /** What is connected, and whose accounts that are when that is known already. */
@@ -525,7 +524,7 @@
       title: `Connect ${service}`,
       steps: [
         "Scan this code with your phone, or open <b class=\"nuvigo-address\">…</b> in a browser on a computer. It has to be in the same network as the TV.",
-        service === AL ? "The page there leads to AniList, where you allow it, and sends the text from AniList to the TV." : "The page there shows where to get your key, and sends it to the TV.",
+        service === AL ? "Allow Nuvigo on AniList. The TV is connected by itself then." : "The page there shows where to get your key, and sends it to the TV.",
       ],
       html: study.accountsPage,
       async answer(body, say) {
@@ -542,6 +541,7 @@
         study.set(service === NT ? "trackKey" : "trackToken", key);
         study.redraw?.();
         say(`${service} is connected as ${name}.`);
+        study.closeCode(2000);
         return { ok: true, name };
       },
     });

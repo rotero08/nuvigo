@@ -422,15 +422,23 @@ def nuvios_tracking():
     if LINUX:
         nuvio.click("Connect AniList")
         opened = nuvio.out / "opened.txt"
-        check("its page opens in the browser", until(lambda: opened.exists() and "anilist.co/api/v2/oauth/authorize?client_id=" in opened.read_text()), lambda: opened.exists() and opened.read_text())
-        check("and the card waits for the text from there", until(lambda: nuvio.shows("Finish on AniList", "Paste it")), seen)
+        way = r"https://rotero08\.github\.io/nuvigo/anilist/#to=(127\.0\.0\.1:\d+/anilist/[0-9a-f]{32})"
+        found = until(lambda: opened.exists() and re.search(way, opened.read_text()))
+        check("the browser opens at once", found, lambda: opened.exists() and opened.read_text())
+        check("and the card waits for it", until(lambda: nuvio.shows("Allow Nuvigo in your browser. It connects by itself then.", "Cancel")), seen)
         picture("anilist-waiting")
-        nuvio.scroll("Type it in")
-        nuvio.click("Type it in")
-        until(lambda: nuvio.shows("Token"))
-        time.sleep(0.5)
-        nuvio.hands.type(trackers.TOKEN)
-        nuvio.click("Save")
+        # What the browser does when AniList has led it back.
+        back = f"http://{found[1]}"
+        with urllib.request.urlopen(back, timeout=10) as answer:
+            check("the browser has a page to come back to", b"AniList is connected" in answer.read())
+        asked = urllib.request.Request(back, data=trackers.TOKEN.encode(), headers={"Content-Type": "text/plain"})
+        with urllib.request.urlopen(asked, timeout=10) as answer:
+            check("Nuvigo takes the answer from there", answer.status == 204, answer.status)
+        try:
+            urllib.request.urlopen(asked, timeout=10)
+            check("and only once", False)
+        except urllib.error.HTTPError as error:
+            check("and only once", error.code == 404, error.code)
     else:
         nuvio.config.write_text(nuvio.config.read_text(encoding="utf-8") + f'\n[tracking.anilist]\ntoken = "{trackers.TOKEN}"\n', encoding="utf-8")
     check("then it says whose list it is", until(lambda: nuvio.shows("Connected as lister"), 8), seen)

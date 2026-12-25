@@ -219,7 +219,7 @@ pub fn import_memento(app: &Arc<App>, found: memento::Memento, dictionaries: boo
 pub fn open(app: &App, what: &str) -> Result<()> {
     match what {
         "nihongotracker" => return open_file(services::KEY_PAGE),
-        "anilist" => return open_file(services::token_page()),
+        "anilist" => return open_file(app.anilist_page()?),
         _ => {}
     }
     open_file(match what {
