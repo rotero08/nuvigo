@@ -35,7 +35,9 @@ async function words(kind) {
   ok(`${kind}: Up explains the first word`, before.startsWith(await js("document.querySelector('.nuvigo-word.on').textContent.slice(0, 1)")), before);
   const at = await js("NuvioRouteChunks.getRegistered('player').PlayerScreen.getPlaybackCurrentSeconds()");
   await sleep(1500);
-  ok(`${kind}: the video waits`, (await js(PAUSED)) && Math.abs((await js("NuvioRouteChunks.getRegistered('player').PlayerScreen.getPlaybackCurrentSeconds()")) - at) < 0.3);
+  const later = await js("NuvioRouteChunks.getRegistered('player').PlayerScreen.getPlaybackCurrentSeconds()");
+  const paused = await js(PAUSED);
+  ok(`${kind}: the video waits`, paused && Math.abs(later - at) < 0.3, { paused, at, later });
   const first = await js("document.querySelector('.nuvigo-word.on').textContent");
   press("DPAD_RIGHT");
   await sleep(700);
