@@ -1,9 +1,6 @@
-/* Phones: the popup is closer to the eyes than on a TV, and the settings are a page of their own that is touched. */
+/* Phones: the settings are a page of their own that is touched. The popup of a word is in popup.css. */
 .nuvigo-phone body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: none; text-size-adjust: none; }
 .nuvigo-phone .nuvigo-hint { top: 28px; right: 40px; }
-.nuvigo-phone .nuvigo-popup .nuvigo-body { padding-bottom: 6px; }
-.nuvigo-phone .nuvigo-popup .nuvigo-card { position: absolute; right: 14px; bottom: 14px; padding: 12px 24px; border: 0; border-radius: 999px; background: #8ab4f8; color: #10131a; font: 600 26px/1.2 sans-serif; box-shadow: 0 0 0 8px var(--bg); }
-.nuvigo-phone .nuvigo-said { top: 28px; }
 
 .nuvigo-sheet body { background: #0d0d0d; }
 .nuvigo-sheet .nuvigo-panel { inset: 0; width: auto; padding: 0 max(18px, calc(50vw - 460px)) 90px; overflow-y: auto; background: #0d0d0d; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }

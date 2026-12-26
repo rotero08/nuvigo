@@ -118,7 +118,7 @@ LG ends developer mode after a while, and removes the app with it. Nuvio's app k
 
 ## On Android TV and Fire TV
 
-There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words and a second subtitle, and it makes Anki cards: hold **OK** on a word. It is an app of its own, so Nuvio can stay.
+There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words and a second subtitle, and it makes Anki cards: **Up** once more leads to *+ Anki* in the popup, and **OK** makes the card. Holding **OK** on a word does the same. It is an app of its own, so Nuvio can stay.
 
 <img src=".github/assets/tv.jpg" alt="The version for Android TV. The first word of the subtitle is marked, a short popup explains it, and a line at the top says what the keys of the remote do">
 
@@ -135,9 +135,9 @@ It tells you when there is an update here. Fire TV sticks with Vega OS, like the
 
 ## On phones
 
-The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
+The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. The popup is the one of the computer version: scroll it, tap **+** beside a word for an Anki card, and swipe it to the side when you are done. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
 
-<img src=".github/assets/phone.jpg" alt="The phone version, after a tap on a word of the subtitle, with its popup and the translation at the top">
+<img src=".github/assets/phone.jpg" alt="The phone version, after a tap on a word of the subtitle. The popup has the word with its reading, how it is inflected, its meanings, and a button for an Anki card">
 
 ### Android
 
@@ -165,7 +165,9 @@ Apple allows apps from outside of its store only through a tool like [AltStore](
 https://github.com/delfostdev/nuvigo/releases/download/phones/altstore.json
 ```
 
-There are no Anki cards on an iPhone yet. The app has only been tried on a virtual Android phone so far, so please open an [issue](https://github.com/delfostdev/nuvigo/issues) if something is off on yours.
+For Anki cards, install [AnkiMobile](https://apps.apple.com/app/ankimobile-flashcards/id373493387) as well and switch on *Make cards*. AnkiMobile opens for a moment then, to say which decks and note types you have, and again for each card.
+
+So far the app has only been tried on a virtual Android phone and never on a real iPhone, so please open an [issue](https://github.com/delfostdev/nuvigo/issues) if something is off on yours.
 
 ## Settings
 

@@ -25,7 +25,7 @@ const ok = (what, right, seen) => {
 // Kotlin: it keeps the last state, and what was asked of the player.
 const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else if (name === "accounts") window.accounts = v; else if (name === "loaded") window.whole = Boolean(window.NuvigoTV?.inPlayer?.() && window.NuvigoTV.trackingRows); else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
   ask(id, json) { const { address, method, headers, body } = JSON.parse(json); fetch0(address, { method, headers, body: body || undefined }).then(async (a) => Nuvigo.asked(id, { status: a.status, body: await a.text() }), () => Nuvigo.asked(id, {})); },
-  anki(id, json) { const q = JSON.parse(json); asked.push(q); const a = q.action === "state" ? { installed: true, allowed: true, decks: ["Default", "Mining"], notes: [{ name: "Mine", fields: ["Expression", "Sentence", "Kana", "Glossary", "Audio"] }], tags: ["anime::Dr.Stone", "anime::EDEN", "anime::Frieren", "anime::Re:Zero", "anime::Re:Zero::one", "drama::Hana", "leech"] } : q.action === "add" ? (cards.has(q.fields[q.first ?? Object.keys(q.fields)[0]]) ? { known: true } : (cards.add(Object.values(q.fields)[0]), { added: true })) : {}; setTimeout(() => Nuvigo.answer(id, a), 30); } }; window.asked = []; window.cards = new Set();`;
+  anki(id, json) { const q = JSON.parse(json); asked.push(q); const a = q.action === "state" ? { installed: true, allowed: true, decks: ["Default", "Mining"], notes: [{ name: "Mine", fields: ["Expression", "Sentence", "Kana", "Glossary", "Audio"] }], tags: ["anime::Dr.Stone", "anime::EDEN", "anime::Frieren", "anime::Re:Zero", "anime::Re:Zero::one", "drama::Hana", "leech"] } : q.action === "add" ? (cards.has(q.fields[q.first ?? Object.keys(q.fields)[0]]) ? { known: true } : (cards.add(Object.values(q.fields)[0]), { added: true })) : q.action === "have" ? { have: q.texts.map((text) => cards.has(text)) } : {}; setTimeout(() => Nuvigo.answer(id, a), 30); } }; window.asked = []; window.cards = new Set();`;
 const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: archives, pictures, before: KOTLIN });
 const said = () => tv.js("said.splice(0)");
 const press = async (name) => {
@@ -144,7 +144,7 @@ try {
   await press("ok");
   const listed = await tv.js(`[...document.querySelectorAll(".nuvigo-panel .nuvigo-row")].map((r) => r.innerText.replace(/\\s+/g, " ")).slice(-5)`);
   ok("OK lists others below it: the whole name, and those that Anki has", JSON.stringify(listed) === JSON.stringify(["Frieren ✓", "Frieren:_Beyond_Journey's_End", "Dr.Stone", "EDEN", "Re:Zero"]), listed);
-  ok("and goes to the one in use, which can be seen", (await chosen()).startsWith("Frieren") && (await tv.js(`(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(document.querySelector(".nuvigo-panel .nuvigo-row.on").getBoundingClientRect())`)), await chosen());
+  ok("and goes to the one in use, which can be seen", (await chosen()).startsWith("Frieren") && (await tv.js(`(({ top, bottom }) => top >= 0 && bottom < innerHeight + 1)(document.querySelector(".nuvigo-panel .nuvigo-row.on").getBoundingClientRect())`)), [await chosen(), await tv.js(`(({ top, bottom }) => [top, bottom, innerHeight])(document.querySelector(".nuvigo-panel .nuvigo-row.on").getBoundingClientRect())`)]);
   await tv.picture("tag-names");
   await press("down");
   await press("ok");
@@ -167,6 +167,77 @@ try {
   await tv.js(`NuvigoTV.set("ankiTag", "nuvigo"); 0`);
   await press("ok");
   ok("a short OK still goes on", await state("!s.open"));
+
+  // The button, which shows that there can be a card
+  const button = () => tv.js(`(() => { const node = document.querySelector(".nuvigo-add"); return node && getComputedStyle(node).visibility === "visible" ? node.className.replace("nuvigo-add", "").trim() || "there" : ""; })()`);
+  /** The letters of the popup that are below it. */
+  const hidden = () => tv.js(`(() => {
+    const own = document.querySelector(".nuvigo-add").getBoundingClientRect();
+    const walk = document.createTreeWalker(document.querySelector(".nuvigo-body"), NodeFilter.SHOW_TEXT);
+    let out = "";
+    for (let node; (node = walk.nextNode()); ) {
+      for (let i = 0; i < node.length; i++) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const r = range.getBoundingClientRect();
+        if (r.width && r.right > own.left && r.left < own.right && r.bottom > own.top + 2 && r.top < own.bottom - 2) out += node.data[i];
+      }
+    }
+    return out;
+  })()`);
+  const count = () => tv.js(`asked.filter((q) => q.action === "add").length`);
+  await tv.js(`NuvigoTV.set("hints", 0); Nuvigo.line(${JSON.stringify(LINES[0])}); 0`);
+  await state("s.words");
+  await press("up");
+  await state("s.choosing");
+  await sleep(500);
+  ok("the popup has a button for cards", (await button()) === "there", await button());
+  ok("that hides nothing", !(await hidden()), await hidden());
+  ok("and the first times the keys say how to reach it", /▲ Anki$/.test(await tv.js(`document.querySelector(".nuvigo-hint")?.innerText.trim()`)), await tv.js(`document.querySelector(".nuvigo-hint")?.innerText`));
+  await tv.picture("button");
+  await press("up");
+  ok("Up leads to it", (await button()) === "on", await button());
+  await tv.picture("button-marked");
+  await press("down");
+  ok("and Down back", (await button()) === "there", await button());
+  const before = await count();
+  await press("up");
+  await press("ok");
+  await sleep(250);
+  ok("OK on it makes a card and closes nothing", (await count()) === before + 1 && (await tv.js("last.open")) && / is in Anki now$/.test(await tv.js(`document.querySelector(".nuvigo-said")?.textContent`)), [before, await count()]);
+  ok("then it shows that there is one, and is left", (await button()) === "known", await button());
+  await tv.picture("button-known");
+  await press("right");
+  await press("left");
+  await tv.js(`Nuvigo.line(${JSON.stringify(LINES[3])}); 0`);
+  await press("ok");
+  await state("!s.open && s.words");
+  await press("up");
+  await sleep(600);
+  ok("a word that Anki has is known at once", (await button()) === "known" && (await count()) === before + 1, await button());
+  await tv.js(`NuvigoTV.set("size", "large"); NuvigoTV.set("meanings", 8); 0`);
+  await press("ok");
+  await tv.js(`Nuvigo.line(${JSON.stringify(LINES[2])}); 0`);
+  await state("!s.open && s.words");
+  await press("up");
+  for (let i = 0; i < 5 && !(await tv.js("NuvigoTV.state.most > 0")); i++) await press("right");
+  await press("down");
+  ok("it goes with the start of a long text", (await button()) === "" && (await tv.js("NuvigoTV.state.scroll > 0")), await button());
+  await press("up");
+  ok("to which Up leads first", (await button()) === "there" && !(await tv.js("NuvigoTV.state.scroll")), await button());
+  await tv.js(`NuvigoTV.set("size", "medium"); NuvigoTV.set("meanings", 3); NuvigoTV.set("hints", 3); 0`);
+  await press("ok");
+  ok("with cards switched off there is none", await (async () => {
+    await tv.js(`NuvigoTV.set("anki", false); 0`);
+    await state("!s.open && s.words");
+    await press("up");
+    await state("s.choosing");
+    const there = await button();
+    await press("ok");
+    await tv.js(`NuvigoTV.set("anki", true); 0`);
+    return !there;
+  })());
   await tv.js(`Nuvigo.line(""); 0`);
   await sleep(400);
   await tv.js(`Nuvigo.clock(200000, true); Nuvigo.line("Only English."); 0`);

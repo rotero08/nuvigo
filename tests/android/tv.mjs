@@ -127,6 +127,8 @@ async function hold(ms) {
   await sleep(ms);
 }
 
+const NOW = "document.querySelector('.nuvigo-add')?.className.trim()";
+
 /** Cards in the real AnkiDroid, in a new collection. ANKI is its package. */
 async function anki() {
   adb("install", "-g", process.env.ANKI);
@@ -144,7 +146,7 @@ async function anki() {
   const row = "NuvigoTV.more().find((r) => r.id === 'anki')";
   await js("NuvigoTV.more(); 0");
   await sleep(4000);
-  ok("anki: Nuvigo finds AnkiDroid", (await js(`${row}.about`)).startsWith("Hold OK"), await js(`${row}.about`));
+  ok("anki: Nuvigo finds AnkiDroid", /makes a card in AnkiDroid/.test(await js(`${row}.about`)), await js(`${row}.about`));
   await js(`${row}.flip(); 0`);
   await until("NuvigoTV.more().length === 5", 20, "the decks of AnkiDroid");
   console.log("      decks, note types and tags:", JSON.stringify(await js("NuvigoTV.more().slice(2).map((r) => r.values.map(([v]) => v))")));
@@ -153,12 +155,23 @@ async function anki() {
   press("DPAD_UP");
   await until(OPEN, 5, "the words after Up");
   await js("globalThis.heard = []; { const { key } = Nuvigo; Nuvigo.key = (...all) => (heard.push(all.join(' ')), key(...all)); } 0");
-  for (const [end, what] of [["now", "holding OK makes a card"], ["already", "AnkiDroid has it, and it is not added twice"]]) {
-    await hold(900);
+  const line = await js("document.getElementById('playerHtmlSubtitles').textContent");
+  await until("document.querySelector('.nuvigo-popup .nuvigo-add')", 5, "the button in the popup");
+  await sleep(1500); // AnkiDroid is asked for the word
+  ok("anki: a word without a card has a plus", (await js(NOW)) === "nuvigo-add", await js(NOW));
+  press("DPAD_UP");
+  await until("document.querySelector('.nuvigo-add.on')", 4, "that Up leads to the button").catch(() => {});
+  picture("anki-button");
+  for (const [end, what, act] of [
+    ["now", "Up and OK make a card", () => press("DPAD_CENTER")],
+    ["already", "holding OK does it, too, but AnkiDroid has it, and it is not added twice", () => hold(900)],
+  ]) {
+    await act();
     await until("document.querySelector('.nuvigo-said')", 25, "the word about the card").catch(() => {});
     const said = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
     picture(`anki-${end}`);
     ok(`anki: ${what}`, said.includes(`Anki ${end}`), said);
+    ok("anki: and the button shows it", (await js(NOW)) === "nuvigo-add known", await js(NOW));
     console.log("      keys that the page heard:", await js("heard.splice(0).join(', ')"));
     await sleep(3000);
   }
@@ -180,6 +193,12 @@ async function anki() {
   await until("NuvigoTV.more().length > 5", 20, "the tags of AnkiDroid");
   const about = await js("NuvigoTV.more().at(-1).about");
   ok("anki: the show keeps that tag, however it is written", about.includes("gets nuvigo::Test:_One."), about);
+  await until(`document.getElementById('playerHtmlSubtitles').textContent === ${JSON.stringify(line)}`, 60, "the line with the card");
+  await sleep(1000);
+  press("DPAD_UP");
+  await until(`${NOW} === "nuvigo-add known"`, 10, "that AnkiDroid knows the word").catch(() => {});
+  ok("anki: later, too, a word shows that it has a card", (await js(NOW)) === "nuvigo-add known", await js(NOW));
+  picture("anki-known");
   adb("shell", "am", "force-stop", "com.ichi2.anki");
   adb("shell", "monkey", "-p", "com.ichi2.anki", "1");
   await sleep(8000);

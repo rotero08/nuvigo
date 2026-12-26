@@ -134,7 +134,8 @@ What a TV does and the stand-in may not show:
 
 `android/` makes Nuvigo for Android TV and Fire TV out of Nuvio's Android TV app (NuvioMedia/NuvioTV, Kotlin). Our part of it is a transparent web page over the player with the study tools of `tv/app/`, so a change there changes both versions.
 
-- `android/app/stage.js` plays the Nuvio that those tools know. `second.js` and `anki.js` are for Android only.
+- `android/app/stage.js` plays the Nuvio that those tools know. `second.js` and `anki.js` are not on Samsung and LG TVs, which have no Anki.
+- A card is made with the button in the popup, or by holding OK. `anki.js` draws that button for a remote. On phones `popup.js` has one for each word, and both use `study.makeCard`.
 - The tag of a card can name the show. `anki.js` finds that name by the rules of `src/tags.rs`, so a change belongs into both.
 - `android/tv/kotlin/` owns the page. `Study.kt` decides at once which keys are for it, `StudyOverlay.kt` tells it about the video, `StudyLines.kt` keeps the lines of every subtitle track, and `StudyAnki.kt` talks to AnkiDroid.
 - `android/tv/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version. The clone is wherever `android/build.py tv FOLDER` has put it.
@@ -163,6 +164,8 @@ What Android does and the source does not tell at once:
 
 `mobile/` makes Nuvigo for Android phones, iPhones and iPads out of Nuvio's mobile app (NuvioMedia/NuvioMobile, Kotlin and Compose for both systems). Our part is the page of the Android TV version, with `mobile/app/touch.js` for fingers, so a change in `tv/app/` or `android/app/` changes this one, too. In those files `study.phone` says that there is no remote.
 
+- The popup is the one of the computer version, for a finger. `words.js` still opens, chooses and closes, and `mobile/app/popup.js` draws the entries, places them and scrolls. The other versions keep the short popup for a remote.
+- Cards on an iPhone go through links of AnkiMobile, as it has no other door. `ankimobile.js` answers `anki.js` in place of `StudyAnki.kt`, and `StudyPage.ios.kt` opens the links, hears `nuvigo://anki?…` when they come back, and reads what AnkiMobile leaves on the clipboard, which works only while the app is in front.
 - Over the video the page is only looked at. It says where its fingers belong (`zones`), and `studyTouches` hands those over. Settings are the same page in a window that is touched (`StudyWindow.kt`).
 - `mobile/kotlin/common/` is for both systems, with `StudyPage.kt` as what each of them has to bring. `build.py` takes `StudyLines.kt` and `StudyAnki.kt` from `android/tv/kotlin/`, puts everything together, and draws Nuvio's icons anew with our mark, in each of its colours.
 - `mobile/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version.

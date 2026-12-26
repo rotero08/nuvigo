@@ -1,20 +1,27 @@
-// Cards for AnkiDroid: holding OK on a word makes one. Off until somebody switches it on in the settings.
+// Cards for AnkiDroid, and for AnkiMobile on an iPhone (mobile/app/ankimobile.js). Off until somebody switches them on
+// in the settings.
+//
+// On a TV the popup of a word has a button for them. Up leads to it and OK presses it, and holding OK on a word does the
+// same at once. On phones every entry has one (mobile/app/popup.js).
 (() => {
   "use strict";
   const study = globalThis.NuvigoTV;
-  const OWN = "Nuvigo"; // the deck and the note type that are made when they are chosen and not there
+  const iphone = Boolean(globalThis.NuvigoKind?.ios);
+  const APP = iphone ? "AnkiMobile" : "AnkiDroid";
+  const OWN = "Nuvigo"; // the deck and the note type that AnkiDroid makes when they are chosen and not there
   const HOLD = 450; // milliseconds
   const PATIENCE = 20000; // milliseconds. AnkiDroid may have to start first
   const waiting = new Map();
   let last = 0;
-  let known = null; // what AnkiDroid has: { installed, allowed, decks, notes, tags }
+  let known = null; // what it has: { installed, allowed, decks, notes, tags }
 
   const ask = (action, more = {}) =>
     new Promise((done, fail) => {
       last += 1;
       waiting.set(last, (answer) => (answer.error ? fail(new Error(answer.error)) : done(answer)));
       const own = last;
-      setTimeout(() => globalThis.Nuvigo.answer(own, { error: "AnkiDroid does not answer" }), PATIENCE);
+      // AnkiMobile covers the screen until it is done, however long that takes.
+      if (!iphone) setTimeout(() => globalThis.Nuvigo.answer(own, { error: `${APP} does not answer` }), PATIENCE);
       NuvigoApp.anki(own, JSON.stringify({ action, ...more }));
     });
   globalThis.Nuvigo.answer = (id, answer) => {
@@ -30,8 +37,19 @@
 
   async function look() {
     known = await ask("state").catch((error) => ({ problem: error.message }));
+    if (iphone && known.notes?.length) settle();
     study.redraw?.();
     return known;
+  }
+  study.lookAtAnki = look;
+
+  /** AnkiMobile makes no deck and no note type for others, so the first deck is taken and the note type that fits best. */
+  function settle() {
+    const { ankiDeck, ankiNote } = study.settings;
+    if (known.decks.length && !known.decks.includes(ankiDeck)) study.set("ankiDeck", known.decks[0]);
+    if (known.notes.some((note) => note.name === ankiNote)) return;
+    const fits = ({ fields }) => Object.values(FIELDS).filter((names) => fields.some((field) => names.test(field))).length;
+    study.set("ankiNote", known.notes.reduce((best, note) => (fits(note) > fits(best) ? note : best)).name);
   }
 
   // ---- The tag ----
@@ -75,8 +93,11 @@
       if (tag.includes("::")) places.set(place, (places.get(place) ?? 0) + 1);
     }
     const largest = [...places].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([place]) => place + SHOW);
-    return [...new Set(["nuvigo", ...largest, `nuvigo::${SHOW}`, SHOW, study.settings.ankiTag])].map((tag) => [tag, tag]);
+    return [...new Set(["nuvigo", ...largest, `nuvigo::${SHOW}`, SHOW, study.settings.ankiTag])].map((tag) => [tag, tag || "None"]);
   }
+  const typed = (text) => text.trim().split(/\s+/).join("_");
+  /** A phone has a keyboard, so there it can be any other one. */
+  const writeTag = () => study.write({ title: "Tag", about: `${SHOW} at its end becomes the name of what plays, as in “anime::${SHOW}”.`, value: study.settings.ankiTag, take: (text) => study.set("ankiTag", typed(text)) });
 
   let listed = false; // whether the names below are shown
   /** Another name for the show, without typing: the first half of it, or one that Anki has. */
@@ -87,7 +108,7 @@
     const now = nameOf(show);
     const all = [...new Set([now, part(show), part(half(show)), ...there().sort()])];
     const about = `“${show}” gets ${above()}${now}`;
-    if (all.length < 2) return [{ info: title, about }];
+    if (all.length < 2 && !study.phone) return [{ info: title, about }];
     const take = (name) => {
       const own = new Map(study.settings.ankiNames);
       if (name === usual(show)) own.delete(show);
@@ -104,6 +125,7 @@
       else study.panel.key({ keyCode: 40 });
     };
     const rows = all.map((name) => ({ id: `name:${name}`, title: name, value: name === now ? "✓" : "", act: () => take(name) }));
+    if (study.phone) rows.push({ id: "name", title: "Write another name", act: () => study.write({ title, about: `For “${show}”, after “${above()}”.`, value: now, take: (text) => text.trim() && take(part(text)) }) });
     return [{ id: "ankiShow", title, about: `${about}. ${study.phone ? "Tap" : "Press OK"} for another name`, act: list }, ...(listed ? rows : [])];
   }
   const { open } = study.panel;
@@ -118,7 +140,13 @@
     if (!installed) return;
     study.set("anki", true);
     if (allowed) return;
-    await ask("allow");
+    try {
+      await ask("allow");
+    } catch (error) {
+      study.set("anki", false);
+      known = { problem: error.message };
+      return;
+    }
     for (let i = 0; i < 60 && !known.allowed; i++) {
       await new Promise((done) => setTimeout(done, 1000));
       await look();
@@ -129,18 +157,18 @@
   study.more = () => {
     if (!known) void look();
     const on = Boolean(study.settings.anki);
-    const about = !known
-      ? "One moment…"
-      : known.problem || (!known.installed ? "Needs the app AnkiDroid on this device" : on && !known.allowed ? "AnkiDroid does not let Nuvigo in yet. Switch this off and on to be asked again" : study.phone ? "The button “+ Anki” beside a word makes a card in AnkiDroid" : "Hold OK on a word to make a card in AnkiDroid");
+    const how = iphone ? "The + beside a word makes a card in AnkiMobile, which opens for it and comes back" : study.phone ? "The + beside a word makes a card in AnkiDroid" : "The + in the popup makes a card in AnkiDroid. Up leads to it, or hold OK on a word";
+    const about = !known ? "One moment…" : known.problem || (!known.installed ? `Needs the app ${APP} on this device` : on && !known.allowed ? `${APP} does not let Nuvigo in yet. Switch this off and on to be asked again` : how);
     const list = [{ group: "Anki" }, { id: "anki", title: "Make cards", about, on, flip: change }];
     if (!on || !known?.allowed) return list;
-    const choices = (all) => [...new Set([OWN, ...all])].map((name) => [name, name]);
+    const choices = (all) => [...new Set([...(iphone ? [] : [OWN]), ...all])].map((name) => [name, name]);
     return [
       ...list,
       { key: "ankiDeck", title: "Deck", values: choices(known.decks) },
       { key: "ankiNote", title: "Note type", about: matched(), values: choices(known.notes.map((n) => n.name)) },
-      { key: "ankiTag", title: "Tag", about: "{show} becomes the name of what plays", values: tags() },
+      { key: "ankiTag", title: "Tag", about: "{show} becomes the name of what plays", values: tags(), write: study.phone && writeTag },
       ...names(),
+      ...(iphone ? [{ id: "ankiAgain", title: "Read the decks again", about: "After a change of the decks or note types in AnkiMobile", act: () => ask("allow").catch(() => {}) }] : []),
     ];
   };
 
@@ -178,13 +206,16 @@
       .map(([field, kind]) => (field.toLowerCase() === kind ? field : `${field}: ${kind}`))
       .join(", ");
 
-  function texts() {
+  /** What a card of one of the entries of the marked word can have. */
+  function texts(view) {
     const { line, at } = study.state;
     const token = line.tokens[at];
-    const view = token.entries[0];
     const html = study.escape;
-    const start = token.start;
-    const sentence = `${html(line.text.slice(0, start))}<b>${html(line.text.slice(start, token.end))}</b>${html(line.text.slice(token.end))}`.replace(/\n/g, "<br>");
+    const { start } = token;
+    // The other entries can be of a shorter word, and then only that is marked in the sentence: 年齢 of 年齢確認.
+    const piece = view === token.entries[0] ? "" : [view.word, view.reading].find((text) => text && token.text.startsWith(text));
+    const end = piece ? start + piece.length : token.end;
+    const sentence = `${html(line.text.slice(0, start))}<b>${html(line.text.slice(start, end))}</b>${html(line.text.slice(end))}`.replace(/\n/g, "<br>");
     if (view.names) return { word: view.word, reading: view.names[0].reading, meaning: view.names.map((n) => html(n.kind)).join(", "), sentence, pitch: "", frequency: "" };
     const most = study.settings.meanings;
     const kind = study.language().spaced && view.kind ? `<i>${html(view.kind)}</i>` : "";
@@ -202,7 +233,80 @@
     };
   }
 
-  function say(text, wrong) {
+  /** These texts in the fields of the note type that is chosen. */
+  const filled = (texts) => Object.fromEntries(Object.entries(fit(fieldsOf(study.settings.ankiNote))).map(([field, kind]) => [field, texts[kind]]));
+
+  // What became of words: "busy" while a card is made, and "known" when Anki has one.
+  const cards = new Map();
+  const keyOf = (view) => `${view.word}\t${view.reading || view.names?.[0].reading || ""}`;
+  study.cardState = (view) => cards.get(keyOf(view)) ?? "";
+
+  /** Finds out which of these words Anki has already. AnkiMobile does not tell. */
+  study.findCards = async (views) => {
+    const left = views.filter((view) => !study.cardState(view));
+    if (iphone || !left.length || !study.state.open) return;
+    const all = left.map(texts); // now, as somebody can go on to another word while Anki is asked
+    if (!known?.notes) await look();
+    if (!known.notes) return;
+    const first = fieldsOf(study.settings.ankiNote)[0];
+    const { have } = await ask("have", { note: study.settings.ankiNote, texts: all.map((one) => filled(one)[first] ?? "") });
+    left.forEach((view, i) => have[i] && !study.cardState(view) && cards.set(keyOf(view), "known"));
+  };
+
+  /** Makes a card of an entry of the marked word. Returns what to say about it: { text, wrong }. */
+  study.makeCard = async (view) => {
+    const before = study.cardState(view);
+    const all = texts(view);
+    const show = study.watching()?.title ?? "";
+    cards.set(keyOf(view), "busy");
+    try {
+      if (!known?.notes) await look();
+      const tag = tagFor(show);
+      const answer = await ask("add", { deck: study.settings.ankiDeck, note: study.settings.ankiNote, tag, fields: filled(all) });
+      if (!answer.known && tag) known.tags = [...new Set([...(known.tags ?? []), tag])];
+      cards.set(keyOf(view), "known");
+      return { text: answer.known ? `${view.word} is in Anki already` : `${view.word} is in Anki now${forShows() && tag ? ` · ${tag}` : ""}` };
+    } catch (error) {
+      cards.set(keyOf(view), before);
+      return { text: `No card: ${error.message}`, wrong: true };
+    }
+  };
+  if (study.phone) return;
+
+  // ---- The button on a TV, and holding OK ----
+
+  const [OK, UP, DOWN] = [13, 38, 40];
+  const ICONS = { "": '<path d="M12 5v14M5 12h14"/>', busy: '<path d="M12 4a8 8 0 1 1-8 8"/>', known: '<path d="m5.5 12.5 4.5 4.5 9-9.5"/>' };
+  const first = () => study.state.line?.tokens?.[study.state.at]?.entries[0];
+  let marked = false; // the button
+
+  function draw() {
+    const node = study.state.popup?.querySelector(".nuvigo-add");
+    if (!node || !first()) return;
+    const now = study.cardState(first());
+    node.className = `nuvigo-add ${now}${marked ? " on" : ""}`;
+    node.innerHTML = `<i>▲</i><svg viewBox="0 0 24 24">${ICONS[now]}</svg>Anki`;
+  }
+  study.popupEnd = () => {
+    const { popup, layer } = study.state;
+    marked = false;
+    popup.classList.toggle("cards", study.settings.anki);
+    popup.classList.remove("scrolled");
+    if (!study.settings.anki) return "";
+    const view = first();
+    queueMicrotask(() => {
+      draw();
+      // The keys that words.js shows the first few times.
+      const hint = layer.querySelector(".nuvigo-hint:not(.nuvigo-said, .cards)");
+      hint?.classList.add("cards");
+      hint?.insertAdjacentHTML("beforeend", " <b>▲</b> Anki");
+    });
+    // Not for every word that the marker only passes.
+    setTimeout(() => first() === view && study.findCards([view]).then(draw, () => {}), 300);
+    return '<div class="nuvigo-add"></div>';
+  };
+
+  function say({ text, wrong }) {
     const { layer } = study.state;
     if (!layer) return;
     layer.querySelector(".nuvigo-said")?.remove();
@@ -211,45 +315,47 @@
     setTimeout(() => node.remove(), 2600);
   }
 
-  let busy = false;
   async function add() {
-    if (busy) return;
-    busy = true;
-    try {
-      if (!known?.notes) await look();
-      const have = texts();
-      const fields = Object.fromEntries(Object.entries(fit(fieldsOf(study.settings.ankiNote))).map(([field, kind]) => [field, have[kind]]));
-      const tag = tagFor(study.watching()?.title ?? "");
-      const answer = await ask("add", { deck: study.settings.ankiDeck, note: study.settings.ankiNote, tag, fields });
-      if (!answer.known && tag) known.tags = [...new Set([...(known.tags ?? []), tag])];
-      say(answer.known ? `${have.word} is in Anki already` : `${have.word} is in Anki now${forShows() && tag ? ` · ${tag}` : ""}`);
-    } catch (error) {
-      say(`No card: ${error.message}`, true);
-    }
-    busy = false;
+    const view = first();
+    if (!view || study.cardState(view) === "busy") return;
+    const made = study.makeCard(view);
+    draw();
+    say(await made);
+    // The next OK goes on with the video again.
+    if (first() === view) marked = false;
+    draw();
   }
-
-  // ---- Holding OK ----
 
   const { key } = globalThis.Nuvigo;
   let hold = 0;
-  let done = false;
+  let done = false; // this press of OK has made a card
   globalThis.Nuvigo.key = (code, down, repeat) => {
-    if (code !== 13 || !study.settings.anki || !(study.state.open || hold)) return key(code, down, repeat);
-    if (down) {
+    const { state } = study;
+    if (!study.settings.anki || !(state.open || hold)) return key(code, down, repeat);
+    if (code === OK && down) {
       if (repeat || hold) return;
-      done = false;
+      done = marked;
+      if (marked) return void add();
       hold = setTimeout(() => {
         done = true;
         void add();
       }, HOLD);
       return;
     }
-    clearTimeout(hold);
-    hold = 0;
-    if (done) return;
-    key(code, true, false);
-    key(code, false, false);
+    if (code === OK) {
+      clearTimeout(hold);
+      hold = 0;
+      if (done) return;
+      key(code, true, false);
+      return key(code, false, false);
+    }
+    if (down && !repeat && (marked ? code === DOWN : code === UP && !state.scroll && first())) {
+      marked = !marked;
+      return draw();
+    }
+    if (marked && (code === UP || code === DOWN)) return;
+    key(code, down, repeat);
+    // The button is at the top, where Up leads first.
+    state.popup?.classList.toggle("scrolled", state.scroll > 0);
   };
-  study.makeCard = add;
 })();

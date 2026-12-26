@@ -1,7 +1,7 @@
 // Nuvigo for phones on an Android phone or an emulator: Nuvio's real player with a video of ours, and a finger.
 // It needs the test build (mobile/build.py app FOLDER --check) installed, `adb`, `ffmpeg`, and the internet for JMdict.
 //
-//     node tests/mobile/phone.mjs [srt] [ass] [settings] [anki]
+//     node tests/mobile/phone.mjs [srt] [ass] [fingers] [settings] [anki]
 //
 // The part "anki" installs the real AnkiDroid from the file ANKI, and works in a new collection of its own.
 import { ENGLISH, LINES, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "../android/device.mjs";
@@ -10,6 +10,7 @@ const APP = "com.nuvigo.app.debug";
 const ENTRY = `${APP}/com.nuvio.app.nuvigo.StudyCheckActivity`;
 const OPEN = "Boolean(NuvigoTV.state.open)";
 const LINE = "document.getElementById('playerHtmlSubtitles')";
+const ENTRY_SHOWN = "document.querySelector('.nuvigo-popup:not(.empty) .expression')";
 const PAUSED = "NuvioRouteChunks.getRegistered('player').PlayerScreen.getPlaybackControlPaused()";
 
 const start = (url) => {
@@ -21,9 +22,16 @@ const screen = () => {
   const [, wide, high] = /cur=(\d+)x(\d+)/.exec(adb("shell", "dumpsys", "window", "displays"));
   return [Number(wide), Number(high)];
 };
-const tap = async ([x, y]) => {
+const pixels = ([x, y]) => {
   const [wide, high] = screen();
-  adb("shell", "input", "tap", String(Math.round(x * wide)), String(Math.round(y * high)));
+  return [String(Math.round(x * wide)), String(Math.round(y * high))];
+};
+const tap = async (place) => {
+  adb("shell", "input", "tap", ...pixels(place));
+  await sleep(300);
+};
+const swipe = async (from, to, ms) => {
+  adb("shell", "input", "swipe", ...pixels(from), ...pixels(to), String(ms));
   await sleep(300);
 };
 /** The middle of something in the page, in parts of the picture. */
@@ -67,9 +75,11 @@ async function words(kind) {
   ok(`${kind}: the page is as large as the picture`, Math.abs((await js("innerWidth / innerHeight")) - wide / high) < 0.03, [wide, high, await js("[innerWidth, innerHeight]")]);
   await tap(await word());
   await until(OPEN, 5, "the words after a tap on the line");
-  await until("document.querySelector('.nuvigo-popup:not(.empty) b')", 5, "the popup");
+  await until(ENTRY_SHOWN, 5, "the popup");
   await sleep(800);
   picture(`${kind}-word`);
+  const [popup, below] = await js(`[document.querySelector(".nuvigo-popup"), document.querySelector(".nuvigo-line .player-html-subtitle-glyphs")].map((node) => { const { top, bottom } = node.getBoundingClientRect(); return { top, bottom }; })`);
+  ok(`${kind}: the popup is on the screen, and leaves the line free`, popup.top >= 0 && popup.bottom < below.top, [popup, below]);
   const first = await js("document.querySelector('.nuvigo-word.on').textContent");
   ok(`${kind}: a tap explains the word under it`, (await js(`${LINE}.textContent`)).startsWith(first), first);
   ok(`${kind}: the video waits`, await js(PAUSED));
@@ -96,6 +106,32 @@ async function words(kind) {
   const nodes = await see(`${kind}: a tap on the picture is Nuvio's, and its controls have the study tools`, (texts) => texts.some((t) => /^Study/.test(t)));
   picture(`${kind}-controls`);
   return nodes;
+}
+
+/** A finger in the popup: up and down scrolls it, and to the side puts it away. */
+async function fingers() {
+  await play("srt");
+  await js("NuvigoTV.set('size', 'large'); 0");
+  await sleep(4000);
+  await tap(await middle(`document.querySelector("#playerHtmlSubtitles .player-html-subtitle-glyphs")`));
+  await until(ENTRY_SHOWN, 5, "the popup");
+  // The word of this line with the longest text.
+  let longest = [0];
+  for (const at of await js("[...document.querySelectorAll('.nuvigo-word')].map((_, i) => i)")) {
+    await tap(await middle(`document.querySelectorAll('.nuvigo-word')[${at}]`));
+    const most = await js("NuvigoTV.state.most");
+    if (most > longest[0]) longest = [most, at];
+  }
+  ok("fingers: a word has more text than the popup shows", longest[0] > 40, longest);
+  await tap(await middle(`document.querySelectorAll('.nuvigo-word')[${longest[1]}]`));
+  await swipe([0.45, 0.5], [0.45, 0.25], 400);
+  await sleep(1200);
+  ok("fingers: it scrolls with a finger", (await js("NuvigoTV.state.scroll")) > 20 && (await js(OPEN)), await js("[NuvigoTV.state.scroll, NuvigoTV.state.most]"));
+  picture("fingers-scrolled");
+  await swipe([0.35, 0.3], [0.7, 0.3], 200);
+  await until(`!${OPEN}`, 3, "the end of the popup").catch(() => {});
+  ok("fingers: to the side puts it away, and the video goes on", (await js(`!${OPEN} && !${PAUSED}`)), await js(`[${OPEN}, ${PAUSED}]`));
+  await js("NuvigoTV.set('size', 'medium'); 0");
 }
 
 /** The other track of the file as a second subtitle, at both ends of the picture. */
@@ -154,6 +190,14 @@ async function settings() {
   picture("settings-anilist");
 }
 
+const BUTTON = "document.querySelector('.nuvigo-popup .tool')";
+const NOW = `${BUTTON}?.dataset.now`;
+/** What stands beside the button after a card. */
+async function message() {
+  await until("document.querySelector('.tools output')", 25, "the word about the card").catch(() => {});
+  return js("document.querySelector('.tools output')?.textContent ?? ''");
+}
+
 /** Cards in the real AnkiDroid. */
 async function anki() {
   const ANKI = "com.ichi2.anki";
@@ -180,23 +224,25 @@ async function anki() {
   await until("NuvigoTV.more().length === 5", 20, "the decks of AnkiDroid");
   await sleep(3000);
   await tap(await word());
-  await until("document.querySelector('.nuvigo-card')", 8, "the button in the popup");
+  await until(BUTTON, 8, "the button in the popup");
+  await sleep(1500); // AnkiDroid is asked for the word
   picture("anki-button");
+  ok("anki: a word without a card has a plus", (await js(NOW)) === "add", await js(NOW));
+  const line = await js(`${LINE}.textContent`);
   for (const [end, what] of [["now", "a tap on the button makes a card"], ["already", "AnkiDroid has it, and it is not added twice"]]) {
-    await tap(await middle("document.querySelector('.nuvigo-card')"));
-    await until("document.querySelector('.nuvigo-said')", 25, "the word about the card").catch(() => {});
-    const said = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
+    await tap(await middle(BUTTON));
+    const said = await message();
     picture(`anki-${end}`);
     ok(`anki: ${what}`, said.includes(`Anki ${end}`), said);
-    await sleep(3000);
+    ok("anki: and the button shows it", (await js(NOW)) === "known", await js(NOW));
+    await sleep(4500);
   }
   ok("anki: the popup stays open", await js(OPEN));
   await js(`NuvigoTV.set("ankiTag", "nuvigo::{show}"); 0`);
   await tap(await middle("[...document.querySelectorAll('.nuvigo-word')].at(-1)"));
-  await until("document.querySelector('.nuvigo-card')", 8, "the button for the last word");
-  await tap(await middle("document.querySelector('.nuvigo-card')"));
-  await until("document.querySelector('.nuvigo-said')", 25, "the word about the card").catch(() => {});
-  const tagged = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
+  await until(BUTTON, 8, "the button for the last word");
+  await tap(await middle(BUTTON));
+  const tagged = await message();
   picture("anki-tag");
   ok("anki: a card can have the show in its tag, by its name in Nuvio", tagged.endsWith("Anki now · nuvigo::Test"), tagged);
   // After a new start the page knows only the tags that AnkiDroid tells.
@@ -205,6 +251,12 @@ async function anki() {
   await until("NuvigoTV.more().length > 5", 20, "the tags of AnkiDroid");
   const said = await js("NuvigoTV.more().at(-1).about");
   ok("anki: the show keeps that tag, however it is written", said.includes("gets nuvigo::Test."), said);
+  await until(`${LINE}.textContent === ${JSON.stringify(line)}`, 45, "the line with the card");
+  await sleep(1000);
+  await tap(await word());
+  await until(`${NOW} === "known"`, 10, "that AnkiDroid knows the word").catch(() => {});
+  ok("anki: later, too, a word shows that it has a card", (await js(NOW)) === "known", await js(NOW));
+  picture("anki-known");
   adb("shell", "am", "force-stop", ANKI);
   adb("shell", "monkey", "-p", ANKI, "1");
   await sleep(6000);
@@ -219,11 +271,12 @@ async function dictionary() {
   ok("JMdict downloads from the internet", problem === "", problem);
 }
 
-const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass", "settings", ...(process.env.ANKI ? ["anki"] : [])];
+const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass", "fingers", "settings", ...(process.env.ANKI ? ["anki"] : [])];
 try {
   if (wanted.some((part) => part !== "settings")) await dictionary();
   for (const kind of wanted) {
     if (kind === "settings") await settings();
+    else if (kind === "fingers") await fingers();
     else if (kind === "anki") await anki();
     else {
       await play(kind);

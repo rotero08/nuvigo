@@ -19,6 +19,7 @@ internal class StudyAnki(private val context: Context) {
         when (ask.optString("action")) {
             "state" -> state()
             "allow" -> allow()
+            "have" -> have(ask)
             "add" -> add(ask)
             else -> error("unknown")
         }.toString()
@@ -61,6 +62,16 @@ internal class StudyAnki(private val context: Context) {
         val activity = own as? Activity ?: error("there is no window to ask in")
         activity.runOnUiThread { activity.requestPermissions(arrayOf(PERMISSION), 1) }
         return JSONObject()
+    }
+
+    /** Which of these texts are the first field of a note already. */
+    private fun have(ask: JSONObject): JSONObject {
+        val note = ask.getString("note")
+        val first = model(note)?.second?.first()
+        val texts = ask.getJSONArray("texts")
+        val found = JSONArray()
+        for (at in 0 until texts.length()) texts.getString(at).let { found.put(first != null && it.isNotBlank() && known(note, first, it)) }
+        return JSONObject().put("have", found)
     }
 
     /** `fields` has a text for each field of the note type, by its name. `tag` can be empty. */

@@ -61,6 +61,9 @@ internal class Study(val settings: Boolean) {
     var onControls: () -> Unit = {}
     var onBrowser: (String) -> Unit = {}
 
+    /** An app that the page has opened has sent the user back with one of our links. */
+    var onLink: (String) -> Unit = {}
+
     /** The track of the second subtitle, or an empty name, and its delay in milliseconds. */
     data class Second(val id: String = "", val delay: Long = 0)
 
@@ -76,7 +79,12 @@ internal class Study(val settings: Boolean) {
     var page: ((String) -> Unit)? = null
     var reloadPage: (() -> Unit)? = null
 
+    init {
+        all += this
+    }
+
     fun end() {
+        all -= this
         page = null
         reloadPage = null
         change(State())
@@ -101,7 +109,7 @@ internal class Study(val settings: Boolean) {
         if (loaded) page?.invoke("$code;0")
     }
 
-    private fun quoted(text: String) = JsonPrimitive(text).toString()
+    fun quoted(text: String) = JsonPrimitive(text).toString()
 
     fun line(text: String) = run("Nuvigo.line(${quoted(text)})")
     fun track(name: String) = run("Nuvigo.track(${quoted(name)})")
@@ -212,6 +220,11 @@ internal class Study(val settings: Boolean) {
     companion object {
         const val BACK = 10009
         val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip")
+
+        /** The pages that are there: the one over the video, and the settings. */
+        private val all = mutableListOf<Study>()
+
+        fun link(url: String) = all.toList().forEach { it.onLink(url) }
 
         /** Whether something of ours is open over the video, so that Nuvio does not cover it. */
         var open by mutableStateOf(false)

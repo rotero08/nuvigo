@@ -13,6 +13,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .nuvigo-original-top .nuvigo-second .player-html-subtitle-cue { top: auto; bottom: var(--line-bottom, 8vh); }
 .nuvigo-covered .nuvigo-second:not(.nuvigo-line) { visibility: hidden; }
 
+/* The button for a card, in the corner above how often a word is used. Up leads to it. */
+.nuvigo-add {
+  position: absolute; top: calc(14 * var(--u)); right: calc(20 * var(--u)); display: flex; align-items: center; height: calc(46 * var(--u)); padding: 0 calc(18 * var(--u)) 0 calc(14 * var(--u));
+  border-radius: 999px; background: rgba(255, 255, 255, .08); color: var(--muted); font-size: calc(23 * var(--u)); font-weight: 600; line-height: 1;
+}
+.nuvigo-add i { margin-right: calc(5 * var(--u)); font-size: .72em; font-style: normal; }
+.nuvigo-add svg { width: 1.35em; height: 1.35em; margin-right: calc(6 * var(--u)); fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.nuvigo-add.known { color: var(--frequency); }
+.nuvigo-add.busy svg { animation: nuvigo-turn 1s linear infinite; }
+.nuvigo-add.on { background: #f5f5f5; color: #111; }
+@keyframes nuvigo-turn { to { transform: rotate(360deg); } }
+.nuvigo-popup.scrolled .nuvigo-add { visibility: hidden; }
+.nuvigo-popup.cards section:first-child header { padding-right: calc(150 * var(--u)); }
+.nuvigo-popup.cards section:first-child header .chips { margin-right: calc(-150 * var(--u)); padding-top: calc(54 * var(--u)); }
+.nuvigo-popup.cards section:first-child header b { white-space: normal; overflow-wrap: anywhere; }
+
 /* What became of a card. */
 .nuvigo-said { z-index: 3; max-width: 60vw; background: #14361f; color: #fff; word-spacing: normal; }
 .nuvigo-said.wrong { background: #4a1c1c; }

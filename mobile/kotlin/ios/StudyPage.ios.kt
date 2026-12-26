@@ -26,15 +26,22 @@ import nuvio.composeapp.generated.resources.Res
 import platform.CoreGraphics.CGRectZero
 import platform.Foundation.NSData
 import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLSession
+import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.Foundation.dataTaskWithURL
 import platform.Foundation.stringByRemovingPercentEncoding
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationState
 import platform.UIKit.UIColor
+import platform.UIKit.UIPasteboard
 import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationDelegateProtocol
@@ -45,13 +52,20 @@ import platform.WebKit.WKURLSchemeTaskProtocol
 import platform.WebKit.WKUserContentController
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_time
 
 private const val SCHEME = "nuvigo-page" // every address with it is answered by the app itself
 private const val HOME = "$SCHEME://study"
+private const val ANKI = "net.ankimobile.json" // how AnkiMobile calls what it leaves on the clipboard for other apps
 private val TYPES = mapOf("html" to "text/html; charset=utf-8", "js" to "text/javascript; charset=utf-8", "css" to "text/css; charset=utf-8", "json" to "application/json", "svg" to "image/svg+xml")
+
+/** The last link that came with it, and that text. The page over the video and the one of the settings both hear of it. */
+private var heard: Pair<String, String?>? = null
 
 internal actual fun studyKept(name: String): String = NSUserDefaults.standardUserDefaults.stringForKey("nuvigo.$name").orEmpty()
 
@@ -74,9 +88,21 @@ private class Owner(private val study: Study) {
     private val files = Files()
     private val ears = Ears(study)
     private val life = Life(study)
+    private var link: String? = null // from AnkiMobile
+    private var away = false // whether another app covers this one
+    private val observers = listOf(
+        NSNotificationCenter.defaultCenter.addObserverForName(name = UIApplicationDidEnterBackgroundNotification, `object` = null, queue = null) { _ -> away = true },
+        NSNotificationCenter.defaultCenter.addObserverForName(name = UIApplicationDidBecomeActiveNotification, `object` = null, queue = null) { _ -> here() },
+    )
     val view: WKWebView
 
     init {
+        study.onLink = { url ->
+            if (url.startsWith("nuvigo://anki?")) {
+                link = url
+                if (UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive) here()
+            }
+        }
         val how = WKWebViewConfiguration()
         how.setURLSchemeHandler(files, SCHEME)
         how.userContentController.addScriptMessageHandler(ears, "nuvigo")
@@ -94,7 +120,38 @@ private class Owner(private val study: Study) {
         view.loadRequest(NSURLRequest(NSURL(string = address)))
     }
 
+    /** The app is in front. A link is here a moment before that, but only then can the clipboard be read. */
+    private fun here() {
+        if (away) study.run("Nuvigo.ankiMobile.here()")
+        away = false
+        val url = link ?: return
+        link = null
+        if ("info=" in url) read(url, 4) else study.run("Nuvigo.ankiMobile.back(${study.quoted(url)},null)")
+    }
+
+    /**
+     * What AnkiMobile has left there can be there a little later than the link. An iPhone asks the user before it hands
+     * that over, and a no is not asked again.
+     */
+    private fun read(url: String, times: Int) {
+        if (heard?.first != url) {
+            val board = UIPasteboard.generalPasteboard
+            val there = board.containsPasteboardTypes(listOf(ANKI))
+            val data = if (there) board.dataForPasteboardType(ANKI) else null
+            val empty = data == null || data.length.toLong() == 0L
+            if (empty && times > 1 && !(there && data == null)) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700_000_000), dispatch_get_main_queue()) { read(url, times - 1) }
+                return
+            }
+            if (data != null && !empty) board.setData(NSData(), forPasteboardType = ANKI)
+            heard = url to data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding) as String? }
+        }
+        study.run("Nuvigo.ankiMobile.back(${study.quoted(url)},${heard?.second?.let(study::quoted)})")
+    }
+
     fun end() {
+        observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        study.onLink = {}
         study.page = null
         study.reloadPage = null
         view.configuration.userContentController.removeScriptMessageHandlerForName("nuvigo")
@@ -112,7 +169,16 @@ private class Ears(private val study: Study) : NSObject(), WKScriptMessageHandle
         when (what) {
             "tell" -> study.hear(name, json)
             "ask" -> name.toLongOrNull()?.let { study.ask(it, json) }
+            "anki" -> name.toLongOrNull()?.let { open(it, json) }
         }
+    }
+
+    /** A link that AnkiMobile makes a card of (ankimobile.js). */
+    private fun open(id: Long, link: String) {
+        val address = link.takeIf { it.startsWith("anki://x-callback-url/") }?.let { NSURL.URLWithString(it) } ?: return
+        UIApplication.sharedApplication.openURL(url = address, options = emptyMap<Any?, Any>(), completionHandler = { opened ->
+            if (!opened) study.run("Nuvigo.ankiMobile.missing($id)")
+        })
     }
 }
 

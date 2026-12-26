@@ -50,9 +50,13 @@ internal object StudyWindow {
         logging++
     }
 
-    /** `nuvigo://anilist#anilist=KEY`, with which the browser comes back. Says whether the link was ours. */
+    /**
+     * `nuvigo://anilist#anilist=KEY`, with which the browser comes back, and `nuvigo://anki?…`, with which AnkiMobile
+     * does (ankimobile.js). Says whether the link was ours.
+     */
     fun handle(url: String): Boolean {
         if (!url.startsWith("nuvigo:", ignoreCase = true)) return false
+        Study.link(url)
         val key = url.substringAfter("#anilist=", "").substringBefore('&')
         if (key.isNotEmpty()) {
             token = key

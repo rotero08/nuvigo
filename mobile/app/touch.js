@@ -46,10 +46,6 @@
     });
     return best;
   }
-  const inside = (node, x, y) => {
-    const r = node?.getBoundingClientRect();
-    return Boolean(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-  };
 
   const finger = { on: "", x: 0, y: 0, moved: false, fresh: false };
   /** `kind` is "down", "move", "up" or "lost". The place is in parts of the picture. */
@@ -70,8 +66,10 @@
         finger.fresh = true;
         study.open(line, { at: () => wordNear(x, y) });
         globalThis.Nuvigo.state();
-      } else if (inside(state.popup, x, y) && !state.popup.classList.contains("empty")) finger.on = "popup";
-      else {
+      } else if (study.popup.has(x, y)) {
+        finger.on = "popup";
+        study.popup.down(x, y);
+      } else {
         const at = wordNear(x, y, AROUND);
         if (at === undefined) return void (finger.on = "away");
         finger.on = "line";
@@ -80,6 +78,11 @@
       return;
     }
     if (!finger.on || (!state.open && finger.on !== "panel")) return;
+    if (finger.on === "popup") {
+      if (kind === "move") return study.popup.move(x, y);
+      finger.on = "";
+      return study.popup.up(kind === "lost");
+    }
     const panel = document.querySelector(".nuvigo-panel");
     if (kind === "move") {
       if (Math.hypot(x - finger.x, y - finger.y) > 14) finger.moved = true;
@@ -87,9 +90,6 @@
       if (finger.on === "line") {
         const at = wordNear(x, y);
         if (at !== undefined && at !== state.at) study.choose(at);
-      } else if (finger.on === "popup") {
-        study.scroll(1, finger.y - y);
-        Object.assign(finger, { x, y });
       } else if (finger.on === "panel") {
         panel?.scrollBy(0, finger.y - y);
         Object.assign(finger, { x, y });
@@ -104,11 +104,8 @@
       if (panel?.contains(what)) what.click();
       else globalThis.Nuvigo.key(10009, true, false);
     } else if (on === "away") study.close();
-    else if (on === "popup" && inside(state.popup.querySelector(".nuvigo-card"), x, y)) void study.makeCard();
   };
-  study.popupEnd = () => (study.settings.anki ? '<button class="nuvigo-card">+ Anki</button>' : "");
   study.settings.hints = 3; // they are about the remote
-  if (ios) study.more = () => []; // AnkiDroid is for Android
 
   // ---- The settings ----
 
@@ -124,15 +121,16 @@
     shown = page;
     [...node.querySelectorAll(".nuvigo-row:not(.nuvigo-info)")].forEach((row, at) => {
       row.dataset.at = at;
-      const { values, step, key } = rows[at];
+      const { values, step, key, write } = rows[at];
       if (step) {
         const steps = study.make("div", "nuvigo-steps", row);
         steps.innerHTML = '<button data-step="-1">−</button><button data-step="1">+</button>';
         steps.children[0].after(row.querySelector(".nuvigo-value"));
-      } else if (values && values !== study.onOff && values.length > 2) {
+      } else if (values && values !== study.onOff && (values.length > 2 || write)) {
         const list = study.make("select", "", row);
         for (const [value, name] of values) list.add(new Option(name, JSON.stringify(value), false, value === study.settings[key]));
-        list.onchange = () => study.panel.tap(at, { value: JSON.parse(list.value) });
+        if (write) list.add(new Option("Write another one…", ""));
+        list.onchange = () => (list.value ? study.panel.tap(at, { value: JSON.parse(list.value) }) : write());
       }
     });
   };
@@ -231,6 +229,22 @@
       else if (what === "send") void own.take(node.querySelector("input").value);
     };
   };
+  /** Asks for a line of text. */
+  study.write = ({ title, about, value, take }) => {
+    const node = study.make("div", "nuvigo-form", document.body);
+    node.innerHTML =
+      `<h2>${title}</h2><p>${study.escape(about)}</p><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${title}"><output></output>` +
+      `<button data-do="take">Done</button><button class="quiet" data-do="cancel">Cancel</button>`;
+    const input = node.querySelector("input");
+    input.value = value;
+    input.focus();
+    form = { node };
+    node.onclick = (event) => {
+      const what = event.target.dataset?.do;
+      if (what === "take") take(input.value);
+      if (what) close();
+    };
+  };
   study.addOpen = () => Boolean(form);
   study.closeCode = () => {};
 
@@ -241,7 +255,7 @@
       quiet = true; // the app may have been ended while the browser was open, and then there is no form yet
       if (!form) study.showAccounts("AniList");
       quiet = false;
-      await form.take(token);
+      await form.take?.(token);
     },
     key(code, down, repeat) {
       if (code === 10009 && form) return down && close();
