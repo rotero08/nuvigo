@@ -345,7 +345,7 @@ mod commons {
             ("gsrlimit", "50"),
             ("gsrsearch", &format!("intitle:{name} incategory:\"Lingua Libre pronunciation-{}\"", code(language))),
             ("prop", "videoinfo"),
-            ("viprop", "url|derivatives"),
+            ("viprop", "url|derivatives|user"),
             ("vilimit", "1"),
         ];
         Ok(reqwest::Url::parse_with_params(&format!("{}/w/api.php", site.trim_end_matches('/')), parameters)?)
@@ -362,11 +362,19 @@ mod commons {
             let name = page["title"].as_str()?.rsplit_once('.')?.0.split_once(mark.as_str())?.1;
             let speaker = endings.iter().find_map(|e| name.strip_suffix(e.as_str())).filter(|s| !s.is_empty())?;
             let file = &page["videoinfo"][0];
+            // Nearly everybody brings the own voice, which tells where the name ends: "Ann-summer-house" by Ann is another word.
+            let user = file["user"].as_str().unwrap_or_default();
+            if speaker != user && !user.is_empty() && name.strip_prefix(user).is_some_and(|rest| rest.starts_with('-')) {
+                return None;
+            }
             // An MP3 is a fifth of the original, and every Anki plays it.
             let small = file["derivatives"].as_array().into_iter().flatten().find(|d| d["type"] == "audio/mpeg").and_then(|d| d["src"].as_str());
-            Some((speaker.to_string(), small.or(file["url"].as_str())?.to_string()))
+            let unclear = speaker != user && speaker.contains('-');
+            Some((unclear, (speaker.to_string(), small.or(file["url"].as_str())?.to_string())))
         };
-        pages.iter().filter_map(ours).collect()
+        let mut found: Vec<(bool, (String, String))> = pages.iter().filter_map(ours).collect();
+        found.sort_by_key(|(unclear, _)| *unclear);
+        found.into_iter().map(|(_, recording)| recording).collect()
     }
 }
 
@@ -457,6 +465,10 @@ mod tests {
         let found = commons::recordings(&answer, Language::Japanese, "日本", "にほん");
         let expected = [("A", "original File:LL-Q5287 (jpn)-A-日本 (にほん).wav"), ("B-C", "small File:LL-Q5287 (jpn)-B-C-日本.wav")];
         assert_eq!(found, expected.map(|(a, b)| (a.to_string(), b.to_string())));
+        let by = |index: u64, user: &str, name: &str| json!({"title": format!("File:LL-Q1860 (eng)-{name}.wav"), "index": index, "videoinfo": [{"url": "x", "user": user}]});
+        let houses = json!({"query": {"pages": [by(1, "Ann", "Ann-summer-house"), by(2, "A club", "Bob-Lee-house"), by(3, "I10-10I", "I10-10I-house")]}});
+        let speakers: Vec<String> = commons::recordings(&houses, Language::English, "house", "").into_iter().map(|(speaker, _)| speaker).collect();
+        assert_eq!(speakers, ["I10-10I", "Bob-Lee"]);
         assert!(commons::recordings(&json!({"batchcomplete": true}), Language::Japanese, "日本", "").is_empty());
         let url = commons::search("https://commons.wikimedia.org/", Language::Japanese, "a\" b").unwrap();
         assert!(url.query_pairs().any(|(k, v)| k == "gsrsearch" && v.starts_with("intitle:\"a  b\" incategory:")), "{url}");
