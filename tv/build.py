@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import urllib.error
@@ -31,7 +32,7 @@ UPSTREAM = "NuvioMedia/NuvioTVSmart"
 WRITTEN_FOR = "1.8.2"  # the release that the patches were made with
 APP = "NuvioTV001.NuvioTV"  # launchers know the app by this
 LG = ("space.nuvio.webos", "space.nuvigo.webos")  # there it is an app of its own, next to Nuvio
-PARTS = ["convert.js", "store.js", "dictionary.js", "languages.js", "words.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "tracking.js", "start.js"]
+PARTS = ["convert.js", "store.js", "dictionary.js", "languages.js", "words.js", "hide.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "tracking.js", "start.js"]
 NOBODY = ["-c", "user.name=build", "-c", "user.email=build@localhost", "-c", "commit.gpgsign=false"]
 
 
@@ -149,6 +150,9 @@ def study(folder):
         shutil.copy(ROOT / f"assets/deinflect/{name}.json", folder / f"forms-{code}.json")
 
 
+NUVIOS_WORDMARK = "aspect-ratio: 1085 / 344"
+
+
 def brand(folder):
     pictures = ROOT / "assets/brand"
     for name in (folder / "assets/brand").glob("app_logo_wordmark*.png"):
@@ -159,6 +163,12 @@ def brand(folder):
             if not (folder / "assets" / place).exists():
                 raise Problem(f"Nuvio has no assets/{place} any more")
             shutil.copy(pictures / name, folder / "assets" / place)
+    # Nuvio's page keeps room for a wordmark that is as wide as its own.
+    width, height = struct.unpack(">II", (pictures / "wordmark.png").read_bytes()[16:24])
+    for sheet in (folder / "css").glob("*.css"):
+        styles = sheet.read_text()
+        if NUVIOS_WORDMARK in styles:
+            sheet.write_text(styles.replace(NUVIOS_WORDMARK, f"aspect-ratio: {width} / {height}"))
 
 
 def version(tag, number):

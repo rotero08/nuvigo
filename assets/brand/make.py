@@ -4,9 +4,9 @@ logo for GitHub and the animation at the start.
     python3 assets/brand/make.py NUVIO_SOURCE FONTS
 
 NUVIO_SOURCE is a clone of github.com/NuvioMedia/NuvioDesktop: the outline of the triangle, the
-letters NUVI and the start animation come from there (GPL-3.0). FONTS is a folder with
-MPLUSRounded1c-Black.ttf and MPLUSRounded1c-Bold.ttf (OFL-1.1). Needs rsvg-convert, Pillow and
-fontTools. The results are part of the repository, so nobody needs this to build the program.
+letters and the start animation come from there (GPL-3.0). FONTS is a folder with
+MPLUSRounded1c-Black.ttf (OFL-1.1). Needs rsvg-convert, Pillow and fontTools. The results are
+part of the repository, so nobody needs this to build the program.
 """
 
 import io
@@ -54,7 +54,7 @@ COLORS = {
     "shade": ((-53, 28), (55, -29), ["#8f35d9", "#f062a6"]),
     "light": ((-21, 12), (133, -79), ["#ff8db4", "#ffd9e4"]),
     "seaweed": ((-132, -62), (20, 62), ["#2b1150", "#150726"]),
-    "go": ((385, -88), (541, 64), ["#ff6fa8", "#ff5468", "#ff9a5c"]),
+    "go": ((395, -96), (707, 72), ["#ff6fa8", "#ff5468", "#ff9a5c"]),
 }
 
 
@@ -103,20 +103,33 @@ def picture(text, width):
     return subprocess.run(["rsvg-convert", "-w", str(width)], input=text.encode(), stdout=subprocess.PIPE, check=True).stdout
 
 
-# ---- NUVI語: the last character means "language" and is read "go" ----
+# ---- NUVIGO: Nuvio's own letters, and GO in the colours of the mark ----
 
 LETTERS = "NUVI"
-GO = (155, 462.95, -12.05)  # how high, and its middle: where the O of NUVIO is
+# The G is the O of NUVIO, open on the right and with a bar. It stands where the O was.
+G = (
+    "M508.79 -65.12C507.19 -65.98 505.54 -66.79 503.84 -67.56C491.86 -72.97 478.19 -75.59 462.85 -75.59C447.71 -75.59 434.04 -72.8 422.06 -67.39"
+    "C410.07 -61.97 400.61 -54.29 393.88 -44.69C386.95 -35.09 383.58 -24.09 383.58 -11.7C383.58 0.52 386.95 11.35 393.88 20.95"
+    "C400.61 30.55 410.07 38.06 422.06 43.47C434.04 48.88 447.5 51.5 462.43 51.5C477.77 51.5 491.65 48.71 503.84 43.29C515.83 37.88 525.29 30.38 532.23 20.77"
+    "C538.96 11.17 542.32 0.35 542.32 -12.05C542.32 -13.91 542.24 -15.74 542.09 -17.54C541.7 -20.52 539.45 -22.5 536.45 -22.5L473 -22.5C470 -22.5 468 -20.5 468 -17.5"
+    "L468 -2.5C468 0.5 470 2.5 473 2.5L495.28 2.5C496.78 2.5 497.28 3.37 496.54 4.67C496.39 4.92 496.23 5.17 496.07 5.41C492.7 10.47 488.08 14.32 482.19 16.93"
+    "C476.3 19.73 469.78 21.12 462.64 21.12C455.49 21.12 448.97 19.73 443.29 16.93C437.62 14.32 432.99 10.47 429.84 5.41C426.47 0.35 424.79 -5.41 424.79 -11.87"
+    "C424.79 -18.51 426.47 -24.27 429.84 -29.33C432.99 -34.39 437.62 -38.23 443.29 -41.03C448.97 -43.64 455.49 -45.04 462.85 -45.04C469.99 -45.04 476.51 -43.64 482.4 -41.03"
+    "C482.9 -40.78 483.39 -40.53 483.88 -40.27C486.41 -38.67 489.52 -39.02 491.64 -41.14L509.58 -59.08C511.7 -61.2 511.39 -63.62 508.79 -65.12Z"
+)
+MIDDLE = (462.95, -12.05)  # of the G
+NEXT = 176.74  # from the G to the O after it
+SIZE = (1262, 344)  # of the wordmark. Nuvio's is 1085 wide
 
 
-def static(path):
+def static(path, right=0):
     """The last form of a path in the animation."""
     keys = path["ks"]["k"]
-    return outline(keys[-1]["s"][0] if isinstance(keys, list) else keys)
+    return outline(keys[-1]["s"][0] if isinstance(keys, list) else keys, right)
 
 
-def outline(shape):
-    v, i, o = shape["v"], shape["i"], shape["o"]
+def outline(shape, right=0):
+    v, i, o = ([[x + move, y] for x, y in shape[part]] for part, move in (("v", right), ("i", 0), ("o", 0)))
     out = f"M{number(v[0][0])} {number(v[0][1])}"
     for a in range(len(v)):
         b = (a + 1) % len(v)
@@ -125,11 +138,11 @@ def outline(shape):
     return out + "Z"
 
 
-def wordmark(fonts, animation, ink):
+def wordmark(font, animation, ink):
     layers = {layer["nm"]: layer for layer in animation["layers"]}
     letters = "".join(f'<path fill="{ink}" d="{static(layers[c]["shapes"][0])}"/>' for c in LETTERS)
-    go = f'<path fill="url(#go)" d="{letter(fonts["Bold"], "語", *GO)}"/>'
-    return f'<g transform="translate(132 172)">{mark(fonts["Black"])}</g><g transform="translate(542.5 172)">{letters}{go}</g>'
+    go = f'<path fill="url(#go)" d="{G}{static(layers["O"]["shapes"][0], NEXT)}"/>'
+    return f'<g transform="translate(132 172)">{mark(font)}</g><g transform="translate(542.5 172)">{letters}{go}</g>'
 
 
 # ---- The animation at the start: Nuvio's movement in our colours, and then the rice ball ----
@@ -213,10 +226,33 @@ def layer(name, number, shapes, paint, opacity, frames, parent=None, position=No
     return {**out, "parent": parent} if parent else out
 
 
-def splash(animation, fonts):
+def pace(symbol):
+    """How far the mark is on its way to the left, from 0 to 1 for a frame."""
+    way = [(key["t"], key["s"][0]) for key in symbol["ks"]["p"]["k"]]
+    start, end = way[0][1], way[-1][1]
+
+    def done(frame):
+        after = next((n for n, (t, _) in enumerate(way) if t >= frame), len(way) - 1)
+        (t1, x1), (t2, x2) = way[max(0, after - 1)], way[after]
+        x = x2 if t1 == t2 or frame >= t2 else x1 + (x2 - x1) * (frame - t1) / (t2 - t1)
+        return min(1, max(0, (start - x) / (start - end)))
+
+    return done
+
+
+def to_the_left(layers):
+    """GO is wider than O. So everything goes a little further to the left than in Nuvio's animation, and ends in the middle."""
+    done = pace(layers["Symbol"])
+    for name in ("Symbol", *LETTERS, "O"):
+        for key in layers[name]["ks"]["p"]["k"]:
+            key["s"][0] = round(key["s"][0] - NEXT / 2 * done(key["t"]), 2)
+
+
+def splash(animation, font):
     frames = animation["op"]
     layers = {one["nm"]: one for one in animation["layers"]}
     symbol = layers["Symbol"]["ind"]
+    to_the_left(layers)
     for part, name in PARTS.items():
         # Where the colours run moves with the part, so only the colours are ours.
         paint = next(s for s in layers[part]["shapes"] if s["ty"] == "gf")
@@ -231,19 +267,24 @@ def splash(animation, fonts):
         paint["g"]["k"] = still(k)
         paint["nm"] = ours["nm"]
     layers["Play"]["ks"]["o"] = moving((22, [100]), (28, [0]))
-    # 語 is where the O was, and comes when the wave that writes the letters has reached it.
-    go, middle = layers["O"], GO[1:]
-    go["shapes"] = [*({"ty": "sh", "nm": "Go", "ks": still(one)} for one in contours(letter(fonts["Bold"], "語", *GO))), gradient("go")]
-    for key in go["ks"]["p"]["k"]:
-        key["s"] = [round(key["s"][0] + middle[0], 2), round(key["s"][1] + middle[1], 2), 0]
-    go["ks"] |= {"a": still([*middle, 0]), "o": moving((53, [0]), (59, [100])), "s": moving((53, [55, 55, 100]), (63, [106, 106, 100]), (68, [100, 100, 100]))}
+    # GO comes when the wave that writes the letters has reached its place, first the G and then the O.
+    o, second = layers["O"], static(layers["O"]["shapes"][0], NEXT)
+    g = json.loads(json.dumps(o)) | {"nm": "G", "ind": 50}
+    animation["layers"].insert(animation["layers"].index(o), g)
+    for one, path, right, t in ((g, G, 0, 51), (o, second, NEXT, 54)):
+        middle = (round(MIDDLE[0] + right, 2), MIDDLE[1])
+        one["shapes"] = [*({"ty": "sh", "nm": one["nm"], "ks": still(part)} for part in contours(path)), gradient("go")]
+        for key in one["ks"]["p"]["k"]:
+            key["s"] = [round(key["s"][0] + middle[0], 2), round(key["s"][1] + middle[1], 2), 0]
+        grow = moving((t, [55, 55, 100]), (t + 10, [106, 106, 100]), (t + 15, [100, 100, 100]))
+        one["ks"] |= {"a": still([*middle, 0]), "o": moving((t, [0]), (t + 6, [100])), "s": grow}
     # When the parts have come together, the whole shape covers them: it has no hole in the middle.
     whole = moving((22, [0]), (28, [100]))
     left, top, right, bottom, r = SEAWEED
     strip = {"ty": "sh", "nm": "seaweed", "ks": {"a": 1, "k": []}}
     for t, edge in [(24, left + 2 * r), (34, right)]:
         strip["ks"]["k"].append({"t": t, "s": contours(seaweed(left, top, edge, bottom, r)), **EASE})
-    character = letter(fonts["Black"], "あ", *LETTER)
+    character = letter(font, "あ", *LETTER)
     middle = LETTER[1:]
     grow = moving((29, [40, 40, 100]), (36, [108, 108, 100]), (40, [100, 100, 100]))
     top_first = [
@@ -299,23 +340,24 @@ def icns(text, small):
 
 
 def main():
-    source, fonts = Path(sys.argv[1]), {weight: TTFont(Path(sys.argv[2]) / f"MPLUSRounded1c-{weight}.ttf") for weight in ("Black", "Bold")}
+    source, font = Path(sys.argv[1]), TTFont(Path(sys.argv[2]) / "MPLUSRounded1c-Black.ttf")
     animation = json.loads((source / "composeApp/src/commonMain/composeResources/files/splash.json").read_text())
     # As much of the square as Nuvio's own icon fills.
-    icon, small = (svg("-150.2 -174.7 349.4 349.4", mark(fonts["Black"], *how)) for how in ((), SMALL))
+    icon, small = (svg("-150.2 -174.7 349.4 349.4", mark(font, *how)) for how in ((), SMALL))
     (HERE / "icon.svg").write_text(icon)
     (HERE / "icon.png").write_bytes(picture(icon, 256))
     (HERE / "icon-large.png").write_bytes(picture(icon, 1024))
     ground = '<rect x="-215.5" y="-240" width="480" height="480"/>'
-    (HERE / "icon-square.png").write_bytes(picture(svg("-215.5 -240 480 480", ground + mark(fonts["Black"])), 512))  # for the source of iPhone apps
+    (HERE / "icon-square.png").write_bytes(picture(svg("-215.5 -240 480 480", ground + mark(font)), 512))  # for the source of iPhone apps
     (HERE / "icon.ico").write_bytes(ico(icon, small, [16, 20, 24, 32, 40, 48, 64, 128, 256]))
     (HERE / "icon.icns").write_bytes(icns(icon, small))
-    (HERE / "wordmark.png").write_bytes(picture(svg("0 0 1085 344", wordmark(fonts, animation, "#fff")), 1085))
+    width, height = SIZE
+    (HERE / "wordmark.png").write_bytes(picture(svg(f"0 0 {width} {height}", wordmark(font, animation, "#fff")), width))
     for name, ink in [("dark", "#fff"), ("light", "#16161a")]:
-        (GITHUB / f"logo-{name}.svg").write_text(svg("0 0 1085 344", wordmark(fonts, animation, ink)))
+        (GITHUB / f"logo-{name}.svg").write_text(svg(f"0 0 {width} {height}", wordmark(font, animation, ink)))
     (HERE / "launch.png").write_bytes(picture(first_frame(animation), 588))
-    (HERE / "splash.json").write_text(json.dumps(splash(animation, fonts), ensure_ascii=False, separators=(",", ":")))
-    assert Image.open(io.BytesIO((HERE / "wordmark.png").read_bytes())).size == (1085, 344)
+    (HERE / "splash.json").write_text(json.dumps(splash(animation, font), ensure_ascii=False, separators=(",", ":")))
+    assert Image.open(io.BytesIO((HERE / "wordmark.png").read_bytes())).size == SIZE
 
 
 if __name__ == "__main__":

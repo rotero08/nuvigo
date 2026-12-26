@@ -16,6 +16,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
+import make
+
 HERE = Path(__file__).resolve().parent
 BACK = (13, 13, 13)
 SIZE = (512, 352)
@@ -113,12 +115,20 @@ def main():
         moves = []
         for i, ours in enumerate(whole):
             theirs.seek(i)
-            (left, top, _, bottom), (x, y, _, y2) = seen(theirs.convert("RGBA")), seen(ours)
+            (left, top, right, bottom), (x, y, _, y2) = seen(theirs.convert("RGBA")), seen(ours)
             scale = (bottom - top) / (y2 - y)
             moves.append([left - x * scale, top - y * scale, scale])
         # Whole pixels make the camera shake a little.
         near = lambda i: moves[max(0, i - 2) : i + 3] if i < 48 else moves[48:]
         moves = [moves[0]] + [[round(sum(m[k] for m in near(i)) / len(near(i)), 3) for k in range(3)] for i in range(1, len(moves))]
+        # Our word is wider. While it is written, the camera goes back, so that it ends in the middle and as wide as theirs.
+        ours = json.loads((HERE / "splash.json").read_text())
+        done = make.pace(next(layer for layer in ours["layers"] if layer["nm"] == "Symbol"))
+        middle = [(left + right) / 2, (top + bottom) / 2]
+        for i, (x, y, scale) in enumerate(moves):
+            zoom = 1 - (1 - (right - left) / (make.SIZE[0] * SQUARE / ours["w"] * moves[-1][2])) * done(i)
+            x -= make.NEXT / 2 * SQUARE / ours["w"] * done(i) * scale
+            moves[i] = [round(at + (edge - at) * zoom, 3) for at, edge in zip(middle, (x, y))] + [round(scale * zoom, 5)]
         frames = draw(folder, chromium, lottie, {"size": SIZE, "square": SQUARE, "moves": moves})
     first = Image.new("RGB", SIZE, BACK)
     first.paste(frames[0], (0, 0), frames[0])
