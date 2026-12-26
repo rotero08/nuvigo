@@ -144,6 +144,8 @@ const receive = message => {
       break;
     case "tracks":
       tracks = message;
+      if (!list.chosen) list.slot = tracks.learned;
+      Object.values(subs).forEach(nameLanguage);
       if (list.open) loadList();
       break;
     case "picture-taken":
@@ -153,6 +155,7 @@ const receive = message => {
     case "closed":
       setLine("primary", "");
       setLine("secondary", "");
+      list.chosen = false;
       closePopup();
       break;
     case "toast":
@@ -208,7 +211,8 @@ let keys = new Map();
 let paused = false;
 let visible = true;
 let hidden = [false, false];
-let tracks = { tracks: [], addons: [], primary: null, secondary: null, auto: true };
+// `words` says in which of the two subtitles words are looked up, and `learned` is the one in the language that is learned.
+let tracks = { tracks: [], addons: [], primary: null, secondary: null, auto: true, words: [true, false], learned: "primary", wanted: [] };
 let position = 0;
 let pausedByUs = false;
 const pointer = { x: -1, y: -1, inside: false, shift: false, ctrl: false, alt: false, super: false };
@@ -364,9 +368,12 @@ const draw = s => {
   s.front.replaceChildren(...lines);
   // The outline is a copy behind the text: drawn together, each letter would cut into the one before.
   s.back.replaceChildren(...lines.map(l => l.cloneNode(true)));
-  const track = tracks.tracks.find(t => t.id === (s.slot === "primary" ? tracks.primary : tracks.secondary));
-  s.node.lang = languageOf(track) || (s.slot === "primary" ? learned() : "");
+  nameLanguage(s);
   mark(s, s.hits);
+};
+const nameLanguage = s => {
+  const track = tracks.tracks.find(t => t.id === tracks[s.slot]);
+  s.node.lang = languageOf(track) || (s.slot === tracks.learned ? learned() : "");
 };
 
 const mark = (s, indexes) => {
@@ -550,7 +557,7 @@ const spotAt = (x, y, inWindows, covered) => {
   }
   if (covered) return null;
   for (const s of Object.values(subs)) {
-    if (s.slot === "secondary" && !config.search.secondary) continue;
+    if (!tracks.words[s.slot === "primary" ? 0 : 1]) continue;
     const index = characterAt(s, x, y);
     if (index < 0) continue;
     const chars = [...s.text];
@@ -583,7 +590,7 @@ let latest = 0;
 const lookUp = async spot => {
   const ticket = ++latest;
   const request = spot.query !== undefined ? { query: spot.query }
-    : spot.source ? { text: popup.source.text, index: spot.index, slot: "primary" }
+    : spot.source ? { text: popup.source.text, index: spot.index }
     : { text: subs[spot.slot].text, index: spot.index, slot: spot.slot };
   let data;
   try {
@@ -648,7 +655,7 @@ const start = () => {
 const showSample = async () => {
   const wanted = () => panel.open && !popup.open && dock.width > 0 && config.dictionaries > 0 && panel.about?.pages.find(p => p.id === panel.page)?.icon === "popup";
   if (!wanted()) return;
-  const data = await ask("search", { text: sample().word, index: 0, slot: "primary" }).catch(() => null);
+  const data = await ask("search", { text: sample().word, index: 0 }).catch(() => null);
   if (!data?.terms.length || !wanted()) return;
   start();
   popup.sample = true;
@@ -1118,7 +1125,7 @@ const keyOf = action => [config.keys[action]].flat()[0]?.replace("Comma", ",") |
 
 /** The menu of the button in Nuvio's control bar. */
 const openSubtitleMenu = (x, y) => {
-  const wanted = config.subtitle.secondary.languages;
+  const { wanted } = tracks;
   const rank = language => { const i = wanted.findIndex(w => languageName(w) === languageName(language)); return i < 0 ? 99 : i; };
   const usable = tracks.tracks.filter(t => t.id !== tracks.primary && !t.file);
   const describe = t => [t.title && t.title !== languageName(t.language) ? t.title : "", t.forced ? "signs" : "", t.image ? "picture" : ""].filter(Boolean).join(", ");
@@ -1142,7 +1149,7 @@ const openSubtitleMenu = (x, y) => {
     { label: "Subtitle list", note: keyOf("subtitle-list"), on: list.open, run: run["subtitle-list"] },
     { label: "Search for a word", note: keyOf("search"), run: openSearch },
     toggle("Pause after every line", "subtitle.pause-at-end", "toggle-pause-at-end"),
-    toggle("Readings above kanji", "subtitle.primary.furigana", "furigana"),
+    toggle("Readings above kanji", `subtitle.${tracks.learned}.furigana`, "furigana"),
     { line: true },
     { label: "Settings", note: keyOf("open-config"), on: panel.open, run: run["open-config"] },
     ...(config.repair ? [{ line: true }, { heading: `The study tools need a repair for Nuvio ${config.repair}` }, { label: "Copy the prompt for an AI agent", run: copyPrompt }] : []),
@@ -1225,7 +1232,7 @@ const closeDock = what => {
 
 // ---- Subtitle list ----
 
-const list = { open: false, slot: "primary", lines: [], rows: [], picked: new Set(), anchor: null, now: -1, matches: [], match: -1, stamp: 0 };
+const list = { open: false, slot: "primary", chosen: false, lines: [], rows: [], picked: new Set(), anchor: null, now: -1, matches: [], match: -1, stamp: 0 };
 list.input = el("input", { type: "text", className: "field", placeholder: "Find", spellcheck: false, autocomplete: "off" });
 list.count = el("span", { className: "count" });
 list.body = el("div", { className: "rows" });
@@ -2480,7 +2487,7 @@ const run = {
   "find-previous": () => findNext(-1),
   "copy-selected": copyPicked,
   "copy-line": () => {
-    const text = selectedText() || subs.primary.text;
+    const text = selectedText() || subs[tracks.learned].text;
     if (text) tell("copy", { text }).then(() => toast("Copied"));
   },
   "previous-line": () => tell("step", { by: -1 }),
@@ -2499,7 +2506,7 @@ const run = {
   "larger-text": () => change(aimed(), "size", config.subtitle[aimed()].size * 1.06),
   "move-up": () => move(true),
   "move-down": () => move(false),
-  "furigana": () => flip("subtitle.primary.furigana", config.subtitle.primary.furigana),
+  "furigana": () => flip(`subtitle.${tracks.learned}.furigana`, config.subtitle[tracks.learned].furigana),
   "hide-controls": () => { document.documentElement.classList.toggle("study-bare"); layout(); },
   "ocr": openSnip,
   "next-anki-profile": () => ask("profile").then(name => { toast(`Anki profile: ${name}`); if (view()) checkCards(view()); }, error => toast(error.message, "error")),
@@ -2523,7 +2530,7 @@ const press = {
   "repair": node => { node.closest(".toast").remove(); copyPrompt(); },
   "folder": () => tell("folder"),
   "list-close": closeList,
-  "tab": node => { list.slot = node.dataset.slot; list.picked.clear(); list.anchor = null; loadList(); },
+  "tab": node => { list.slot = node.dataset.slot; list.chosen = true; list.picked.clear(); list.anchor = null; loadList(); },
   "copy-picked": copyPicked,
   "clear-picked": () => { list.picked.clear(); drawPicked(); },
   "find-next": () => findNext(1),

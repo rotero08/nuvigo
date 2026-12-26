@@ -585,7 +585,7 @@ def second_subtitle():
     check("and twice at once", chosen() == first, chosen)
     # Nuvio's own menu does this. mpv only writes an error then.
     nuvio.mpv("set_property", "sid", 2)
-    check("in Nuvio's menu the second one can become the first one", until(lambda: chosen() == (2, False)), chosen)
+    check("in Nuvio's menu the second one can become the first one", until(lambda: chosen() == (2, 1)), chosen)
     nuvio.mpv("set_property", "sid", 1)
     check("and is the second one again after that", until(lambda: chosen() == first), chosen)
     offer = [{"url": f"http://127.0.0.1:{nuvio.site.port}/third.srt", "language": "spa", "display": "Third", "addonName": "Test addon"}]
@@ -601,6 +601,37 @@ def second_subtitle():
             js("list.slot = 'secondary', openList(), 0")
             check("the list has every line of a subtitle from an addon", until(lambda: js("list.rows.length") == 4), lambda: js("list.rows.length"))
             js("list.slot = 'primary', closeList(), 0")
+
+
+def words_in_second():
+    """The popup goes with the language that is learned, also when that subtitle waits for the pointer."""
+    chosen = lambda: (nuvio.get("sid"), nuvio.get("secondary-sid"))
+    shown = lambda: js("subs.secondary.node.classList.contains('shown')")
+    nuvio.mpv("set_property", "sid", 2)
+    check("next to a translation, the language that is learned is chosen", until(lambda: chosen() == (2, 1)), chosen)
+    check("it waits for the pointer", until(lambda: js("subs.secondary.text") == files.LINES[2][2]) and not shown(), lambda: js("subs.secondary.text"))
+    nuvio.hands.move(640, 40)
+    check("and is there when the pointer is near", until(shown))
+    check("its words have the popup", point(11, "secondary") and js("view().name") == "困る", lambda: js("[popup.open, view()?.name]"))
+    nuvio.hands.move(640, 400)
+    time.sleep(0.4)
+    check("it stays as long as the popup", shown() and js("popup.open"), lambda: js("popup.open"))
+    picture("words-in-second")
+    fields = add_card(lambda: key("Ctrl+d")) or {}
+    check("the card has this line, and the other one as translation", (fields.get("Sentence"), fields.get("Translation")) == ("食べさせられなかったら<b>困る</b>よね。", files.LINES[2][3]), fields)
+    key("Escape")
+    until(lambda: not js("popup.open"))
+    go("letter(8)")
+    time.sleep(0.6)
+    check("the translation has no popup", not js("popup.open"))
+    key("Ctrl+Left")
+    check("the keys for lines go by this one", until(lambda: (nuvio.get("secondary-sub-text") or "").startswith("（店員）")), lambda: nuvio.get("secondary-sub-text"))
+    seek(14)
+    key("Ctrl+e")
+    check("and so does the list", until(lambda: js("list.slot") == "secondary" and any("食べ" in line[2] for line in js("list.lines"))), lambda: js("[list.slot, list.lines]"))
+    key("Ctrl+e")
+    nuvio.mpv("set_property", "sid", 1)
+    check("the first one has the words again", until(lambda: chosen() == (1, 2) and js("tracks.learned") == "primary"), lambda: js("tracks"))
 
 
 def tell_agent(what, data):
@@ -1029,7 +1060,7 @@ def languages():
     shutil.move(nuvio.dictionary("Made-up English", files.ENGLISH, "en"), MOD / "config" / "dictionaries")
     check("a dictionary for another language is added", until(lambda: "Made-up English" in nuvio.run("dict", "list").stdout, 15))
     time.sleep(1)
-    configure('\n[search]\nlanguage = "en"\nsecondary = true\n[subtitle.secondary]\nvisibility = "always"\n')
+    configure('\n[search]\nlanguage = "en"\n[subtitle.secondary]\nvisibility = "always"\n')
     seek(3)
     line = files.LINES[0][3]
     until(lambda: js("subs.secondary.text") == line)
@@ -1169,7 +1200,7 @@ def tracking():
     check("without a setting there is no button", until(lambda: not js("logger.isConnected")))
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, tracking, flags, updates, installing]
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, words_in_second, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, tracking, flags, updates, installing]
 
 
 def start_again():

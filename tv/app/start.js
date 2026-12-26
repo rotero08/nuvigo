@@ -21,6 +21,7 @@
     part("settings", study.startSettings);
     part("pointer", study.startPointer);
     part("words", () => study.startWords());
+    part("hiding", study.startHiding);
     part("tracking", study.startTracking);
     if (!study.android) {
       part("second", study.startSecond);

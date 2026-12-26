@@ -260,6 +260,19 @@ const parts = {
       await tv.picture("two");
       await tv.js(`NuvigoTV.close(); NuvigoTV.set("second", false); 0`);
 
+      // A line that is hidden until somebody opens its words
+      await line("困る");
+      const short = await tv.js("last.zones[0]");
+      await tv.js(`NuvigoTV.set("showMain", "words"); 0`);
+      ok("a hidden line has a wide place for a finger", (await state(tv, "s.away && s.zones.length === 1 && s.zones[0][0] <= 0.15 && s.zones[0][2] >= 0.85")) && short[0] > 0.3, [short, await tv.js("last")]);
+      await tv.js(`Nuvigo.line(""); 0`);
+      await sleep(300);
+      ok("also when it has just gone", await tv.js("last.zones.length === 1 && last.zones[0][2] >= 0.85"), await tv.js("last"));
+      await press([0.25, (short[1] + short[3]) / 2]);
+      ok("a tap there brings it up, with the popup", (await state(tv, "s.choosing && !s.away")) && (await tv.js(`(() => { const n = document.querySelector(".nuvigo-word.on"); return n.textContent + getComputedStyle(n).visibility; })()`)) === "困るvisible", await tv.js("last"));
+      await tv.picture("hidden");
+      await tv.js(`NuvigoTV.close(); NuvigoTV.set("showMain", "always"); 0`);
+
       // The video goes on, and the next line needs the place of this one
       await tv.js(`NuvigoTV.set("pause", false); 0`);
       await line(LINES[0]);

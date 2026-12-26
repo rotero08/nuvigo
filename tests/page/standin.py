@@ -67,7 +67,7 @@ PAGES = [
             item("text", "custom-css", "Own CSS", ".entry {\n  padding: 8px;\n}", "Added to the popup's own.", long=True, code=True),
         ]),
     ]),
-    ("primary", "First subtitle", "The language you are learning", "subtitles", [
+    ("primary", "First subtitle", "The one that is chosen in Nuvio", "subtitles", [
         ("text", "Text", None, [
             item("color", "subtitle.primary.color", "Text colour", "#FFFFFF"),
             item("color", "subtitle.primary.background", "Background", "#00000080", "Behind every line.", alpha=True),

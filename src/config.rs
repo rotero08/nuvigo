@@ -2,6 +2,7 @@
 
 use crate::edit::Edit;
 use crate::dict::language::Language;
+use crate::player::{is_in, same_language};
 use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -76,7 +77,6 @@ section!(Search {
     while_playing: bool,
     pause_on_hover: bool,
     resume_after_hover: bool,
-    secondary: bool,
     nested: Nested,
     max_length: usize,
     max_results: usize,
@@ -277,10 +277,18 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
+/// Settings of older versions that nobody needs any more. They can stay in the file, and nobody is told about them.
+const GONE: [(&str, &str); 1] = [("search", "secondary")];
+
 pub fn parse(text: &str) -> Result<Loaded> {
     // The defaults are the default file itself, so the two can never disagree.
     let mut merged: toml::Table = toml::from_str(DEFAULT).expect("default config is valid");
-    let user: toml::Table = toml::from_str(text).map_err(|e| mistake(text, &e))?;
+    let mut user: toml::Table = toml::from_str(text).map_err(|e| mistake(text, &e))?;
+    for (section, name) in GONE {
+        if let Some(toml::Value::Table(section)) = user.get_mut(section) {
+            section.remove(name);
+        }
+    }
     let known = merged.clone();
     overlay(&mut merged, user, "");
 
@@ -343,15 +351,23 @@ impl Config {
         self.anki.profiles.get(&self.anki.profile)
     }
 
-    /// Whoever learns English has no use for a second subtitle in it, which is what the default asks for.
-    pub fn second_languages(&self) -> Vec<String> {
+    /// What the second subtitle is chosen from by itself, next to a first one in the language `first`: a translation,
+    /// or what is learned when the first one is a translation already.
+    pub fn second_languages(&self, first: &str) -> Vec<String> {
         let own = &self.subtitle.secondary.languages;
         let explained = &self.dictionaries.explained_in;
-        match self.search.language {
+        let mut all = match self.search.language {
+            // Whoever learns English has no use for a second subtitle in it, which is what the default asks for.
             Language::English if *own == Config::default().subtitle.secondary.languages && explained != "en" => vec![explained.clone()],
             Language::English if *own == Config::default().subtitle.secondary.languages => Vec::new(),
             _ => own.clone(),
+        };
+        if !own.is_empty() && is_in(first, self.search.language) == Some(false) {
+            // The same language twice helps nobody.
+            all.retain(|l| !same_language(l, first));
+            all.insert(0, self.search.language.code().into());
         }
+        all
     }
 
     /// The sources of recordings for the language that is learned.
@@ -462,6 +478,25 @@ mod tests {
         assert_eq!((c.popup.width, c.popup.height), (700, 400));
         assert_eq!(c.subtitle.secondary.languages, ["es"]);
         assert_eq!(c.audio.sources.len(), 3);
+    }
+
+    #[test]
+    fn the_second_subtitle_is_what_the_first_one_is_not() {
+        let c = |text: &str| parse(text).unwrap().config;
+        let japanese = c("");
+        assert_eq!(japanese.second_languages("jpn"), ["en", "eng"]);
+        assert_eq!(japanese.second_languages(""), ["en", "eng"]);
+        assert_eq!(japanese.second_languages("eng"), ["ja"]);
+        assert_eq!(japanese.second_languages("spa"), ["ja", "en", "eng"]);
+        assert!(c("[subtitle.secondary]\nlanguages = []").second_languages("eng").is_empty());
+        let english = c("[search]\nlanguage = \"en\"");
+        assert!(english.second_languages("en").is_empty());
+        assert_eq!(english.second_languages("spa"), ["en"]);
+    }
+
+    #[test]
+    fn settings_that_are_gone_can_stay() {
+        assert!(parse("[search]\nsecondary = true").unwrap().warnings.is_empty());
     }
 
     #[test]

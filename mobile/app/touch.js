@@ -12,17 +12,23 @@
   const app = globalThis.NuvigoApp;
   const tell = (name, value = null) => app?.tell(name, JSON.stringify(value));
   const AROUND = 34; // pixels around the line that still belong to it, as fingers are not exact
+  const WIDE = 0.15; // of the width that a hidden line leaves free on each side: nobody sees where it ends
 
   // ---- Over the video ----
 
-  /** Where the words of the line are that can be chosen. */
-  function place() {
+  let last = null;
+  /** Where the words of the line are that can be chosen. When a hidden one has just gone, nobody knows, so it still counts. */
+  function place(hidden) {
     const box = study.second?.hasWords?.() ? study.second.node : document.getElementById("playerHtmlSubtitles");
     const text = box?.querySelector(".player-html-subtitle-glyphs");
-    if (!text?.textContent) return null;
+    if (!text?.textContent) return hidden && last?.box === box && last.wide === innerWidth ? last.r : null;
     const range = document.createRange();
     range.selectNodeContents(text);
-    return range.getBoundingClientRect();
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    if (right <= left) return null;
+    const r = hidden ? { left: Math.min(left, innerWidth * WIDE), right: Math.max(right, innerWidth * (1 - WIDE)), top, bottom } : { left, right, top, bottom };
+    last = { box, wide: innerWidth, r };
+    return r;
   }
 
   /** For stage.js: everything while words are open, else the line if it can be opened. */
@@ -30,9 +36,10 @@
     if (study.state?.open || study.panel?.isOpen?.() || study.addOpen?.()) return [[0, 0, 1, 1]];
     if (!study.ready) return [];
     const line = study.current();
-    if ((!line || line.gone !== undefined) && !study.empty()) return [];
-    const r = place();
-    if (!r || !r.width) return [];
+    const hidden = Boolean(line) && study.isHidden(line);
+    if ((!line || (line.gone !== undefined && !hidden)) && !study.empty()) return [];
+    const r = place(hidden);
+    if (!r) return [];
     return [[(r.left - AROUND) / innerWidth, (r.top - AROUND) / innerHeight, (r.right + AROUND) / innerWidth, (r.bottom + AROUND) / innerHeight].map((n) => Math.round(Math.min(Math.max(n, 0), 1) * 1000) / 1000)];
   };
 

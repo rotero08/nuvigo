@@ -6,6 +6,7 @@ use crate::dict::glossary::{self, Media, escape};
 use crate::dict::search::{Definition, Frequency, Kanji, Library, Pitch, Tag, Term, leading_number};
 use crate::dict::text;
 use crate::media::{ClipOptions, VideoOptions};
+use crate::player::Slot;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
@@ -14,6 +15,8 @@ use std::fmt::Write;
 pub struct Moment {
     pub show: String,
     pub episode: String,
+    /// The subtitle that the sentence is from. The other one has its translation.
+    pub slot: Slot,
     pub sentence: String,
     pub sentence2: String,
     /// The part of the sentence that was looked up, in characters.

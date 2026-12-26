@@ -70,7 +70,7 @@
       return (player.trackDialogCache.subtitleOptions ??= secondOptions());
     },
     getStartupPreferredSubtitleLanguageTargets() {
-      return [study.settings.secondLanguage, ...(own.getStartupPreferredSubtitleLanguageTargets.call(player) ?? [])];
+      return [...study.secondLanguages(study.second.main()), ...(own.getStartupPreferredSubtitleLanguageTargets.call(player) ?? [])];
     },
     getSubtitleDialogSupportNotice: () => "",
     getAutomaticSubtitleSyncSettings: () => ({ enabled: false }),
@@ -92,11 +92,15 @@
       return [
         { id: "delay", label: first?.id === "delay" ? first.label : "Delay", value: delayText(delay), disabled: !study.second.id },
         { id: "nuvigoPlace", label: "Place", value: study.settings.original === "top" ? "Bottom" : "Top" },
+        { id: "nuvigoShown", label: "Show", value: study.whenShown.find(([when]) => when === study.settings.showSecond)[1] },
       ];
     },
-    adjustSubtitleStyleControl(id) {
-      if (id !== "nuvigoPlace") return false;
-      todo = () => study.set("original", study.settings.original === "top" ? "bottom" : "top");
+    adjustSubtitleStyleControl(id, way) {
+      const { original, showSecond } = study.settings;
+      const times = study.whenShown.map(([when]) => when);
+      if (id === "nuvigoPlace") todo = () => study.set("original", original === "top" ? "bottom" : "top");
+      else if (id === "nuvigoShown") todo = () => study.set("showSecond", times[(times.indexOf(showSecond) + way + times.length) % times.length]);
+      else return false;
       return true;
     },
   };

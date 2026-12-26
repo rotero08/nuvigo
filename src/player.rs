@@ -1,7 +1,9 @@
-//! One playing video: follows mpv, picks the second subtitle and tells the page what to draw.
+//! One playing video: follows mpv, picks the second subtitle and tells the page what to draw. Words are looked up in
+//! whichever of the two subtitles is in the language that is learned.
 
 use crate::app::{App, Second, expand};
 use crate::config::{Config, Subtitle};
+use crate::dict::language::Language;
 use crate::mpv::Client;
 use crate::subtitles::{self, Lines};
 use anyhow::{Context, Result};
@@ -12,8 +14,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Slot {
+    #[default]
     Primary,
     Secondary,
 }
@@ -31,6 +34,13 @@ impl Slot {
         match self {
             Slot::Primary => "",
             Slot::Secondary => "secondary-",
+        }
+    }
+
+    pub fn other(self) -> Slot {
+        match self {
+            Slot::Primary => Slot::Secondary,
+            Slot::Secondary => Slot::Primary,
         }
     }
 }
@@ -67,18 +77,52 @@ struct State {
     seen: BTreeMap<(i64, i64), (f64, f64, String)>,
     /// All lines of the subtitle files that were read for the same reason.
     read: HashMap<String, Lines>,
-    seen_second: Lines,
+    /// What both have said so far, for the translation of a line.
+    said: [Lines; 2],
     /// The second subtitle was set for this video, so it is left alone.
     settled: bool,
     tried_addons: Vec<String>,
     stopped_at: Option<f64>,
     /// Where the video was at its last picture, unless it jumped since then.
     position: Option<f64>,
-    /// The end of the line before this one.
-    ended: Option<f64>,
+    /// The end of the line before this one, for both.
+    ended: [Option<f64>; 2],
     /// The next jump is the one back into a line.
     steps_back: bool,
     context: [Lines; 2],
+}
+
+impl State {
+    fn track(&self, slot: Slot) -> Option<&Track> {
+        self.tracks.iter().find(|t| Some(t.id) == self.selected[slot as usize])
+    }
+
+    /// Whether a subtitle is in this language, or nothing when its file does not say it.
+    fn speaks(&self, slot: Slot, language: Language) -> Option<bool> {
+        match self.track(slot) {
+            Some(t) if t.image => Some(false), // there is no text in it
+            Some(t) => is_in(&t.language, language),
+            None if self.selected[slot as usize].is_some() => None,
+            None => Some(false),
+        }
+    }
+
+    /// In which of the two words can be looked up. The first one, too, when nobody knows better.
+    fn words(&self, learned: Language) -> [bool; 2] {
+        let (first, second) = (self.speaks(Slot::Primary, learned), self.speaks(Slot::Secondary, learned));
+        let second = second == Some(true) || (second.is_none() && first == Some(false));
+        [first != Some(false) || !second, second]
+    }
+
+    /// What the second one is chosen from by itself.
+    fn second_languages(&self, config: &Config) -> Vec<String> {
+        config.second_languages(self.track(Slot::Primary).map_or("", |t| &t.language))
+    }
+
+    /// The one that is learned from. When both are in that language, it is the first one.
+    fn learned(&self, learned: Language) -> Slot {
+        if self.words(learned)[1] && self.speaks(Slot::Primary, learned) != Some(true) { Slot::Secondary } else { Slot::Primary }
+    }
 }
 
 pub struct Player {
@@ -313,8 +357,8 @@ impl Player {
                 return;
             }
             let before = std::mem::replace(&mut state.lines[slot as usize], Line { text: text.clone(), time: None });
-            if let (Slot::Primary, Some((_, end))) = (slot, before.time) {
-                state.ended = Some(end);
+            if let Some((_, end)) = before.time {
+                state.ended[slot as usize] = Some(end);
             }
         }
         app.send(&json!({"type": "line", "slot": slot.name(), "text": text}));
@@ -322,7 +366,7 @@ impl Player {
             return;
         }
         self.time_line(config, slot).await;
-        if slot == Slot::Primary && config.subtitle.auto_copy {
+        if config.subtitle.auto_copy && slot == self.learned(config) {
             let (app, text) = (app.clone(), text.clone());
             tokio::task::spawn_blocking(move || app.copy(&text).inspect_err(|e| crate::log!("clipboard: {e:#}")));
         }
@@ -361,8 +405,8 @@ impl Player {
             state.lines[slot as usize].time = Some((start + delay, end + delay));
         }
         let line = (start + delay, end + delay, text.clone());
-        if slot == Slot::Secondary && !state.seen_second.contains(&line) {
-            state.seen_second.push(line);
+        if !state.said[slot as usize].contains(&line) {
+            state.said[slot as usize].push(line);
         }
         if let (Slot::Primary, Some(sid)) = (slot, state.selected[0]) {
             state.seen.insert((sid, (start * 1000.0) as i64), (start, end, text));
@@ -418,6 +462,8 @@ impl Player {
     pub async fn config_changed(self: &Arc<Self>, app: &Arc<App>) {
         let config = app.config();
         self.keep_native_hidden(app).await;
+        // Another language may be learned now, which can be the one of the other subtitle.
+        app.send(&tracks_message(app, &self.state.lock().unwrap()));
         let i = OBSERVED.iter().position(|p| *p == "time-pos").unwrap_or_default() + 1;
         let _ = self.mpv.command(json!(["unobserve_property", i])).await;
         if config.subtitle.pause_at_end {
@@ -439,7 +485,8 @@ impl Player {
             let mut state = self.state.lock().unwrap();
             let Some(last) = state.position.replace(position) else { return };
             // When the pictures come slowly, the line can be gone before its end is noticed.
-            let ends = [state.ended, state.lines[0].time.map(|t| t.1)];
+            let slot = state.learned(config.search.language) as usize;
+            let ends = [state.ended[slot], state.lines[slot].time.map(|t| t.1)];
             let passed = ends.into_iter().flatten().find(|end| last < *end && position >= end - 0.09 && position < end + 2.0 && state.stopped_at != Some(*end));
             let Some(end) = passed.filter(|_| !state.paused) else { return };
             state.stopped_at = Some(end);
@@ -465,6 +512,11 @@ impl Player {
         self.state.lock().unwrap().lines[slot as usize].clone()
     }
 
+    /// The subtitle in the language that is learned.
+    pub fn learned(&self, config: &Config) -> Slot {
+        self.state.lock().unwrap().learned(config.search.language)
+    }
+
     // ---- The second subtitle ----
 
     /// Fills the second slot when it is empty, or when its subtitle became the first one.
@@ -474,7 +526,7 @@ impl Player {
         let languages = match &second {
             Second::Off => return,
             Second::Language(l) => vec![l.clone()],
-            Second::Auto => config.second_languages(),
+            Second::Auto => self.state.lock().unwrap().second_languages(&config),
         };
         let unseen = app.connected.load(Ordering::Relaxed) == 0;
         if unseen || !config.subtitle.enabled || !config.subtitle.secondary.enabled || languages.is_empty() {
@@ -653,24 +705,36 @@ impl Player {
         self.state.lock().unwrap().context[slot as usize].clone()
     }
 
-    /// Lines of the second subtitle seen while this part played.
-    pub fn context_overlap(&self, start: f64, end: f64) -> Lines {
+    /// Lines of a subtitle seen while this part played.
+    pub fn context_overlap(&self, slot: Slot, start: f64, end: f64) -> Lines {
         let state = self.state.lock().unwrap();
-        state.seen_second.iter().filter(|(s, e, _)| *s < end - 0.05 && *e > start + 0.05).cloned().collect()
+        state.said[slot as usize].iter().filter(|(s, e, _)| *s < end - 0.05 && *e > start + 0.05).cloned().collect()
     }
 
-    pub async fn replay(&self) -> Result<()> {
-        let line = self.line(Slot::Primary);
-        match line.time {
-            Some((start, _)) => self.mpv.command(json!(["seek", start + 0.01, "absolute+exact"])).await?,
-            None => self.mpv.command(json!(["sub-seek", 0])).await?,
+    pub async fn replay(&self, config: &Config) -> Result<()> {
+        match self.line(self.learned(config)).time {
+            Some((start, _)) => self.mpv.command(json!(["seek", start + 0.01, "absolute+exact"])).await.map(drop)?,
+            None => self.step(config, 0).await?,
         };
         self.mpv.set("pause", false).await
+    }
+
+    /// Goes to a line before or after this one.
+    pub async fn step(&self, config: &Config, by: i64) -> Result<()> {
+        let slot = self.learned(config);
+        if slot == Slot::Secondary && self.mpv.command(json!(["sub-seek", by, slot.name()])).await.is_ok() {
+            return Ok(());
+        }
+        self.mpv.command(json!(["sub-seek", by])).await.map(drop)
     }
 }
 
 fn tracks_message(app: &App, state: &State) -> Value {
+    let config = app.config();
     json!({
+        "words": state.words(config.search.language),
+        "learned": state.learned(config.search.language).name(),
+        "wanted": state.second_languages(&config),
         "type": "tracks",
         "tracks": state.tracks,
         "primary": state.selected[0],
@@ -732,6 +796,12 @@ fn best_track(tracks: &[Track], primary: Option<i64>, languages: &[String]) -> O
     })
 }
 
+/// Whether a track is in this language, or nothing when it does not say it.
+pub fn is_in(code: &str, language: Language) -> Option<bool> {
+    let said = !matches!(code.trim().to_lowercase().as_str(), "" | "und" | "unknown" | "mis" | "mul" | "zxx");
+    said.then(|| Language::of(code) == Some(language))
+}
+
 /// "en", "eng", "en-US" and "English" are the same language.
 pub fn same_language(a: &str, b: &str) -> bool {
     fn plain(code: &str) -> String {
@@ -789,6 +859,31 @@ mod tests {
         assert!(same_language("English", "en-GB"));
         assert!(!same_language("", ""));
         assert!(!same_language("ja", "en"));
+    }
+
+    #[test]
+    fn words_are_in_the_language_that_is_learned() {
+        let t = |id, language: &str, image| Track { id, language: language.into(), image, ..Track::default() };
+        let state = |first: Option<i64>, second: Option<i64>| State {
+            tracks: vec![t(1, "jpn", false), t(2, "eng", false), t(3, "", false), t(4, "jpn", true), t(5, "ja", false)],
+            selected: [first, second],
+            ..State::default()
+        };
+        let look = |first, second| {
+            let state = state(first, second);
+            (state.words(Language::Japanese), state.learned(Language::Japanese).name())
+        };
+        assert_eq!(look(Some(1), Some(2)), ([true, false], "primary"));
+        assert_eq!(look(Some(2), Some(1)), ([false, true], "secondary"));
+        assert_eq!(look(Some(1), Some(5)), ([true, true], "primary"));
+        assert_eq!(look(Some(3), Some(1)), ([true, true], "secondary"));
+        assert_eq!(look(Some(2), Some(3)), ([false, true], "secondary"));
+        // Pictures have no words, and neither has a subtitle that is not there.
+        assert_eq!(look(Some(4), Some(5)), ([false, true], "secondary"));
+        assert_eq!(look(None, Some(1)), ([false, true], "secondary"));
+        // Nobody is kept from trying.
+        assert_eq!(look(Some(2), None), ([true, false], "primary"));
+        assert_eq!(look(Some(3), Some(2)), ([true, false], "primary"));
     }
 
     #[test]

@@ -1,4 +1,5 @@
-// A second subtitle at the other end of the picture, in a language of its own.
+// A second subtitle at the other end of the picture, in a language of its own: a translation, or the language that is
+// learned when the main one is a translation already.
 //
 // The TV's player gives the text of one track, so this one is read by us: from the address of an addon, or from
 // inside of the file with the service that Nuvio brings along, a piece at a time. Nuvio's own code draws it, on
@@ -57,20 +58,21 @@
     localStorage.setItem(KEPT, JSON.stringify([...(now.choice || now.delay ? [{ video, id: now.choice ?? now.id, chosen: Boolean(now.choice), delay: now.delay }] : []), ...others].slice(0, 200)));
   }
 
-  const is = (key) => key === study.settings.secondLanguage || String(key ?? "").startsWith(`${study.settings.secondLanguage}-`);
-
   /** The most likely ones come first: those in the file fit the video. */
   const order = (o) => (o.isForced ? 4 : 0) + (o.sourceType === "addon" ? 2 : 0) + (LATER.test(`${o.title} ${o.meta ?? ""}`) ? 1 : 0);
   now.order = order;
   now.canShow = (o) => !o.disabled && Boolean(sourceOf(o));
 
-  /** The tracks in the language of the second subtitle, and the one that was chosen, whatever its language is. */
+  const all = () => player.collectSubtitleOptionItems?.() ?? [];
+  const wanted = () => study.secondLanguages(now.main());
+  const fits = (o, code) => !o.selected && !o.isForced && study.isIn(o.languageKey, code);
+
+  /** The tracks in the best language that there is one in, and the one that was chosen, whatever its language is. */
   function tracks() {
-    const all = player.collectSubtitleOptionItems?.() ?? [];
-    const first = all.find((o) => o.selected);
-    const same = Boolean(first) && is(first.languageKey);
-    return all
-      .filter((o) => !o.selected && now.canShow(o) && (o.id === now.choice || (!same && is(o.languageKey) && !o.isForced)))
+    const ready = all().filter((o) => !o.selected && now.canShow(o) && !now.failed.has(o.id));
+    const code = wanted().find((code) => ready.some((o) => fits(o, code)));
+    return ready
+      .filter((o) => o.id === now.choice || (code && fits(o, code)))
       .map((o, i) => [o, i])
       .sort(([a, i], [b, k]) => order(a) - order(b) || i - k)
       .map(([o]) => o);
@@ -120,7 +122,7 @@
 
   async function read(source, start, length) {
     if (source.url) {
-      const raw = await player.fetchSubtitleRawBody(source.url, { timeoutMs: 15000, languageHint: study.settings.secondLanguage, subtitleHeaders: source.track.headers });
+      const raw = await player.fetchSubtitleRawBody(source.url, { timeoutMs: 15000, languageHint: now.language, subtitleHeaders: source.track.headers });
       let body = raw?.body ?? "";
       if (/^\s*\[Script Info\]|^Dialogue:/im.test(body)) body = plain(body);
       return { body, start: 0, end: Infinity };
@@ -185,13 +187,14 @@
     if (!video || !study.settings.second) return now.id ? stop() : undefined;
     const main = document.getElementById("playerHtmlSubtitles");
     if (!main) return;
-    const all = tracks().filter((o) => !now.failed.has(o.id));
-    if (!all.length || all[0].sourceType === "addon") {
-      const known = (player.collectSubtitleOptionItems() ?? []).some((o) => o.sourceType === "internal" && is(o.languageKey) && !o.selected && !o.isForced && !now.failed.has(o.id));
+    const list = tracks();
+    const [best] = wanted();
+    if (!list.length || list[0].sourceType === "addon" || !fits(list[0], best)) {
+      const known = all().some((o) => o.sourceType === "internal" && fits(o, best) && !now.failed.has(o.id));
       if (!now.id && known && Date.now() - now.since < PATIENCE) return;
     }
     // It stays the same one while the list grows, unless a better kind is found.
-    const chosen = all.find((o) => o.id === now.choice) ?? all.find((o) => o.id === now.id && o.sourceType === all[0].sourceType) ?? all[0];
+    const chosen = list.find((o) => o.id === now.choice) ?? list.find((o) => o.id === now.id && o.sourceType === list[0].sourceType) ?? list[0];
     if (!chosen) return now.id ? stop() : undefined;
     if (chosen.id !== now.id || !now.node?.isConnected) {
       stop();
@@ -226,12 +229,16 @@
   study.beforeRead = (box) => {
     if (box.id !== "playerAssSubtitles") return false;
     const all = [...box.querySelectorAll(".ASS-dialogue")];
-    for (const node of all) if (node.style.translate) node.style.translate = "";
+    for (const node of all) study.shift(node, 0);
     if (!document.documentElement.classList.contains("nuvigo-original-top")) return false;
-    const low = rects(all).filter(({ r }) => (r.top + r.bottom) / 2 > innerHeight * 0.6);
+    const found = rects(all);
+    const low = found.filter(({ r }) => (r.top + r.bottom) / 2 > innerHeight * 0.6);
     if (!low.length) return false;
+    // The controls push lines up. The upper one of two can then be above the middle, and still belongs to the lower one.
+    const onTop = (a, b) => Math.abs(b.top - a.bottom) < a.height * 0.6 && a.left < b.right && a.right > b.left;
+    for (let next; (next = found.find((f) => !low.includes(f) && low.some(({ r }) => onTop(f.r, r)))); ) low.push(next);
     const way = Math.min(...low.map(({ r }) => r.top)) - innerHeight * edge();
-    for (const { n } of low) n.style.translate = `0 ${-way}px`;
+    for (const { n } of low) study.shift(n, -way);
     return true;
   };
 
@@ -241,7 +248,7 @@
     if (!node || node.classList.contains("hidden")) return;
     const cue = node.firstElementChild;
     if (!cue) return;
-    cue.style.translate = "";
+    study.shift(cue, 0);
     const top = study.settings.original !== "top";
     const others = rects([...(document.getElementById("playerAssSubtitles")?.querySelectorAll(".ASS-dialogue") ?? []), ...document.querySelectorAll("#playerHtmlSubtitles .player-html-subtitle-cue")]);
     const own = cue.getBoundingClientRect();
@@ -252,17 +259,13 @@
       way = top ? hit.r.bottom - own.top + 8 : hit.r.top - own.bottom - 8;
     }
     // Nothing is gained when it ends in the middle of the picture.
-    if (way && Math.abs(way) < innerHeight * 0.3) cue.style.translate = `0 ${way}px`;
+    if (way && Math.abs(way) < innerHeight * 0.3) study.shift(cue, way);
   }
 
   /** The language of the first subtitle, as far as Nuvio knows it, or nothing without one. */
-  now.main = () => (player?.collectSubtitleOptionItems?.() ?? []).find((o) => o.selected && o.languageKey !== "__off__")?.languageKey;
-  /** Words are looked up in the first subtitle. In this one when only it is in the language that is learned. */
-  now.hasWords = () => {
-    if (!now.node?.isConnected || !study.inLearned(now.language)) return false;
-    const first = now.main();
-    return first === undefined || study.inLearned(first) === false;
-  };
+  now.main = () => (player ? all() : []).find((o) => o.selected && o.languageKey !== "__off__")?.languageKey;
+  /** Words are looked up in the main subtitle. In this one when only it is known to be in the language that is learned. */
+  now.hasWords = () => Boolean(now.node?.isConnected && study.inLearned(now.language)) && study.inLearned(now.main()) !== true;
 
   /** Somebody chooses a track, or none. */
   let choosing = false;
@@ -270,7 +273,8 @@
     if (!option) return study.set("second", false);
     choosing = true;
     if (!study.settings.second) study.set("second", true);
-    if (/^[a-z]{2,3}(-|$)/i.test(option.languageKey) && option.languageKey !== "und" && !is(option.languageKey)) study.set("secondLanguage", option.languageKey);
+    // The language that is learned comes by itself where it is needed, and the other videos keep their translation.
+    if (study.inLearned(option.languageKey) === false && !study.isIn(option.languageKey, study.settings.secondLanguage)) study.set("secondLanguage", option.languageKey);
     choosing = false;
     now.failed.delete(option.id);
     now.choice = option.id;
@@ -288,9 +292,9 @@
 
   /** The next track in the same language. */
   study.nextSecond = () => {
-    const all = tracks().filter((o) => !now.failed.has(o.id));
-    if (all.length < 2) return;
-    now.choose(all[(all.findIndex((o) => o.id === now.id) + 1) % all.length]);
+    const list = tracks();
+    if (list.length < 2) return;
+    now.choose(list[(list.findIndex((o) => o.id === now.id) + 1) % list.length]);
   };
   /** The bar for the delay is at the top, where one of them is. That one goes below it. */
   now.makeRoom = (bar) => {

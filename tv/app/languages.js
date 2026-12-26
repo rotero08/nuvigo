@@ -25,6 +25,18 @@
   /** What a track says about its language: true, false, or null when it says nothing. */
   study.inLearned = (code) => (/^[a-z]{2,3}(-|_|$)/i.test(code ?? "") && !/^und/i.test(code) ? study.language().codes.test(code) : null);
 
+  /** Whether a track is in a language, by their codes. */
+  study.isIn = (track, code) => (code === study.learned() ? study.inLearned(track) === true : track === code || String(track ?? "").startsWith(`${code}-`));
+  /**
+   * What the second subtitle can be, the best one first, beside a main one in the language `main`. Words belong to the
+   * language that is learned, so one of the two is in it whenever there is such a subtitle.
+   */
+  study.secondLanguages = (main) => {
+    const all = study.inLearned(main) === false ? [study.learned(), study.settings.secondLanguage] : [study.settings.secondLanguage];
+    // The same language twice helps nobody.
+    return all.filter((code, i) => all.indexOf(code) === i && !study.isIn(main, code));
+  };
+
   const KANA = /[ぁ-ゖァ-ヺ]/;
   const HANZI = /[㐀-䶿一-鿿豈-﫿]/;
   /** Whether a line has words of the language. Letters alone do not tell which one it is, so that needs the track. */

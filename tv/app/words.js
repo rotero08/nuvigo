@@ -27,6 +27,21 @@
     return node;
   };
 
+  // TVs from before 2024 do not know `translate`. There it goes in front of the transform that a line has already.
+  const TRANSLATES = CSS.supports("translate", "0 1px");
+  const before = new WeakMap();
+  /** Moves a line by so many pixels, down when above zero, without a change for whoever has placed it. */
+  const shift = (node, y) => {
+    const { style } = node;
+    if (TRANSLATES) return void (style.translate = y ? `0 ${y}px` : "");
+    if (before.has(node)) style.transform = before.get(node);
+    before.delete(node);
+    if (!y) return;
+    before.set(node, style.transform);
+    const own = getComputedStyle(node).transform;
+    style.transform = `translateY(${y}px)${own === "none" ? "" : ` ${own}`}`;
+  };
+
   // ---- What is said ----
 
   let player = null;
@@ -152,6 +167,7 @@
               if (line?.box === box && line.gone === undefined && shown(box) && read(box).text === line.text) line.copy = copyOf(box);
             });
           arrange();
+          study.hide();
         });
       });
       observer.observe(box, { childList: true, subtree: true });
@@ -247,6 +263,7 @@
   function open(line = current(), { at = study.settings.start === "rare" ? "rare" : 0 } = {}) {
     if (!line || state.open) return false;
     state.open = true;
+    study.hide();
     state.paused = paused() && !state.returning;
     // It is drawn higher while the controls are there, so the copy is taken anew when it still can be.
     if (line.gone === undefined && shown(line.box) && read(line.box).text === line.text) line.copy = copyOf(line.box);
@@ -372,6 +389,7 @@
     Object.assign(state, { open: false, line: null, layer: null, popup: null, copy: null, words: null, at: 0 });
     layer?.remove();
     document.documentElement.classList.remove("nuvigo-choosing", "nuvigo-live", "nuvigo-in-second");
+    study.hide();
     if (!inPlayer()) return;
     if (resume) {
       if (study.settings.pause && study.settings.again && line) again(line);
@@ -570,7 +588,7 @@
     const need = low ? held.bottom + state.lift - Math.min(...there.map((r) => r.top)) + gap : held.top + state.lift - Math.max(...there.map((r) => r.bottom)) - gap;
     if (low ? need <= state.lift : need >= state.lift) return;
     state.lift = need;
-    copy.style.translate = `0 ${-need}px`;
+    shift(copy, -need);
     if (!state.popup.classList.contains("empty")) place();
   }
 
@@ -711,7 +729,7 @@
     study.redraw();
   };
 
-  Object.assign(study, { shared, escape, make, open, close, move, choose, scroll, current, empty, free, inPlayer, player: () => player, steps, place });
+  Object.assign(study, { shared, escape, make, shift, open, close, move, choose, scroll, current, empty, free, inPlayer, paused, player: () => player, steps, place });
 
   study.startWords = async () => {
     addEventListener("keydown", keydown, true);

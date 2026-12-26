@@ -55,6 +55,8 @@ internal class Study(private val context: Context) {
         val words: Boolean = false,
         /** The page draws the first subtitle, because it is at the top. */
         val first: Boolean = false,
+        /** The first subtitle is out of sight until somebody opens its words. */
+        val away: Boolean = false,
         /** The player has a button for logging what was watched. */
         val log: Boolean = false,
         val button: String = "up"
@@ -132,7 +134,7 @@ internal class Study(private val context: Context) {
     fun log() = run("Nuvigo.settings('log')")
     fun video(about: String) = run("Nuvigo.video($about)")
     fun secondLine(text: String) = run("Nuvigo.second(${JSONObject.quote(text)})")
-    fun covered(on: Boolean) = run("Nuvigo.covered($on)")
+    fun covered(on: Boolean, low: Boolean) = run("Nuvigo.covered($on, $low)")
 
     /** The tracks that a second subtitle can be, and the first one. `addons` are the files behind those of addons. */
     fun tracks(video: String, list: JSONArray, addons: Map<String, Subtitle>) {
@@ -279,7 +281,7 @@ internal class Study(private val context: Context) {
         when (name) {
             "loaded" -> loaded.value = true
             "state" -> (value as JSONObject).let {
-                change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optBoolean("first"), it.optBoolean("log"), it.optString("button")))
+                change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optBoolean("first"), it.optBoolean("away"), it.optBoolean("log"), it.optString("button")))
             }
             "second" -> (value as JSONObject).let { choose(Second(it.optString("id"), it.optLong("delay"))) }
             "language" -> (value as JSONObject).let { prefer(it.getString("before"), it.getString("now")) }

@@ -91,7 +91,9 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
         if (loaded) runCatching { tellTracks(study, ui) }
     }
     val free = ui.freeForStudy()
-    LaunchedEffect(loaded, free) { if (loaded) study.covered(!free) }
+    // The controls leave the top of the picture free, where the second subtitle is.
+    val low = !free && ui.copy(showControls = false).freeForStudy()
+    LaunchedEffect(loaded, free, low) { if (loaded) study.covered(!free, low) }
     LaunchedEffect(loaded, ui.isPlaying, ui.isBuffering, ui.playbackSpeed) {
         if (loaded) controller.playbackTimeline.collect {
             // Nuvio notes the position up to a second apart, which is too old for a video that has just stopped.
@@ -125,8 +127,10 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
     }
     val cue by controller.subtitleCueTracker.state.collectAsState()
     // While words are chosen the page draws the line at the same place, and always when the line is at the top. It
-    // cannot draw pictures, and steps back when something of Nuvio's is over the video.
-    val hide = state.choosing || (state.first && free && !cue.hasBitmap)
+    // cannot draw pictures, and steps back when something of Nuvio's is over the video. A line that is hidden until
+    // its words are opened is still seen while somebody chooses how it looks.
+    val styling = ui.showSubtitleOverlay || ui.showSubtitleStylePanel || ui.showSubtitleTimingDialog || ui.showSubtitleDelayOverlay
+    val hide = state.choosing || (!cue.hasBitmap && ((state.first && free) || (state.away && !styling)))
     LaunchedEffect(hide, controller.exoPlayerView, controller.mpvView) {
         val visible = if (hide) View.INVISIBLE else View.VISIBLE
         controller.exoPlayerView?.let { player ->

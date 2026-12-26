@@ -23,16 +23,18 @@
     { key: "again", title: "Play the line again", about: "After looking up a word, the video goes back to the start of the line", values: yes, when: () => study.settings.pause },
     { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]], when: () => !phone },
     { action: "phone", title: "Connect a phone", about: "Shows a code to scan", when: () => !phone && study.settings.pointer === "phone" },
-    { group: "Two subtitles" },
+    { group: "Subtitles" },
+    { key: "showMain", title: "Show the main subtitle", about: `When it is hidden, ${phone ? "a tap where it belongs" : "the button for words"} brings it up, with the popup`, values: study.whenShown },
     { key: "second", title: "Second subtitle", about: "The same line in another language, at the other end of the picture", values: yes },
-    { key: "secondLanguage", title: "Its language", values: [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]], when: () => study.settings.second },
-    { key: "original", title: "Main subtitle", about: "The second one takes the other place", values: [["bottom", "At the bottom"], ["top", "At the top"]], when: () => study.settings.second },
+    { key: "secondLanguage", title: "Its language", about: () => `When the main one is not in ${study.language().name}, the second one is`, values: [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]], when: () => study.settings.second },
+    { key: "showSecond", title: "Show it", about: "When it is hidden, it comes up together with the words", values: study.whenShown, when: () => study.settings.second },
+    { key: "original", title: "Place of the main one", about: "The second one takes the other place", values: [["bottom", "At the bottom"], ["top", "At the top"]], when: () => study.settings.second },
     { id: "track", title: "Another version", about: () => study.second.title || "There is none in this language for this video", act: () => study.nextSecond(), when: () => study.settings.second && study.inPlayer() && (study.second.hasVideo?.() ?? true) },
     { group: "Popup" },
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, second: false, secondLanguage: "en", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "" };
+  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "" };
 
   let saved = {};
   try {

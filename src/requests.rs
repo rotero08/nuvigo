@@ -47,19 +47,19 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
             player()?.mpv.command(json!(["seek", to.max(0.0), "absolute+exact"])).await?;
         }
         "step" => {
-            player()?.mpv.command(json!(["sub-seek", r["by"].as_i64().unwrap_or(1)])).await?;
+            player()?.step(&app.config(), r["by"].as_i64().unwrap_or(1)).await?;
         }
-        "replay" => player()?.replay().await?,
+        "replay" => player()?.replay(&app.config()).await?,
         "second" => player()?.choose_second(app, r).await?,
         "first" => player()?.mpv.set("sid", r["track"].as_i64().map_or(json!("no"), |t| json!(t))).await?,
         "swap" => player()?.swap().await?,
         "lines" => {
             let config = app.config();
-            return Ok(json!(player()?.lines(app, slot(r), &config).await));
+            return Ok(json!(player()?.lines(app, slot(app, r), &config).await));
         }
         "context" => {
             let lines: Vec<(f64, f64, String)> = serde_json::from_value(r["lines"].clone())?;
-            player()?.set_context(slot(r), lines);
+            player()?.set_context(slot(app, r), lines);
         }
         "copy" => {
             let (app, text) = (app.clone(), text("text").to_string());
@@ -76,7 +76,7 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
         "hide" => {
             {
                 let mut hidden = app.hidden.lock().unwrap();
-                let slot = slot(r) as usize;
+                let slot = slot(app, r) as usize;
                 hidden[slot] = !hidden[slot];
             }
             app.send(&json!({"type": "hidden", "hidden": *app.hidden.lock().unwrap()}));
@@ -106,8 +106,13 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
     Ok(Value::Null)
 }
 
-fn slot(r: &Value) -> Slot {
-    if r["slot"] == "secondary" { Slot::Secondary } else { Slot::Primary }
+/// The subtitle that the page means. When it does not say it, that is the one in the language that is learned.
+fn slot(app: &App, r: &Value) -> Slot {
+    match r["slot"].as_str() {
+        Some("primary") => Slot::Primary,
+        Some("secondary") => Slot::Secondary,
+        _ => app.player().map_or(Slot::Primary, |p| p.learned(&app.config())),
+    }
 }
 
 // ---- Lookups ----
@@ -133,7 +138,7 @@ async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
     })
     .await??;
 
-    let slot = slot(r);
+    let slot = slot(app, r);
     if let Some(player) = app.player() {
         player.time_line(&config, slot).await;
     }
@@ -161,12 +166,12 @@ async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
 
 fn moment(app: &App, slot: Slot) -> Moment {
     let playing = app.playing.lock().unwrap().clone();
-    let mut out = Moment { show: playing.show, episode: playing.episode, ..Moment::default() };
+    let mut out = Moment { show: playing.show, episode: playing.episode, slot, ..Moment::default() };
     if let Some(player) = app.player() {
         let line = player.line(slot);
         out.sentence = line.text;
         out.time = line.time;
-        out.sentence2 = player.line(if slot == Slot::Primary { Slot::Secondary } else { Slot::Primary }).text;
+        out.sentence2 = player.line(slot.other()).text;
     }
     out
 }
@@ -175,16 +180,16 @@ fn moment(app: &App, slot: Slot) -> Moment {
 fn with_context(player: Option<&Arc<Player>>, moment: &mut Moment) {
     let Some(player) = player else { return };
     let join = |lines: &[(f64, f64, String)]| lines.iter().map(|l| l.2.as_str()).collect::<Vec<_>>().join("\n");
-    let first = player.context(Slot::Primary);
+    let first = player.context(moment.slot);
     moment.context = join(&first);
     let start = first.iter().map(|l| l.0).reduce(f64::min);
     let end = first.iter().map(|l| l.1).reduce(f64::max);
     moment.context_time = start.zip(end);
-    let mut second = player.context(Slot::Secondary);
+    let mut second = player.context(moment.slot.other());
     if second.is_empty() {
         // Nothing chosen there: the translation of the chosen lines is what plays at the same time.
         if let Some((start, end)) = moment.context_time {
-            second = player.context_overlap(start, end);
+            second = player.context_overlap(moment.slot.other(), start, end);
         }
     }
     moment.context2 = join(&second);

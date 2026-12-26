@@ -268,14 +268,18 @@ try {
   ok("they change places, and we draw both", (await both()) === "top bottom" && (await state("s.first")), await both());
   await tv.js("Nuvigo.covered(true); 0");
   ok("they make room for Nuvio's own controls", (await both()) === "none none", await both());
-  await tv.js("Nuvigo.covered(false); 0");
+  await tv.js("Nuvigo.covered(true, true); 0");
+  ok("also for those that leave the top free, as Nuvio draws its own line then", (await both()) === "none none", await both());
+  await tv.js("Nuvigo.covered(false, false); 0");
   await press("up");
   await state("s.choosing");
   ok("words are those of the Japanese one, at the top", (await tv.js(`document.querySelector(".nuvigo-word.on").textContent`)) === "食べられなかった" && (await tv.js(`document.querySelector(".nuvigo-word.on").getBoundingClientRect().top`)) < 540);
   await tv.picture("two-words");
   await press("back");
   await state("!s.open");
-  await tv.js("NuvigoTV.set('original', 'bottom'); 0");
+  await tv.js("NuvigoTV.set('original', 'bottom'); Nuvigo.covered(true, true); 0");
+  ok("a line at the top is free of those controls", (await both()) === "none top", await both());
+  await tv.js("Nuvigo.covered(false, false); 0");
   await said();
   await tv.js("NuvigoTV.nextSecond(); 0");
   ok("another version can be taken", (await wish())?.id === "inside 4");
@@ -295,13 +299,40 @@ try {
   ok("and OK takes it back", (await wish())?.delay === 0);
   await press("back");
   await state("!s.open");
-  await tv.js(`NuvigoTV.set("secondLanguage", "ja"); 0`);
+  await said();
   await tracks("inside 5");
+  ok("beside an English one, the Japanese one is chosen by itself", (await wish())?.id === "inside 3");
   await tv.js(`Nuvigo.line("I could not eat"); Nuvigo.clock(400000, true); Nuvigo.second(${JSON.stringify(LINES[3])}); 0`);
-  ok("a Japanese second one has the words", await state("s.words"));
+  ok("and has the words", await state("s.words && !s.away"));
   await press("up");
   ok("and they open there", (await state("s.choosing")) && (await tv.js(`document.querySelector(".nuvigo-word.on")?.textContent`)) === "食べられなかった" && (await tv.js(`document.querySelector(".nuvigo-word.on").getBoundingClientRect().top`)) < 540);
   await press("back");
+  await state("!s.open");
+
+  // Lines that are out of sight until their words are opened
+  await tv.js(`NuvigoTV.set("showSecond", "words"); 0`);
+  ok("the second one can be hidden", (await tv.until(`getComputedStyle(document.getElementById("nuvigoSecondSubtitles")).visibility === "hidden"`, 2, "that").catch(() => false)) && (await state("s.words && !s.away")), await both());
+  await press("up");
+  ok("the key for words brings it up", (await state("s.choosing")) && (await tv.js(`(() => { const n = document.querySelector(".nuvigo-word.on"); return n.textContent + getComputedStyle(n).visibility; })()`)) === "食べられなかったvisible");
+  await press("back");
+  await state("!s.open");
+  await tv.js(`NuvigoTV.set("showMain", "words"); 0`);
+  ok("so can the main one, which Nuvio draws", await state("s.away"), await tv.js("last"));
+  await press("up");
+  ok("with the words both are there", await state("s.choosing && !s.away"), await tv.js("last"));
+  await press("back");
+  ok("and gone after that", await state("!s.open && s.away"), await tv.js("last"));
+  await tv.js(`NuvigoTV.set("showMain", "paused"); Nuvigo.clock(400500, false); 0`);
+  ok("or a line comes when the video waits", await state("!s.away"), await tv.js("last"));
+  await tv.js(`Nuvigo.clock(400500, true); 0`);
+  ok("until it goes on", await state("s.away"), await tv.js("last"));
+  await tv.js(`Nuvigo.settings("main"); 0`);
+  ok("nothing is hidden while the settings are open", await state("s.open && !s.away"), await tv.js("last"));
+  await press("back");
+  await tv.js(`NuvigoTV.set("showMain", "always"); NuvigoTV.set("showSecond", "always"); 0`);
+  await state("!s.open && !s.away");
+
+  await tv.js(`NuvigoTV.set("secondLanguage", "ja"); 0`);
   await tracks("inside 3");
   ok("the same language is not shown twice", !(await wish())?.id || (await tv.js("NuvigoTV.second.id")) === "");
 

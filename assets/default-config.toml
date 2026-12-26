@@ -8,7 +8,8 @@
 # Colors are "#RRGGBB" or "#RRGGBBAA". Sizes "of the window height" are fractions: 0.05 is 5 %.
 
 [search]
-language = "ja"             # the language you learn: "ja", "zh", "en", "fr", "de" or "es"
+language = "ja"             # the language you learn: "ja", "zh", "en", "fr", "de" or "es". Words are looked up in
+                            # the subtitle in this language, whether it is the first or the second one
 method = "hover"            # "hover": rest the pointer on a word. "modifier": the same while holding the key below.
 modifier = "shift"          # "shift", "ctrl", "alt" or "super"
 delay = 200                 # milliseconds the pointer has to rest on a word
@@ -16,7 +17,6 @@ middle-click = false        # also look words up with the middle mouse button
 while-playing = false       # look words up during playback too. The video pauses when the popup opens.
 pause-on-hover = false      # pause when the pointer goes to the subtitle
 resume-after-hover = true   # and continue when it leaves
-secondary = false           # look up words in the second subtitle too
 nested = "modifier"         # look up words inside definitions: "hover", "modifier", "click" or "off"
 max-length = 24             # longest piece of text to look up, in characters
 max-results = 20            # most words shown in one popup
@@ -72,7 +72,8 @@ furigana = false            # readings above kanji
 
 [subtitle.secondary]
 enabled = true
-languages = ["en", "eng"]   # chosen automatically, the first match wins. [] to always choose by hand.
+languages = ["en", "eng"]   # chosen automatically, the first match wins. [] to always choose by hand. When the first
+                            # subtitle is in another language than the one you learn, that one is taken instead
 visibility = "hover"
 blur = false
 position = "top"

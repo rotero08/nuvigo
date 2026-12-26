@@ -78,7 +78,7 @@ jobs:
           echo "LG:" | tee -a result.txt
           LG=1 again node tests/tv/check.mjs
           echo "A TV of 2020:" | tee -a result.txt
-          OLDER=1 CHROMIUM=$PWD/target/tv/older/chrome-linux/chrome again node tests/tv/check.mjs words page adding
+          OLDER=1 CHROMIUM=$PWD/target/tv/older/chrome-linux/chrome again node tests/tv/check.mjs words two twoass hidden page adding
       - if: always() && steps.look.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:

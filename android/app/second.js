@@ -23,7 +23,6 @@
   study.second = now;
   let all = [];
 
-  const is = (language) => language === study.settings.secondLanguage || String(language ?? "").startsWith(`${study.settings.secondLanguage}-`);
   const main = () => all.find((t) => t.selected);
 
   function kept() {
@@ -45,10 +44,10 @@
   /** The most likely ones come first: those in the file fit the video. */
   const order = (t) => (t.source === "addon" ? 2 : 0) + (LATER.test(t.title) ? 1 : 0);
   function fitting() {
-    // The same language twice helps nobody.
-    if (main() && is(main().language)) return [];
-    return all
-      .filter((t) => !t.selected && !t.forced && is(t.language) && !now.failed.has(t.id))
+    const ready = all.filter((t) => !t.selected && !t.forced && !now.failed.has(t.id));
+    const code = study.secondLanguages(main()?.language).find((code) => ready.some((t) => study.isIn(t.language, code)));
+    return ready
+      .filter((t) => code && study.isIn(t.language, code))
       .map((t, i) => [t, i])
       .sort(([a, i], [b, k]) => order(a) - order(b) || i - k)
       .map(([t]) => t);
@@ -100,16 +99,19 @@
       now.failed.add(id);
       look();
     },
-    /** Something of Nuvio's is over the video, and ours would lie on top of it. */
-    covered: (on) => classList.toggle("nuvigo-covered", on),
+    /** Something of Nuvio's is over the video, and ours would lie on top of it. The controls of a TV are `low`: they leave the top free. */
+    covered(on, low = false) {
+      classList.toggle("nuvigo-covered", on && !low);
+      classList.toggle("nuvigo-covered-low", on && low);
+    },
   });
 
   // ---- What the study tools ask ----
 
   /** Whether the first subtitle is drawn by us, at the top. */
   now.drawsFirst = () => classList.contains("nuvigo-original-top");
-  /** Words are looked up in the first subtitle. In this one when only it is in the language that is learned. */
-  now.hasWords = () => Boolean(now.id && study.inLearned(now.language)) && (!main() || study.inLearned(main().language) === false);
+  /** Words are looked up in the main subtitle. In this one when only it is known to be in the language that is learned. */
+  now.hasWords = () => Boolean(now.id && study.inLearned(now.language)) && study.inLearned(main()?.language) !== true;
   now.main = () => main()?.language;
   study.preferSubtitles = (before, now) => globalThis.NuvigoApp?.tell("language", JSON.stringify({ before, now }));
   now.hasVideo = () => all.length > 0;

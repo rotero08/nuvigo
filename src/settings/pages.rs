@@ -222,8 +222,8 @@ pub fn describe(facts: &Facts) -> Vec<Page> {
         d.lookup(),
         d.popup(),
         d.subtitles(),
-        d.subtitle("primary", Page::new("primary", "First subtitle", "The language you are learning", "subtitles")),
-        d.subtitle("secondary", Page::new("secondary", "Second subtitle", "A translation, there when you want it", "subtitles-second")),
+        d.subtitle("primary", Page::new("primary", "First subtitle", "The one that is chosen in Nuvio", "subtitles")),
+        d.subtitle("secondary", Page::new("secondary", "Second subtitle", "Another language, there when you want it", "subtitles-second")),
         d.dictionaries(),
         d.anki(),
         d.media(),
@@ -248,7 +248,7 @@ impl Describe<'_> {
                 "Language",
                 vec![
                     self.choice("search.language", "Language you learn", &languages)
-                        .note("Its words are looked up, with the dictionaries and recordings for it. Choose its subtitle as the first one of a video."),
+                        .note("Its words are looked up, with the dictionaries and recordings for it, in the first or the second subtitle: whichever is in this language."),
                 ],
             )
             .group(
@@ -283,7 +283,6 @@ impl Describe<'_> {
                 "scope",
                 "Search",
                 vec![
-                    self.switch("search.secondary", "Second subtitle too").note("Words in the second subtitle can be looked up as well."),
                     self.choice(
                         "search.nested",
                         "Words inside definitions",
@@ -417,7 +416,7 @@ impl Describe<'_> {
                 vec![
                     self.switch("subtitle.secondary.enabled", "Show a second subtitle").only_if(c.enabled),
                     self.lines("subtitle.secondary.languages", "Languages")
-                        .note("The first one that a video has is chosen by itself. Leave this empty to always choose by hand.")
+                        .note("The first one that a video has is chosen by itself. If the first subtitle is not in the language you learn, that language is chosen here. Leave this empty to always choose by hand.")
                         .placeholder("en")
                         .checked(word)
                         .only_if(on),

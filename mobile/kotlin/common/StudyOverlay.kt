@@ -173,8 +173,9 @@ internal fun PlayerScreenRuntime.StudyOverlay(study: Study, modifier: Modifier) 
             if (played) now.setPlaybackPlaying(true)
         }
     }
-    // While words are chosen the page draws the line at the same place, and always when the line is at the top.
-    val hide = state.choosing || (state.first && free)
+    // While words are chosen the page draws the line at the same place, and always when the line is at the top. A line
+    // can also be hidden until its words are opened.
+    val hide = state.choosing || state.away || (state.first && free)
     LaunchedEffect(hide) { StudyNow.hide(hide) }
     StudyPage(study, modifier.onSizeChanged { size = it })
 }

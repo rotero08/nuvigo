@@ -45,6 +45,8 @@ internal class Study(val settings: Boolean) {
         val choosing: Boolean = false,
         /** The page draws the first subtitle, because it is at the top. */
         val first: Boolean = false,
+        /** The first subtitle is out of sight until somebody opens its words. */
+        val away: Boolean = false,
         /** The player has a button for logging what was watched. */
         val log: Boolean = false,
         val zones: List<Zone> = emptyList(),
@@ -169,7 +171,7 @@ internal class Study(val settings: Boolean) {
             val value = Json.parseToJsonElement(json)
             when (name) {
                 "loaded" -> loaded = true
-                "state" -> change(value.jsonObject.let { State(it.yes("open"), it.yes("choosing"), it.yes("first"), it.yes("log"), zones(it["zones"])) })
+                "state" -> change(value.jsonObject.let { State(it.yes("open"), it.yes("choosing"), it.yes("first"), it.yes("away"), it.yes("log"), zones(it["zones"])) })
                 "second" -> choose(Second(value.jsonObject.text("id"), value.jsonObject["delay"]?.jsonPrimitive?.longOrNull ?: 0))
                 "language" -> prefer(value.jsonObject.text("before"), value.jsonObject.text("now"))
                 "accounts" -> StudyAccounts.hear(value.jsonObject)

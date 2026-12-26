@@ -18,7 +18,9 @@
     if (!state.open) {
       const line = study.free() && study.current();
       if (!line || line.gone !== undefined) return;
-      const over = [...line.box.querySelectorAll(".player-html-subtitle-line, .ASS-dialogue")].some((n) => inside(n.getBoundingClientRect(), x, y));
+      // Nobody sees where a hidden line is, so the pointer only has to come near.
+      const by = study.isHidden(line) ? 60 : 0;
+      const over = [...line.box.querySelectorAll(".player-html-subtitle-line, .ASS-dialogue")].some((n) => inside(n.getBoundingClientRect(), x, y, by));
       if (over) study.open(line, { at: () => wordAt(x, y) });
       return;
     }

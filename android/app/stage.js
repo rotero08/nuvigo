@@ -91,7 +91,7 @@
     if (!study?.inPlayer?.()) return;
     const open = Boolean(study.state?.open || study.panel?.isOpen?.() || study.addOpen?.());
     const words = Boolean(study.ready && !open && (study.current() || (study.empty() && Number(study.settings.explained ?? 0) < 3)));
-    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, first: Boolean(study.second?.drawsFirst?.()), log: study.settings.trackButton, button: study.settings.button, zones: study.zones?.() };
+    const now = { open, choosing: Boolean(study.state?.open), live: document.documentElement.classList.contains("nuvigo-live"), words, first: Boolean(study.second?.drawsFirst?.()), away: study.hides("main"), log: study.settings.trackButton, button: study.settings.button, zones: study.zones?.() };
     const accounts = JSON.stringify(study.connections?.() ?? null);
     if (accounts !== connected) tell("accounts", JSON.parse((connected = accounts)));
     const text = JSON.stringify(now);

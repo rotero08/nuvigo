@@ -285,6 +285,74 @@ const parts = {
     tv.problems = tv.problems.filter((p) => !p.includes("the subtitle is empty"));
   },
 
+  /** Lines that are out of sight until their words are opened, or until the video waits. */
+  async hidden(check) {
+    const { tv } = check;
+    const SEEN = `(() => {
+      const G = ".player-html-subtitle-glyphs", there = (where) => [...document.querySelectorAll(where)].filter((n) => getComputedStyle(n).visibility !== "hidden" && n.getClientRects().length).map((n) => n.textContent).join("|");
+      return { main: there("#playerHtmlSubtitles " + G), second: there(".nuvigo-second:not(.nuvigo-line) " + G), held: there(".nuvigo-line " + G), word: (NuvigoTV.state.words?.[NuvigoTV.state.at] ?? []).map((n) => n.textContent).join(""), popup: Boolean(document.querySelector(".nuvigo-popup:not(.empty)")) };
+    })()`;
+    const see = async (what, right, seconds = 3) => {
+      const end = Date.now() + seconds * 1000;
+      let s = await tv.js(SEEN);
+      while (!right(s) && Date.now() < end) {
+        await sleep(40);
+        s = await tv.js(SEEN);
+      }
+      check.ok(what, right(s), s);
+    };
+    const said = LINES[3];
+    await check.line(3);
+    await see("a subtitle is there at first", (s) => s.main === said);
+    await check.set({ showMain: "words" });
+    await see("the main one can be hidden", (s) => !s.main && !s.held);
+    await tv.picture("hidden");
+    await check.keys("up");
+    await see("the button brings it up, with the popup", (s) => s.held === said && s.word === "食べられなかった" && s.popup);
+    await tv.picture("hidden-words");
+    await check.keys("ok");
+    await see("and it goes again", (s) => !s.main && !s.held && !s.popup);
+
+    await check.set({ second: true, showSecond: "words" });
+    await tv.until("NuvigoTV.second.id", 4, "the second subtitle");
+    await sleep(700);
+    await see("both can be hidden", (s) => !s.main && !s.second);
+    await check.keys("up");
+    await see("both come up with the words", (s) => s.held === said && s.second === ENGLISH[3] && s.popup);
+    await check.keys("ok");
+    await see("and go together", (s) => !s.main && !s.second && !s.held);
+
+    await check.set({ showMain: "always", showSecond: "paused" });
+    await see("only one of them can be hidden", (s) => s.main === said && !s.second);
+    await tv.js("NuvigoTV.player().togglePause({ focusControls: false }); 0");
+    await see("while the video waits it is there", (s) => s.second === ENGLISH[3]);
+    await tv.js("NuvigoTV.player().togglePause({ focusControls: false }); 0");
+    await see("and then it is gone", (s) => !s.second);
+    await tv.js("NuvigoTV.player().openSubtitleDialog(); 0");
+    await see("Nuvio's menu for subtitles shows them", (s) => s.main === said);
+    await check.keys("back");
+
+    // The words are in the second one.
+    await check.set({ showMain: "always", showSecond: "words" });
+    await tv.js(`NuvigoTV.player().selectFirstSubtitleOptionForLanguage("en", { focusOptions: false })`);
+    await check.line(3);
+    await see("the second one is Japanese, and hidden", (s) => s.main === ENGLISH[3] && !s.second && !s.held);
+    await check.keys("up");
+    await see("the button brings that one up", (s) => s.held === said && s.word === "食べられなかった" && s.popup && s.main === ENGLISH[3]);
+    await tv.picture("hidden-second");
+    await check.keys("ok");
+
+    // Nothing is hidden that could not come back.
+    await check.set({ second: false, showMain: "words" });
+    await see("a subtitle without words is never hidden", (s) => s.main === ENGLISH[3]);
+    await tv.js(`NuvigoTV.player().selectFirstSubtitleOptionForLanguage("ja", { focusOptions: false })`);
+    await check.line(3);
+    await see("one with words is", (s) => !s.main);
+    await check.set({ button: "off" });
+    await see("but not when there is no button for them", (s) => s.main === said);
+    await check.set({ button: "up", showMain: "always", showSecond: "always" });
+  },
+
   /** Both subtitles are inside of the file, and there is one of an addon too. */
   async menu(check) {
     await chooseMain(check);
@@ -1173,14 +1241,24 @@ async function chooseMain(check) {
   const menu = () => tv.js("NuvigoTV.player().openSubtitleDialog(); 0");
   const still = (i, later = 0.3) => tv.js(`__tv.speed = 0.02; __tv.at = ${(at(i) + later) * 1000}; __tv.since = Date.now(); if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); NuvigoTV.player().setControlsVisible(false); 0`);
 
+  /** Goes to a language of the marked tab, and takes it. */
+  const language = async (start) => {
+    const index = await tv.js(`(() => { const p = NuvigoTV.player(); return [...document.querySelectorAll(".player-subtitle-language-rail .player-dialog-item")].findIndex((n) => ${start}.test(n.dataset.subtitleKey)) - p.subtitleLanguageRailIndex; })()`);
+    await check.keys(Array(Math.abs(index)).fill(index > 0 ? "down" : "up").concat("ok").join(" "));
+  };
+
   // The mistake: English is chosen, and Up opened the Japanese line from before.
-  await check.set({ second: true, secondLanguage: "en" });
   await check.line(3);
   await main("en");
   await see("the main one is English now", (s) => s.main === ENGLISH[3] && !s.second);
   await check.keys("up");
   await sleep(400);
   await see("Up opens no line of the subtitle from before", (s) => !s.open && s.controls);
+
+  // Words belong to the language that is learned, so that one is there with a translation.
+  await still(3);
+  await check.set({ second: true, secondLanguage: "en" });
+  await see("the second one is Japanese by itself", (s) => s.second.startsWith("食べ") && s.main === ENGLISH[3]);
 
   // The second one in the menu.
   await still(3);
@@ -1190,10 +1268,12 @@ async function chooseMain(check) {
   await see("Up goes to the two names", (s) => s.onTabs);
   await tv.picture(`${name}-main`);
   await check.keys("right");
-  await see("the second one has nothing yet", (s) => s.tab === "Second" && s.onTabs && !s.track);
+  await see("the second one is marked there", (s) => s.tab === "Second" && s.onTabs && s.chosen.includes("Japanese"));
   await check.keys("down");
-  const index = await tv.js(`(() => { const p = NuvigoTV.player(); return [...document.querySelectorAll(".player-subtitle-language-rail .player-dialog-item")].findIndex((n) => /^ja/.test(n.dataset.subtitleKey)) - p.subtitleLanguageRailIndex; })()`);
-  await check.keys(Array(Math.abs(index)).fill(index > 0 ? "down" : "up").concat("ok").join(" "));
+  if ((await tv.js(SEEN)).rail === "options") await check.keys("left");
+  await language("/off/");
+  await see("it can be taken away", (s) => !s.track && !s.second && s.main === ENGLISH[3] && s.tab === "Second");
+  await language("/^ja/");
   await see("Japanese becomes the second one, and the main one stays", (s) => s.second.startsWith("食べ") && s.main === ENGLISH[3] && s.chosen.includes("Japanese") && s.tab === "Second");
   await tv.picture(`${name}-second`);
   await check.keys("back");
@@ -1282,6 +1362,7 @@ const starts = {
   back: { subtitles: "lines.ass", dictionary: false },
   two: { more: [["english.srt", "eng"], ["other.srt", "eng"], ["empty.srt", "fre"]] },
   twoass: { subtitles: "lines.ass", more: [["english.srt", "eng"]] },
+  hidden: { more: [["english.srt", "eng"]] },
   menu: { more: [["english.srt", "eng"], ["other.srt", "eng"]] },
   menuass: { subtitles: "lines.ass", more: [["english.srt", "eng"]] },
   twofile: { subtitles: null, more: [["english.srt", "eng"]], dictionary: false, before: INSIDE.replace(/\];\n/, `, { index: 3, type: "TEXT", extra_info: '{"track_num":"1","track_lang":"eng","subtitle_type":"-1","fourCC":"text/plain"}' }];\n`) },

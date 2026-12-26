@@ -53,7 +53,7 @@ Rest the pointer on a subtitle to see the word under it, in any form: *went* fin
 
 ### Shows two subtitles
 
-The second one appears when you point at its place, or always, or when paused. Both can be blurred, moved and restyled. Any subtitle works, the ones of your addons too. `Ctrl+E` lists every line, to search and to jump.
+The second one appears when you point at its place, or always, or when paused. Both can be blurred, moved and restyled. Words can be looked up in whichever of the two is in the language you learn. Any subtitle works, the ones of your addons too. `Ctrl+E` lists every line, to search and to jump.
 
 <img src=".github/assets/list.jpg" alt="Two subtitles in the player, with the list of lines next to the video">
 
@@ -98,7 +98,7 @@ Then start **Nuvigo** from the menu, choose *Language you learn* under *Study to
 
 ## On a Samsung TV
 
-There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a subtitle in the language you learn is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. *Two subtitles* in the settings adds a second one, in another language, at the other end of the picture. There are no Anki cards on the TV.
+There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a subtitle in the language you learn is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. *Subtitles* in the settings adds a second one, in another language, at the other end of the picture, and can hide either of them until you press **Up**. There are no Anki cards on the TV.
 
 1. Switch on [developer mode](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) on the TV, with the address of your computer.
 2. Download the file that ends in `.wgt` from the [TV release](https://github.com/delfostdev/nuvigo/releases/tag/tv), and install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung). It takes the place of Nuvio's own app, so if that is on the TV, remove it first.
@@ -118,7 +118,7 @@ LG ends developer mode after a while, and removes the app with it. Nuvio's app k
 
 ## On Android TV and Fire TV
 
-There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words and a second subtitle, and it makes Anki cards: **Up** once more leads to *+ Anki* in the popup, and **OK** makes the card. Holding **OK** on a word does the same. It is an app of its own, so Nuvio can stay.
+There is also a version for TVs, boxes and sticks with Android TV, Google TV or Fire OS, made from [Nuvio's Android TV app](https://github.com/NuvioMedia/NuvioTV). It works like the one for Samsung TVs, with **Up** for the words, a second subtitle and hidden ones, and it makes Anki cards: **Up** once more leads to *+ Anki* in the popup, and **OK** makes the card. Holding **OK** on a word does the same. It is an app of its own, so Nuvio can stay.
 
 <img src=".github/assets/tv.jpg" alt="The version for Android TV. The first word of the subtitle is marked, a short popup explains it, and a line at the top says what the keys of the remote do">
 
@@ -135,7 +135,7 @@ It tells you when there is an update here. Fire TV sticks with Vega OS, like the
 
 ## On phones
 
-The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. The popup is the one of the computer version: scroll it, and swipe it to the side when you are done. The buttons beside a word are its, too, and some more: **+** makes an Anki card, or shows the one that you have, **あ** makes it with the word in kana, and the pencil lets you change the card before. The others play a recording of the word, copy it, and share it with its meanings. You can switch off those that you do not need. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
+The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. The popup is the one of the computer version: scroll it, and swipe it to the side when you are done. The buttons beside a word are its, too, and some more: **+** makes an Anki card, or shows the one that you have, **あ** makes it with the word in kana, and the pencil lets you change the card before. The others play a recording of the word, copy it, and share it with its meanings. You can switch off those that you do not need. It has the second subtitle and the logs, too, and a tap where a hidden subtitle belongs brings it up with the popup. Everything is set under *Study tools* in the app's settings, or with the button in the player.
 
 <img src=".github/assets/phone.jpg" alt="The phone version, after a tap on a word of the subtitle. The popup has the word with its reading, how it is inflected, its pitch accent, its meanings, and buttons for an Anki card, a recording, copying and sharing">
 
@@ -185,7 +185,7 @@ Three things are worth a look at the start: your language under *Looking words u
 | **Looking words up** | The language you learn. Whether pointing is enough or a key has to be held, and for how long. Words are looked up while the video is paused, and here you can allow it during playback, or let the video pause when you point at the subtitle. Looking up words inside definitions. |
 | **Popup** | Size, dark, black or light, colors and fonts, and what is in it: conjugation, tags, frequencies, pitch accents. The word can be read aloud when it opens. |
 | **Subtitles** | Cutting out parts like names or sound effects, joining lines, copying each line, and a pause at the end of every line. |
-| **First and second subtitle** | For each one on its own: always there, only when you point at its place, or only when paused, and blurred until you point at it if you like. Place, size, font, colors, outline, and furigana. The second one has a list of languages to pick from by itself. |
+| **First and second subtitle** | For each one on its own: always there, only when you point at its place, or only when paused, and blurred until you point at it if you like. Place, size, font, colors, outline, and furigana. The second one has a list of languages to pick from by itself, and is in the language you learn when the first one is not. |
 | **Dictionaries** | Your Yomitan dictionaries, or a free one for your language. Their order, which are off or folded, and which stay off your cards. |
 | **Cards** | Deck, note type and what goes into each field, with the markers of Yomitan. Tags, duplicates, and several profiles to switch between. |
 | **Pictures and sound for cards** | Formats and quality, some extra time before and after the line, and the same loudness on every card. |
