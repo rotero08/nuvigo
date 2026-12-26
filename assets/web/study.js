@@ -2055,14 +2055,16 @@ const rearrange = async (row, id, to) => {
     if (to !== undefined) all.splice(to, 0, one);
     return all;
   };
-  const opened = put(item.records.map(r => panel.opened.has(name(r))));
   const parts = node => (node ? [...node.querySelectorAll("button")] : []);
   const at = parts(list.children[from]).indexOf(above.root.activeElement);
   // It is there at once, and the answer only confirms it.
-  row.item = { ...item, records: put([...item.records]) };
+  const records = put([...item.records]);
+  row.item = { ...item, records };
   row.control.show(row.item);
   const worked = await send(row, { do: to === undefined ? "remove" : "move", id: item.id, record: id, to });
-  if (worked && row.item.records.length === opened.length) {
+  if (worked && row.item.records.length === records.length) {
+    // Somebody can have opened one since.
+    const opened = records.map(r => panel.opened.has(name(r)));
     row.item.records.forEach((r, i) => panel.opened[opened[i] ? "add" : "delete"](name(r)));
     drawPanel();
   }
@@ -2076,7 +2078,7 @@ const makeRecord = (row, id, list) => {
   const toggle = () => {
     const on = !panel.opened.delete(key);
     if (on) panel.opened.add(key);
-    drawPanel();
+    row.control.show(row.item);
     if (on) node.scrollIntoView({ block: "nearest" });
   };
   const grip = small("grip", "Drag to move it, or use the arrow keys", null, "grip");

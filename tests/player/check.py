@@ -940,9 +940,17 @@ def panel_lists():
     press("audio.known.0", ".push")
     check("the ones from the start can come back", until(lambda: names() == ["Test voices", "JapanesePod101"]), names)
     js(f"above.root.querySelector('{record.format(2)} .grip').focus(), 0")
+    # The program answers late here, as it does on a slow computer.
+    js("socket.onmessage = event => window.setTimeout(() => receive(JSON.parse(event.data)), 700), 0")
     key("Up")
-    check("and move to the front", until(lambda: names() == voices() == ["JapanesePod101", "Test voices"]) and held() == "JapanesePod101", lambda: (names(), voices(), held()))
+    first = lambda: names() == ["JapanesePod101", "Test voices"] and held() == "JapanesePod101"
+    until(first)
     click(f"{record.format(1)} .handle")
+    is_open = lambda: js(f"above.root.querySelector('{record.format(1)}').classList.contains('open')")
+    check("and move to the front", until(is_open) and first(), lambda: (names(), held()))
+    until(lambda: not js("panel.waits"))
+    check("one that is opened meanwhile stays open", first() and is_open() and voices() == names(), lambda: (names(), voices(), held()))
+    js("socket.onmessage = event => receive(JSON.parse(event.data)), 0")
     press("audio.sources", ".record:nth-child(1) .foot .push")
     until(lambda: js("Boolean(panel.answer)"))
     click(".question .main")
