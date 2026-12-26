@@ -49,7 +49,7 @@ Rest the pointer on a subtitle to see the word under it, in any form: *went* fin
 
 ### Makes Anki cards
 
-`Ctrl+D` sends the word to [AnkiConnect](https://ankiweb.net/shared/info/2055492159), with the sentence, its audio, a picture or a clip of the scene, and the definitions you ticked. The markers are the ones you know from Yomitan.
+`Ctrl+D` sends the word to [AnkiConnect](https://ankiweb.net/shared/info/2055492159), with the sentence, its audio, a picture or a clip of the scene, and the definitions you ticked. The markers are the ones you know from Yomitan. A tag like `anime::{show}` files each card under the show it is from, and a show keeps the tag that it already has in Anki.
 
 ### Shows two subtitles
 
@@ -129,7 +129,7 @@ There is also a version for TVs, boxes and sticks with Android TV, Google TV or 
 
 1. Get [Nuvigo-AndroidTV.apk](https://github.com/delfostdev/nuvigo/releases/download/android-tv/Nuvigo-AndroidTV.apk) onto the TV. The easiest way is the app *Downloader* from the TV's store, which opens this address and installs the file. Android asks once whether Downloader may install apps.
 2. Choose your language and add dictionaries under *Study tools* in the app's settings, as on a Samsung TV.
-3. For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) the same way, open it once and allow what it asks for. Then switch on *Make cards* in *Study tools*.
+3. For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) the same way, open it once and allow what it asks for. Then switch on *Make cards* in *Study tools*. *Tag* below it can name the show, as in `anime::{show}`.
 
 It tells you when there is an update here. Fire TV sticks with Vega OS, like the 4K Select, cannot run Android apps. So far it has only been tried on a virtual TV. If something is off on yours, please open an [issue](https://github.com/delfostdev/nuvigo/issues).
 
@@ -149,7 +149,7 @@ The version for phones and tablets is made from [Nuvio's mobile app](https://git
 
 [Obtainium](https://github.com/ImranR98/Obtainium) and [Komi Store](https://komistore.app) are apps that install Nuvigo from here and keep it up to date. The file from GitHub fits nearly every phone, and the app tells you when there is a new one.
 
-For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) as well and switch on *Make cards*.
+For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/releases/latest) as well and switch on *Make cards*. *Tag* below it can name the show, as in `anime::{show}`.
 
 ### iPhone and iPad
 

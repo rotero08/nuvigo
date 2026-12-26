@@ -146,8 +146,8 @@ async function anki() {
   await sleep(4000);
   ok("anki: Nuvigo finds AnkiDroid", (await js(`${row}.about`)).startsWith("Hold OK"), await js(`${row}.about`));
   await js(`${row}.flip(); 0`);
-  await until("NuvigoTV.more().length === 4", 20, "the decks of AnkiDroid");
-  console.log("      decks and note types:", JSON.stringify(await js("NuvigoTV.more().slice(2).map((r) => r.values.map(([v]) => v))")));
+  await until("NuvigoTV.more().length === 5", 20, "the decks of AnkiDroid");
+  console.log("      decks, note types and tags:", JSON.stringify(await js("NuvigoTV.more().slice(2).map((r) => r.values.map(([v]) => v))")));
   await until("!document.getElementById('playerHtmlSubtitles').classList.contains('hidden')", 40, "the subtitle");
   await sleep(6000);
   press("DPAD_UP");
@@ -163,8 +163,23 @@ async function anki() {
     await sleep(3000);
   }
   ok("anki: the popup stays open", await js(OPEN));
+  // The video of this test has no name in Nuvio, so it gets one here.
+  await js(`NuvigoTV.set("ankiTag", "nuvigo::{show}"); Nuvigo.video({ id: "tt0000001", show: "tt0000001", title: "Test: One", film: true, season: null, episode: null, length: 62, end: null, sound: "" }); 0`);
+  press("DPAD_RIGHT");
+  await sleep(700);
+  await hold(900);
+  await until("document.querySelector('.nuvigo-said')", 25, "the word about the card").catch(() => {});
+  const tagged = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
+  picture("anki-tag");
+  ok("anki: a card can have the show in its tag", tagged.endsWith("Anki now · nuvigo::Test:_One"), tagged);
   press("DPAD_CENTER");
   await until(`!${OPEN}`, 5, "the video after a short OK");
+  // After a new start the page knows only the tags that AnkiDroid tells.
+  await play("srt");
+  await js(`NuvigoTV.set("anki", true); NuvigoTV.set("ankiTag", "nuvigo::{show}"); NuvigoTV.set("ankiShow", "TEST – one"); NuvigoTV.more(); 0`);
+  await until("NuvigoTV.more().length > 5", 20, "the tags of AnkiDroid");
+  const about = await js("NuvigoTV.more().at(-1).about");
+  ok("anki: the show keeps that tag, however it is written", about.includes("gets nuvigo::Test:_One."), about);
   adb("shell", "am", "force-stop", "com.ichi2.anki");
   adb("shell", "monkey", "-p", "com.ichi2.anki", "1");
   await sleep(8000);

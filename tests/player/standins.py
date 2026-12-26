@@ -87,6 +87,8 @@ class Anki:
             return 6
         if action == "deckNames":
             return ["Default", "Mining"]
+        if action == "getTags":
+            return ["shows", "shows::Test_video"]
         if action == "modelNames":
             return list(FIELDS)
         if action == "modelFieldNames":

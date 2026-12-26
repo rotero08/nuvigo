@@ -606,11 +606,25 @@ impl Describe<'_> {
         for (id, which, title, card) in [("word-cards", "term", "Word cards", &profile.term), ("kanji-cards", "kanji", "Kanji cards", &profile.kanji)] {
             page = page.group(id, title, self.card(&own(which), if which == "term" { "word" } else { "kanji" }, card));
         }
-        page.group(
+        let mut tags = vec![
+            common(Kind::Lines, "tags", "Tags")
+                .placeholder("nuvio")
+                .note("{show} in a tag becomes the name of what plays, as in anime::{show}. A show that has cards already keeps its tag.")
+                .checked(word)
+                .only_if(on),
+        ];
+        let show = self.facts.show.trim();
+        if !show.is_empty() && crate::tags::depend(&profile.tags) {
+            let made = crate::tags::fill(&profile.tags, crate::tags::Playing { show, episode: "", names: &c.shows, known: &self.facts.anki.tags });
+            let id = name(&["anki", "shows", show]);
+            let value = json!(c.shows.get(show).cloned().unwrap_or_default());
+            let text = self.valued(Kind::Text, Form::Same, &id, "Name of this show in the tags", Some(value), None);
+            tags.push(text.placeholder(show).note(format!("“{show}” gets {}. Write a shorter name here, and it is remembered.", made.join(", "))).only_if(on));
+        }
+        page.group("tags", "Tags", tags).group(
             "all-cards",
             "All cards",
             vec![
-                common(Kind::Lines, "tags", "Tags").placeholder("nuvio").checked(word).only_if(on),
                 Item { choices: Some(choices), ..common(Kind::Choice, "duplicates", "Allow duplicates") }.only_if(on),
                 common(Kind::Text, "newline", "Line breaks").note("What a line break in a subtitle becomes on the card.").code().only_if(on),
             ],

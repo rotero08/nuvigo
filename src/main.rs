@@ -26,6 +26,7 @@ mod quick;
 mod requests;
 mod settings;
 mod subtitles;
+mod tags;
 mod tracking;
 mod update;
 mod web;

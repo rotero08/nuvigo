@@ -919,7 +919,8 @@ const addCard = async (view, i, recording) => {
   try {
     const answer = await ask("add", { lookup: view.data.lookup, term: term ? i : null, kana: view.kana.has(i), definitions, selection: selection ? [selection] : [], recording });
     const name = term ? (view.kana.has(i) ? term.reading : term.expression) : view.data.kanji.character;
-    toast(answer.problems.length ? `Added ${name}, but ${answer.problems.join(". ")}` : `Added ${name}`, answer.problems.length ? "warning" : "info");
+    const tagged = answer.tags?.length ? `Added ${name} · ${answer.tags.join(", ")}` : `Added ${name}`;
+    toast(answer.problems.length ? `${tagged}, but ${answer.problems.join(". ")}` : tagged, answer.problems.length ? "warning" : "info");
     if (view.can && term) view.can.terms[i][view.kana.has(i) ? "kana" : "word"] = false;
     else if (view.can) view.can.kanji = false;
   } catch (error) {
@@ -959,6 +960,7 @@ const recordings = async (view, i, x, y, forCard) => {
       run: () => (forCard ? addCard(view, i, r) : tell("play", { recording: r })),
       stay: !forCard,
     })),
+    ...(forCard && view.can?.naming && view.can.tags.length ? [{ line: true }, { heading: view.can.tags.join(", ") }, { label: "Change the name in the tag", run: () => openSetting("anki", view.can.naming) }] : []),
     ...(url ? [{ line: true }, { label: `Look on ${new URL(url).hostname.replace(/^www\./, "")}`, run: () => tell("link", { url }) }] : []),
   ]);
 };
@@ -2377,6 +2379,12 @@ const openPage = (id, setting) => {
   const at = panel.about.pages.findIndex(p => p.id === from);
   const next = id ? reachable(goal?.node || panel.sheet)[0] : panel.finder.input.value ? panel.finder.input : panel.pages.children[at];
   (next || panel.node).focus({ preventScroll: !goal });
+};
+/** Opens the panel at one setting. */
+const openSetting = async (page, setting) => {
+  openPanel();
+  await refresh();
+  if (panel.about) openPage(page, setting);
 };
 /** One step out: of what is open inside of a page, of the page, and of the settings. */
 const goOut = () => {

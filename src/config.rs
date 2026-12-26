@@ -188,6 +188,9 @@ section!(Anki {
     api_key: String,
     profile: String,
     profiles: IndexMap<String, AnkiProfile>,
+    /// What a show is called in the tags, by the name that Nuvio has for it.
+    #[serde(default)]
+    shows: IndexMap<String, String>,
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

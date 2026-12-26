@@ -36,6 +36,8 @@ pub struct Facts {
     /// In the order of the settings, with the ones that are off.
     pub dictionaries: Vec<Installed>,
     pub anki: anki::Anki,
+    /// The show or film that plays, empty without one.
+    pub show: String,
     pub fonts: Arc<Vec<fonts::Font>>,
     /// The jobs that are under way.
     pub busy: Vec<String>,
@@ -119,6 +121,7 @@ impl App {
         Facts {
             dictionaries,
             anki: self.settings.anki.lock().unwrap().anki.clone(),
+            show: self.playing.lock().unwrap().show.clone(),
             fonts: self.settings.fonts.get().cloned().unwrap_or_default(),
             busy: self.settings.jobs.lock().unwrap().iter().map(|j| j.id.clone()).collect(),
             versions: self.versions(&config),
@@ -345,8 +348,8 @@ fn change(facts: &Facts, text: &str, item: &Item, value: &Value) -> Result<Strin
     match &item.form {
         Form::Same => {
             let place = edit::parts(&item.id)?;
-            if item.kind == Kind::Template && item.default.is_none() && value == "" {
-                // An empty field needs no line.
+            if (item.kind == Kind::Template || item.id.starts_with("anki.shows.")) && item.default.is_none() && value == "" {
+                // An empty field needs no line, and neither does a show without a name of its own.
                 edit.remove(&place)?;
             } else {
                 edit.set(&place, toml_value(value, edit::is_decimal(&place))?)?;
@@ -606,6 +609,23 @@ disabled = ["JMdict"]
             // A line that was not there before stays, without a value.
             assert_eq!(back.replace("skip-md5 = \"\"\n", ""), DEFAULT, "{}", item.id);
         }
+    }
+
+    #[test]
+    fn a_show_gets_a_name_for_its_tag() {
+        let own = DEFAULT.replace("tags = [\"nuvio\"]", "tags = [\"anime::{show}\"]");
+        let id = r#"anki.shows."Dr. STONE: New World""#;
+        let with = |text: &str, show: &str| Facts { show: show.into(), anki: anki::Anki { tags: vec!["anime::Dr.Stone".into()], ..Default::default() }, ..facts(text) };
+        let item = |facts: &Facts| items(facts).into_iter().find(|i| i.id == id);
+        assert!(item(&with(&own, "")).is_none() && item(&with(DEFAULT, "Dr. STONE: New World")).is_none());
+        let before = with(&own, "Dr. STONE: New World");
+        assert!(item(&before).unwrap().note.contains("gets anime::Dr.Stone."), "{:?}", item(&before));
+        let named = set(&before, &own, id, &json!("ドクターストーン")).unwrap();
+        assert!(parse(&named).unwrap().warnings.is_empty());
+        let after = with(&named, "Dr. STONE: New World");
+        assert!(item(&after).unwrap().note.contains("gets anime::ドクターストーン."), "{named}");
+        // Without a name it is as before.
+        assert!(parse(&set(&after, &named, id, &json!("")).unwrap()).unwrap().config.anki.shows.is_empty());
     }
 
     #[test]

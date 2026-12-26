@@ -47,6 +47,8 @@ CONFIG = """
 enabled = true
 url = "http://127.0.0.1:{anki}"
 profile = "test"
+[anki.profiles.test]
+tags = ["shows::{{show}}"]
 [anki.profiles.test.term]
 deck = "Mining"
 model = "Mining"
@@ -392,6 +394,8 @@ def lookup():
 
 
 def card():
+    # A video without a page of its own has no name. Nuvio gives it like this for all others.
+    js("playerControls({ title: 'Test: Video', episodeText: 'S1E2' }), 0")
     point(0)
     if nuvio.hands.real:
         (x, y), (to, _) = js("where('to eat')"), js("where('eat')")
@@ -424,6 +428,10 @@ def card():
         if name == "Video":
             check("which has a picture and sound", b"vide" in data and b"soun" in data, len(data))
     check("afterwards the button opens the card", until(lambda: js("view().can.terms[0].word === false")))
+    # Anki already has a tag for this show, which is written in another way.
+    tags = nuvio.anki.notes[-1]["tags"]
+    check("with the show in its tag", tags == ["shows::Test_video"], tags)
+    check("and the message says so", "shows::Test_video" in js("toasts.textContent"), lambda: js("toasts.textContent"))
 
 
 def kanji():

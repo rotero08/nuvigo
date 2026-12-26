@@ -73,6 +73,17 @@ impl Connection<'_> {
         self.ask("guiBrowse", json!({"query": query})).await.map(drop)
     }
 
+    /// The tags of a card about this moment. Without an answer about the tags that are there, they are made from the names alone.
+    pub async fn tags(&self, profile: &AnkiProfile, show: &str, episode: &str) -> Vec<String> {
+        let known = if crate::tags::depend(&profile.tags) && !show.is_empty() {
+            let answer = self.ask_within(Duration::from_secs(5), "getTags", json!({})).await;
+            answer.ok().and_then(|all| serde_json::from_value(all).ok()).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        crate::tags::fill(&profile.tags, crate::tags::Playing { show, episode, names: &self.settings.shows, known: &known })
+    }
+
     /// The name of the field Anki compares to find duplicates.
     pub async fn first_field(&self, model: &str) -> Result<String> {
         let names = self.ask("modelFieldNames", json!({"modelName": model})).await?;
@@ -80,7 +91,7 @@ impl Connection<'_> {
     }
 }
 
-pub fn note(profile: &AnkiProfile, model: &CardModel, fields: &BTreeMap<String, String>) -> Value {
+pub fn note(profile: &AnkiProfile, model: &CardModel, fields: &BTreeMap<String, String>, tags: &[String]) -> Value {
     let options = match profile.duplicates {
         Duplicates::Deny => json!({"allowDuplicate": false}),
         Duplicates::AllowOtherDeck => {
@@ -88,7 +99,7 @@ pub fn note(profile: &AnkiProfile, model: &CardModel, fields: &BTreeMap<String, 
         }
         Duplicates::Allow => json!({"allowDuplicate": true}),
     };
-    json!({"deckName": model.deck, "modelName": model.model, "fields": fields, "tags": profile.tags, "options": options})
+    json!({"deckName": model.deck, "modelName": model.model, "fields": fields, "tags": tags, "options": options})
 }
 
 fn explain(error: &str) -> String {

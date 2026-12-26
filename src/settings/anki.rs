@@ -16,6 +16,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Anki {
     pub decks: Vec<String>,
+    pub tags: Vec<String>,
     pub models: Vec<String>,
     /// The fields of note types, by name.
     pub fields: BTreeMap<String, Vec<String>>,
@@ -124,6 +125,8 @@ async fn ask(app: &App, settings: &config::Anki, models: &[String]) -> Result<An
     let mut anki = Anki { contact: Some(Contact::Works), ..Anki::default() };
     anki.decks = names("deckNames", json!({})).await?;
     anki.models = names("modelNames", json!({})).await?;
+    // Only a hint for the name of a show, so the page is there without them too.
+    anki.tags = names("getTags", json!({})).await.unwrap_or_default();
     for list in [&mut anki.decks, &mut anki.models] {
         list.sort_by_cached_key(|name| name.to_lowercase());
     }

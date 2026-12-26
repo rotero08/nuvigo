@@ -190,6 +190,10 @@ url = "http://127.0.0.1:8765"
 api-key = ""
 profile = "default"         # which of the profiles below to use
 
+# {show}, {episode} and {title} in a tag become what plays: "anime::{show}". A show whose tag is in Anki
+# already keeps that one, also if it is written a little differently. Another name for a show in its tag:
+#   [anki.shows]
+#   "Frieren: Beyond Journey's End" = "Frieren"
 [anki.profiles.default]
 tags = ["nuvio"]
 duplicates = "deny"         # "deny", "allow-other-deck" or "allow"

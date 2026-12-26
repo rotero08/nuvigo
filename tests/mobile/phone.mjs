@@ -177,7 +177,7 @@ async function anki() {
   const about = await js(`${row}.about`);
   ok("anki: Nuvigo finds AnkiDroid, and says nothing about a remote", !/Needs|moment|OK/.test(about), about);
   if (!(await js("Boolean(NuvigoTV.settings.anki)"))) await js(`${row}.flip(); 0`);
-  await until("NuvigoTV.more().length === 4", 20, "the decks of AnkiDroid");
+  await until("NuvigoTV.more().length === 5", 20, "the decks of AnkiDroid");
   await sleep(3000);
   await tap(await word());
   await until("document.querySelector('.nuvigo-card')", 8, "the button in the popup");
@@ -191,6 +191,20 @@ async function anki() {
     await sleep(3000);
   }
   ok("anki: the popup stays open", await js(OPEN));
+  await js(`NuvigoTV.set("ankiTag", "nuvigo::{show}"); 0`);
+  await tap(await middle("[...document.querySelectorAll('.nuvigo-word')].at(-1)"));
+  await until("document.querySelector('.nuvigo-card')", 8, "the button for the last word");
+  await tap(await middle("document.querySelector('.nuvigo-card')"));
+  await until("document.querySelector('.nuvigo-said')", 25, "the word about the card").catch(() => {});
+  const tagged = await js("document.querySelector('.nuvigo-said')?.textContent ?? ''");
+  picture("anki-tag");
+  ok("anki: a card can have the show in its tag, by its name in Nuvio", tagged.endsWith("Anki now · nuvigo::Test"), tagged);
+  // After a new start the page knows only the tags that AnkiDroid tells.
+  await play("srt");
+  await js(`NuvigoTV.set("anki", true); NuvigoTV.set("ankiTag", "nuvigo::{show}"); NuvigoTV.set("ankiShow", "TEST!"); NuvigoTV.more(); 0`);
+  await until("NuvigoTV.more().length > 5", 20, "the tags of AnkiDroid");
+  const said = await js("NuvigoTV.more().at(-1).about");
+  ok("anki: the show keeps that tag, however it is written", said.includes("gets nuvigo::Test."), said);
   adb("shell", "am", "force-stop", ANKI);
   adb("shell", "monkey", "-p", ANKI, "1");
   await sleep(6000);

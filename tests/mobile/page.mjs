@@ -24,7 +24,7 @@ const ok = (what, right, seen) => {
 const KOTLIN = `window.said = []; window.last = {}; window.cards = []; window.NuvigoApp = {
   tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); },
   ask(id, json) { const { address, headers } = JSON.parse(json); setTimeout(() => Nuvigo.asked(id, /made-up/.test(headers["x-api-key"] ?? headers["X-API-Key"] ?? headers.Authorization ?? "") ? { status: 200, body: JSON.stringify(/anilist/.test(address) ? { data: { Viewer: { name: "Aki" } } } : { username: "Aki", user: { username: "Aki" } }) } : { status: 401, body: "{}" })); },
-  anki(id, json) { const q = JSON.parse(json); cards.push(q); setTimeout(() => Nuvigo.answer(id, q.action === "state" ? { installed: true, allowed: true, decks: ["Mining"], notes: [{ name: "Mine", fields: ["Expression", "Meaning"] }] } : { added: true })); },
+  anki(id, json) { const q = JSON.parse(json); cards.push(q); setTimeout(() => Nuvigo.answer(id, q.action === "state" ? { installed: true, allowed: true, decks: ["Mining"], notes: [{ name: "Mine", fields: ["Expression", "Meaning"] }], tags: ["anime::Dr.Stone", "anime::Frieren", "drama::Hana"] } : { added: true })); },
 };`;
 const SCREENS = { landscape: [851, 393], portrait: [393, 851] };
 
@@ -84,6 +84,23 @@ const parts = {
       await tap(tv, `document.querySelector(".nuvigo-panel h2")`);
       ok("the title leads back", /Add dictionaries/.test(await text(tv, ".nuvigo-panel")));
       await tap(tv, `document.querySelector(".nuvigo-panel h2")`);
+
+      // The video before this has told which show it is. This window has none.
+      await tv.js(`NuvigoTV.set("anki", true); NuvigoTV.set("ankiShow", "Dr. STONE"); NuvigoTV.redraw(); 0`);
+      await tv.until(row("Tag"), 3, "the rows for Anki");
+      const tag = `${row("Tag")}.querySelector("select")`;
+      ok("the tag of cards is a list, with the tags that Anki has", (await tv.js(`[...${tag}.options].map((o) => o.text).join(" ")`)) === "nuvigo anime::{show} drama::{show} nuvigo::{show} {show}", await tv.js(`${tag}?.innerText`));
+      await tv.js(`{ const s = ${tag}; s.value = '"anime::{show}"'; s.onchange(); } 0`);
+      ok("and says what the last show gets", /“Dr\. STONE” gets anime::Dr\.Stone\. Tap for another name/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
+      await tap(tv, row("Name of this show"));
+      await sleep(500);
+      ok("a tap lists other names, where they can be seen", await tv.js(`(({ top, bottom }) => top > 0 && bottom <= innerHeight)(${row("Frieren")}.getBoundingClientRect())`), await tv.js(`${row("Frieren")}?.getBoundingClientRect().bottom`));
+      await tv.picture("tag-names");
+      await tap(tv, row("Dr._STONE"));
+      ok("and one of them is taken", /gets anime::Dr\._STONE\./.test(await text(tv, ".nuvigo-panel")) && !(await tv.js(`Boolean(${row("Frieren")})`)), await text(tv, ".nuvigo-panel"));
+      await tv.picture("tag");
+      ok("these rows are not about a remote either", !/remote|\bTV\b|\bOK\b/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
+      await tv.js(`NuvigoTV.set("anki", false); 0`);
 
       await tv.js(`said.length = 0; Nuvigo.key(10009, true, false); Nuvigo.key(10009, false, false); 0`);
       ok("Back closes the first page", await state(tv, "!s.open"));
@@ -150,11 +167,13 @@ const parts = {
       ok("a finger that moves along the line goes from word to word", other !== "食べられなかった" && other, other);
       await touch("up", [line[1] - 0.02, line[2]]);
       ok("and it stays open", await tv.js("NuvigoTV.state.open"));
-      await tv.js(`NuvigoTV.set("anki", true); 0`);
+      await tv.js(`NuvigoTV.set("anki", true); NuvigoTV.set("ankiTag", "anime::{show}"); Nuvigo.video({ id: "tt0000001:1:1", show: "tt0000001", title: "Frieren: Beyond Journey's End", film: false, season: 1, episode: 1, length: 1440, end: null, sound: "ja" }); 0`);
       await press([line[0] + 0.02, line[2]]);
       await press(await at(`document.querySelector(".nuvigo-popup .nuvigo-card")`));
       await sleep(300);
       ok("the button makes a card", /in Anki now/.test(await text(tv, ".nuvigo-said")) && (await tv.js(`cards.filter((q) => q.action === "add").length`)) === 1, await text(tv, ".nuvigo-said"));
+      ok("with the show in its tag", (await tv.js(`cards.find((q) => q.action === "add").tag`)) === "anime::Frieren" && /· anime::Frieren$/.test(await text(tv, ".nuvigo-said")), await tv.js("cards"));
+      ok("and the settings, a page of their own, know that show", (await tv.js(`JSON.parse(localStorage.getItem("nuvigo.study")).ankiShow`)) === "Frieren: Beyond Journey's End");
       await tv.picture("card");
       await tv.js("said.length = 0; 0");
       await press([0.05, 0.1]);

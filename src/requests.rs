@@ -289,9 +289,13 @@ async fn check(app: &Arc<App>, r: &Value) -> Result<Value> {
         for value in fields.values_mut().filter(|v| v.len() > 20_000) {
             *value = "…".into();
         }
-        notes.push(anki::note(&profile, &model, &fields));
+        notes.push(anki::note(&profile, &model, &fields, &[]));
     }
-    let can = connection.can_add(notes).await?;
+    let (can, tags) = tokio::join!(connection.can_add(notes), connection.tags(&profile, &lookup.moment.show, &lookup.moment.episode));
+    let can = can?;
+    // Where the user gives this show a name of its own.
+    let show = lookup.moment.show.trim();
+    let naming = (!show.is_empty() && crate::tags::depend(&profile.tags)).then(|| crate::edit::name(&["anki", "shows", show]));
     let mut terms = vec![json!({"word": false, "kana": false}); lookup.found.terms.len()];
     let mut kanji = Value::Null;
     for ((term, kana), ok) in kinds.into_iter().zip(can) {
@@ -300,7 +304,7 @@ async fn check(app: &Arc<App>, r: &Value) -> Result<Value> {
             None => kanji = ok.into(),
         }
     }
-    Ok(json!({"terms": terms, "kanji": kanji}))
+    Ok(json!({"terms": terms, "kanji": kanji, "tags": tags, "naming": naming}))
 }
 
 async fn add(app: &Arc<App>, r: &Value) -> Result<Value> {
@@ -326,9 +330,9 @@ async fn add(app: &Arc<App>, r: &Value) -> Result<Value> {
     let (draft, model) = request.draft(app, &profile, &moment)?;
     let connection = Connection { http: &app.http, settings: &settings };
     let mut fields = without_captures(&draft);
-    if !connection.can_add(vec![anki::note(&profile, &model, &fields)]).await?.first().copied().unwrap_or(false) {
+    if !connection.can_add(vec![anki::note(&profile, &model, &fields, &[])]).await?.first().copied().unwrap_or(false) {
         // Adding it gives the reason.
-        connection.add(anki::note(&profile, &model, &fields)).await?;
+        connection.add(anki::note(&profile, &model, &fields, &[])).await?;
         return Ok(json!({"problems": []}));
     }
 
@@ -368,8 +372,9 @@ async fn add(app: &Arc<App>, r: &Value) -> Result<Value> {
             connection.store(&picture.name, &data).await?;
         }
     }
-    let id = connection.add(anki::note(&profile, &model, &fields)).await?;
-    Ok(json!({"note": id, "problems": problems}))
+    let tags = connection.tags(&profile, &moment.show, &moment.episode).await;
+    let id = connection.add(anki::note(&profile, &model, &fields, &tags)).await?;
+    Ok(json!({"note": id, "problems": problems, "tags": tags}))
 }
 
 /// A file made for a card, or one that is kept.

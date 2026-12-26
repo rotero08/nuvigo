@@ -41,7 +41,17 @@ internal class StudyAnki(private val context: Context) {
         rows("models", "name", "field_names") {
             notes.put(JSONObject().put("name", it.getString(0)).put("fields", JSONArray(it.getString(1).split(BETWEEN))))
         }
-        return answer.put("decks", decks).put("notes", notes)
+        // Only a hint for the name of a show, so cards can be made without them.
+        return answer.put("decks", decks).put("notes", notes).put("tags", runCatching { tags() }.getOrDefault(JSONArray()))
+    }
+
+    /** All tags that notes have. AnkiDroid has no list of them for other apps. */
+    private fun tags(): JSONArray {
+        val found = sortedSetOf<String>()
+        resolver.query(uri("notes_v2"), arrayOf("tags"), "tags != ?", arrayOf(""), null)?.use {
+            while (it.moveToNext()) it.getString(0).split(' ').filterTo(found, String::isNotEmpty)
+        }
+        return JSONArray(found)
     }
 
     /** Android asks the user. The page looks at the state again afterwards. */
@@ -53,7 +63,7 @@ internal class StudyAnki(private val context: Context) {
         return JSONObject()
     }
 
-    /** `fields` has a text for each field of the note type, by its name. */
+    /** `fields` has a text for each field of the note type, by its name. `tag` can be empty. */
     private fun add(ask: JSONObject): JSONObject {
         if (!installed()) error("AnkiDroid is not installed")
         if (!allowed()) error("AnkiDroid does not let Nuvigo in yet")
@@ -68,7 +78,7 @@ internal class StudyAnki(private val context: Context) {
         val made = resolver.insert(uri("notes"), ContentValues().apply {
             put("mid", model)
             put("flds", texts.joinToString(BETWEEN))
-            put("tags", "nuvigo")
+            put("tags", ask.getString("tag"))
         }) ?: error("AnkiDroid did not take the card")
         // A new card is in the deck of its note type, and has to be moved.
         val cards = Uri.withAppendedPath(made, "cards")

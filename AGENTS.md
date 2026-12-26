@@ -135,6 +135,7 @@ What a TV does and the stand-in may not show:
 `android/` makes Nuvigo for Android TV and Fire TV out of Nuvio's Android TV app (NuvioMedia/NuvioTV, Kotlin). Our part of it is a transparent web page over the player with the study tools of `tv/app/`, so a change there changes both versions.
 
 - `android/app/stage.js` plays the Nuvio that those tools know. `second.js` and `anki.js` are for Android only.
+- The tag of a card can name the show. `anki.js` finds that name by the rules of `src/tags.rs`, so a change belongs into both.
 - `android/tv/kotlin/` owns the page. `Study.kt` decides at once which keys are for it, `StudyOverlay.kt` tells it about the video, `StudyLines.kt` keeps the lines of every subtitle track, and `StudyAnki.kt` talks to AnkiDroid.
 - `android/tv/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version. The clone is wherever `android/build.py tv FOLDER` has put it.
 
