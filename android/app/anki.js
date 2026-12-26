@@ -179,6 +179,7 @@
   // computers has a list of the same kind (WORD in src/settings/anki.rs).
   const FIELDS = {
     "": /^is.*card$|picture|image|screenshot|video|^(sent|context|line|例文).*(audio|sound|furigana|reading|kana$|transl|meaning|eng|def|音声|読み)/,
+    title: /^(source|title|show|miscinfo|document|documenttitle)$/, // what plays
     audio: /audio|sound|音声|発音/, // the recording of the word
     furigana: /furigana/,
     reading: /reading|kana|読み/,
@@ -246,6 +247,11 @@
 
   // On phones a button can ask for the word in kana.
   const written = (view) => (view.asKana && view.reading) || view.word;
+  /** "Frieren S1E2", or the name of a film. */
+  function playing() {
+    const { title = "", season, episode } = study.watching() ?? {};
+    return study.escape(`${title}${episode ? ` S${season ?? 1}E${episode}` : ""}`);
+  }
 
   /** What a card of one of the entries of the marked word can have. */
   function texts(view) {
@@ -257,19 +263,20 @@
     const piece = view === token.entries[0] ? "" : [view.word, view.reading].find((text) => text && token.text.startsWith(text));
     const end = piece ? start + piece.length : token.end;
     const sentence = `${html(line.text.slice(0, start))}<b>${html(line.text.slice(start, end))}</b>${html(line.text.slice(end))}`.replace(/\n/g, "<br>");
-    if (view.names) return { word: view.word, furigana: furigana(view.word, view.names[0].reading), reading: view.names[0].reading, meaning: view.names.map((n) => html(n.kind)).join(", "), sentence };
+    const both = { sentence, title: playing() };
+    if (view.names) return { ...both, word: view.word, furigana: furigana(view.word, view.names[0].reading), reading: view.names[0].reading, meaning: view.names.map((n) => html(n.kind)).join(", ") };
     const most = study.settings.meanings;
     const kind = study.language().spaced && view.kind ? `<i>${html(view.kind)}</i>` : "";
     const meaning = kind + view.parts
       .map((part) => `<ul>${part.senses.slice(0, most).map((sense) => `<li>${html(sense.meaning.join("; "))}</li>`).join("")}</ul>`)
       .join("");
     return {
+      ...both,
       word: written(view),
       furigana: view.asKana || study.language().spaced ? written(view) : furigana(view.word, view.reading),
       // Where words have no reading, the kind is worth knowing: "noun, feminine".
       reading: view.reading || (study.language().spaced ? "" : view.word),
       meaning,
-      sentence,
       pitch: view.pitch.map((p) => `[${p}]`).join(" "),
       frequency: view.frequencies.map((f) => `${html(f.list)} ${f.number}`).join(", "),
       sort: middle(view.frequencies),

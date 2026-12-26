@@ -90,8 +90,8 @@ const parts = {
     const first = await check.see("up pauses and shows the first word", (s) => s.open && s.tv === "PAUSED" && !s.controls && s.word === "困っている" && s.popup.includes("困る"));
     check.ok("the popup has the meaning and how common the word is", /to be troubled/.test(first.popup) && /Everyday\s*400/.test(first.popup), first.popup);
     check.ok("the popup is above the line and fits", above(first) && !first.scrolls, first);
-    const pitch = await tv.js(`[...document.querySelectorAll(".nuvigo-popup .reading i")].map((n) => n.textContent + (n.classList.contains("high") ? "+" : "") + (n.classList.contains("drop") ? "!" : "")).join(" ")`);
-    check.ok("the reading shows its accent", pitch === "こ ま+! る", pitch);
+    const pitch = await tv.js(`[...document.querySelectorAll(".nuvigo-popup .reading > *")].map((n) => n.textContent + (n.classList.contains("high") ? "+" : "") + (n.classList.contains("drop") ? "!" : "")).join(" ")`);
+    check.ok("the reading shows its accent", pitch === "こ ま+! る 2", pitch);
 
     const seen = [];
     for (let i = 0; i < 5; i++) {

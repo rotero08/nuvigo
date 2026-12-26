@@ -36,13 +36,6 @@
   const chip = (html, kind = "") => `<span class="chip ${kind}">${html}</span>`;
   const tongue = () => `lang="${study.language().tag}"`;
 
-  /** Kana with a line over the high part, a step where the voice falls, and the number of that place. */
-  function accent(reading, position) {
-    const mora = reading.match(/[^ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ][ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ]*/g) ?? [reading];
-    const high = (i) => (position === 0 ? i > 0 || mora.length === 1 : position === 1 ? i === 0 : i > 0 && i < position);
-    return `${mora.map((m, i) => `<i class="${high(i) ? "high" : ""}${i === position - 1 ? " drop" : ""}">${escape(m)}</i>`).join("")}<sup>${position}</sup>`;
-  }
-
   /** What one dictionary says. `before` is the kind of word that stands above it already. */
   function definition(part, view, before) {
     const senses = part.senses.slice(0, study.settings.meanings);
@@ -92,8 +85,8 @@
       return `<article class="entry">${head("", view.word)}<div class="definition"><div class="head">${chip(escape(view.from), "dictionary")}</div><ol class="gloss one">${list}</ol></div></article>`;
     }
     const { reading, word } = view;
-    const often = view.frequencies.map((f) => chip(`<b>${escape(f.list)}</b> ${f.number.toLocaleString("en-US")}`, "frequency"));
-    const said = view.pitch.map((position) => chip(accent(reading || word, position), "pitch"));
+    const often = view.frequencies.map((f) => chip(`${escape(f.list)} <b>${f.number.toLocaleString("en-US")}</b>`, "frequency"));
+    const said = view.accents.map(({ list, positions }) => chip([escape(list), ...positions.map((position) => `<span class="accent">${study.accent(reading || word, position)}</span>`)].join(" "), "pitch"));
     let before = "";
     const definitions = view.parts.map((part) => {
       const html = definition(part, view, before);

@@ -129,7 +129,7 @@
         if (!other) return;
         return study.changeDictionaries((all) => all.map((x) => (x.key === d.key ? all.find((y) => y.key === other.key) : x.key === other.key ? all.find((y) => y.key === d.key) : x)));
       };
-      const first = { words: "The first one is at the top of the popup", names: "Only the first one is used", frequency: "The first one is shown first", pitch: "The first one that has the word is used" }[d.kind];
+      const first = { words: "The first one is at the top of the popup", names: "Only the first one is used", frequency: "The first one is shown first", pitch: study.phone ? "The first one is shown first" : "The first one that has the word is used" }[d.kind];
       const rows = [{ info: d.title, about: `${describe(d)}, ${(d.bytes / 1e6).toFixed(1)} MB` }, { id: "on", title: "Use it", flip: () => study.changeDictionaries((all) => all.map((x) => (x.key === d.key ? { ...x, on: !x.on } : x))), on: d.on }];
       if (same.length > 1) {
         rows.push({ id: "up", title: "Move up", about: first, value: `${at + 1} of ${same.length}`, act: move(-1) }, { id: "down", title: "Move down", value: `${at + 1} of ${same.length}`, act: move(1) });

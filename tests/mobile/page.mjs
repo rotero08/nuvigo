@@ -195,6 +195,11 @@ const parts = {
       ok("the popup is in the middle, at the other end of the picture", Math.abs(first.left + first.right - 1) < 0.01 && first.top < 0.05, first);
       ok("and the line stays free", first.bottom < below.top, [first, below]);
       ok("this word is not in Anki", !(await tv.js(`${tool("card")}.dataset.now`)));
+      const labels = await tv.js(`[...document.querySelectorAll(".entry:first-child .chips .chip")].map((n) => [n.textContent, n.getBoundingClientRect().height])`);
+      ok("its labels have one height, the accent too", labels.length === 4 && labels.every(([, height]) => Math.abs(height - labels[0][1]) < 0.1), labels);
+      const accent = await tv.js(`[...document.querySelectorAll(".pitch i")].map((n) => n.textContent + (n.matches(".high") ? "+" : "") + (n.matches(".drop") ? "!" : "")).join(" ")`);
+      ok("which has a line over the high part, up to the fall", accent === "こ ま+! る こ+! ま る", accent);
+      ok("each dictionary for the accent has a label with its name", labels.slice(2).map(([text]) => text).join() === "Accents こまる 2,Accents B こまる 1", labels);
       await press(await spot("人"));
       await tv.until(`${tool("card")}.dataset.now === "known"`, 3, "that the word is known").catch(() => {});
       ok("one that Anki has shows it", (await tv.js(`${tool("card")}.dataset.now`)) === "known" && (await words()).startsWith("人"), await words());
@@ -341,12 +346,12 @@ const parts = {
       await does("kana");
 
       // Changing it first, in the window of the settings
-      await tv.js(`notes[0].fields.push("ExpressionAudio", "Hint"); NuvigoTV.lookAtAnki().then(() => (window.looked = true)); 0`);
+      await tv.js(`notes[0].fields.push("ExpressionAudio", "Hint", "MiscInfo"); NuvigoTV.lookAtAnki().then(() => (window.looked = true)); 0`);
       await tv.until("window.looked", 3, "the other note type");
       await does("edit");
       await tv.until(`said.some(([name]) => name === "card")`, 5, "the card").catch(() => {});
       const [draft] = await heard("card");
-      ok("the pencil hands the card over", draft?.fields.Expression === "困る" && draft.sound?.field === "ExpressionAudio" && draft.tag === "anime::Frieren" && draft.deck === "Mining" && (await now("edit")) === "", draft && { ...draft, sound: draft.sound?.field });
+      ok("the pencil hands the card over", draft?.fields.Expression === "困る" && draft.fields.MiscInfo === "Frieren: Beyond Journey's End S1E1" && draft.sound?.field === "ExpressionAudio" && draft.tag === "anime::Frieren" && draft.deck === "Mining" && (await now("edit")) === "", draft && { ...draft, sound: draft.sound?.field });
       const window = await open("?page=main", "portrait");
       try {
         await window.js(`NuvigoTV.set("ankiTag", "anime::{show}"); Nuvigo.card(${JSON.stringify(draft)}); 0`);

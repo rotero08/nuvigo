@@ -8,7 +8,7 @@ import path from "node:path";
 
 export const LINES = ["食べられなかったので、お腹が空いた", "魔王を倒すまでは、国に帰れない", "涼宮さん、放課後ちょっといいかな"];
 export const ENGLISH = ["I could not eat, so I am hungry", "I cannot go home until I beat the demon king", "Do you have a moment after school?"];
-const LONG = 20; // seconds of each line
+export const LONG = 20; // seconds from one line to the next
 const work = mkdtempSync(path.join(tmpdir(), "nuvigo-android-"));
 const out = path.resolve("out");
 mkdirSync(out, { recursive: true });

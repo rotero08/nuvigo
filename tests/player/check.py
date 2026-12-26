@@ -373,6 +373,10 @@ def controls():
 
 def lookup():
     check("pointing at a word opens the popup", point(0) and js("view().name") == "食べる", lambda: js("view()?.name"))
+    labels = js("[...popup.node.querySelectorAll('.chips .chip')].map(n => [n.className, n.textContent, n.getBoundingClientRect().height])")
+    check("its labels have one height, the accent too", len(labels) > 1 and labels[-1][:2] == ["chip pitch", "First たべる 2"] and max(h for *_, h in labels) - min(h for *_, h in labels) < 0.1, labels)
+    accent = js("[...popup.node.querySelectorAll('.accent span')].map(n => n.textContent + (n.matches('.high') ? '+' : '') + (n.matches('.drop') ? '!' : ''))")
+    check("which has a line over the high part, up to the fall", accent == ["た", "べ+!", "る"], accent)
     picture("popup")
     go("letter(11)")
     check("another word takes its place", until(lambda: js("view()?.name") == "困る"), lambda: js("view()?.name"))

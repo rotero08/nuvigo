@@ -6,14 +6,16 @@
 // The part "anki" installs the real AnkiDroid from the file ANKI, and works in a new collection of its own, which it
 // reads afterwards with Python.
 import { execFileSync } from "node:child_process";
-import { ENGLISH, LINES, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "../android/device.mjs";
+import { ENGLISH, LINES, LONG, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "../android/device.mjs";
 
 const APP = "com.nuvigo.app.debug";
 const ENTRY = `${APP}/com.nuvio.app.nuvigo.StudyCheckActivity`;
 const OPEN = "Boolean(NuvigoTV.state.open)";
 const LINE = "document.getElementById('playerHtmlSubtitles')";
 const ENTRY_SHOWN = "document.querySelector('.nuvigo-popup:not(.empty) .expression')";
-const PAUSED = "NuvioRouteChunks.getRegistered('player').PlayerScreen.getPlaybackControlPaused()";
+const PLAYER = "NuvioRouteChunks.getRegistered('player').PlayerScreen";
+const PAUSED = `${PLAYER}.getPlaybackControlPaused()`;
+const TIME = `${PLAYER}.getPlaybackCurrentSeconds()`;
 
 const start = (url) => {
   adb("shell", "am", "force-stop", APP);
@@ -84,8 +86,11 @@ async function over(seconds = 15) {
   await connectTo(APP);
   return true;
 }
-/** The first word of the line. */
-const word = () => js(`(() => { const r = document.createRange(); r.selectNodeContents(${LINE}.querySelector(".player-html-subtitle-glyphs")); const b = r.getBoundingClientRect(); return [(b.left + 20) / innerWidth, (b.top + b.height / 2) / innerHeight]; })()`);
+/** The first word of the line. One that ends soon is gone before a finger is there, so then it is the next line's. */
+const word = async () => {
+  await until(`${LINE}.querySelector(".player-html-subtitle-glyphs") && (${TIME} + LONG - 1) % LONG < LONG - 6`.replaceAll("LONG", LONG), 12, "a line that stays for a while");
+  return js(`(() => { const r = document.createRange(); r.selectNodeContents(${LINE}.querySelector(".player-html-subtitle-glyphs")); const b = r.getBoundingClientRect(); return [(b.left + 20) / innerWidth, (b.top + b.height / 2) / innerHeight]; })()`);
+};
 const shown = () => {
   adb("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
   return [...adb("shell", "cat", "/sdcard/nuvigo.xml").matchAll(/ (?:text|content-desc)="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map(([, text, ...at]) => ({ text, at: at.map(Number) }));
@@ -161,7 +166,7 @@ async function fingers() {
   await play("srt");
   await js("NuvigoTV.set('size', 'large'); 0");
   await sleep(4000);
-  await tap(await middle(`document.querySelector("#playerHtmlSubtitles .player-html-subtitle-glyphs")`));
+  await tap(await word());
   await until(ENTRY_SHOWN, 5, "the popup");
   // The word of this line with the longest text.
   let longest = [0];

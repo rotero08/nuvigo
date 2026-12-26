@@ -559,13 +559,16 @@
       );
     }
 
-    async accent(word) {
+    /** What the accent dictionaries say, in the user's order. A TV shows one accent, so the first that has the word is enough. */
+    async accents(word) {
+      const all = [];
       for (const d of this.using.pitch) {
         await d.lines.load(d.lines.where(word.expression));
         const found = about(d.lines.find(word.expression), word.expression, word.reading);
-        if (found) return found[1].split(" ").map(Number);
+        if (found) all.push({ list: d.id, positions: found[1].split(" ").map(Number) });
+        if (found && !study.phone) break;
       }
-      return [];
+      return all;
     }
 
     async view(word) {
@@ -579,7 +582,7 @@
         const reading = found.find((f) => f?.reading)?.reading ?? "";
         word = { ...word, reading: reading || word.expression };
       }
-      const [numbers, pitch] = await Promise.all([this.numbers(word), this.accent(word)]);
+      const [numbers, accents] = await Promise.all([this.numbers(word), this.accents(word)]);
       // It is in kana in the line, and that is also how it is usually written.
       const both = numbers.filter((n) => n.kana && !n.highest);
       const kana = Boolean(word.kana) && KANJI.test(word.expression) && both.length > 0 && both.every((n) => !n.plain || n.kana < n.plain);
@@ -592,7 +595,8 @@
         note: own.senses[0]?.note ?? "",
         parts,
         frequencies: numbers.map((n) => ({ list: n.list, number: (word.kana && n.kana) || n.plain || n.kana })).filter((f) => f.number),
-        pitch,
+        accents,
+        pitch: accents[0]?.positions ?? [],
         trace: [...(word.said ?? []), ...word.trace.map((t) => this.forms.names[t])],
       };
     }

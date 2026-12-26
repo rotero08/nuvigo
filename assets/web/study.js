@@ -803,11 +803,11 @@ const makeEntry = (view, term, i) => {
   if (p["show-frequencies"]) {
     const by = new Map();
     for (const f of term.frequencies) by.set(f.title, [...(by.get(f.title) || []), f.text]);
-    for (const [title, values] of by) chips.push(chip("frequency", null, el("b", { textContent: title }), ` ${values.join(", ")}`));
+    for (const [title, values] of by) chips.push(chip("frequency", null, `${title} `, el("b", { textContent: values.join(", ") })));
   }
   if (p["show-pitch"]) {
     for (const pitch of term.pitches) {
-      chips.push(chip("pitch", null, el("b", { textContent: pitch.title }), pitch.accents.map(a => [" ", accent(pitch.mora, a)])));
+      chips.push(chip("pitch", null, pitch.title, pitch.accents.map(a => [" ", accent(pitch.mora, a)])));
     }
   }
   return el("article", { className: "entry", data: { entry: i } },
@@ -824,14 +824,14 @@ const makeEntry = (view, term, i) => {
     term.definitions.map((d, n) => makeDefinition(term, d, n)));
 };
 
-/** Kana with a line over the high part, and the position the pitch falls at. */
+/** Kana with a line over the high part, and the number of the one after which the voice falls. */
 const accent = (mora, { position, nasal, devoice }) => el("span", { className: "accent", lang: learned() },
   mora.map((m, i) => {
     const high = position === 0 ? i > 0 : position === 1 ? i === 0 : i > 0 && i < position;
     const classes = [high && "high", position > 0 && i === position - 1 && "drop", nasal.includes(i + 1) && "nasal", devoice.includes(i + 1) && "devoice"];
     return el("span", { className: classes.filter(Boolean).join(" "), textContent: m });
   }),
-  el("sup", { textContent: position }));
+  el("i", { textContent: ` ${position}` }));
 
 const makeDefinition = (term, d, n) => {
   const p = config.popup;
@@ -852,13 +852,13 @@ const makeKanji = (view, kanji) => el("article", { className: "entry kanji", dat
   el("header", {},
     el("div", { className: "character", lang: learned(), textContent: kanji.character }),
     el("div", { className: "tools" }, tool("add", "add", "Add to Anki", { hidden: true }))),
-  kanji.frequencies.length > 0 && el("div", { className: "chips" }, kanji.frequencies.map(f => chip("frequency", null, el("b", { textContent: f.title }), ` ${f.text}`))),
+  kanji.frequencies.length > 0 && el("div", { className: "chips" }, kanji.frequencies.map(f => chip("frequency", null, `${f.title} `, el("b", { textContent: f.text })))),
   kanji.entries.map(e => el("div", { className: "kanji-info" },
     el("div", { className: "head" }, e.tags.map(t => chip("tag", t.notes, t.name)), chip("dictionary", null, e.title)),
     e.onyomi.length > 0 && el("div", { className: "readings", lang: learned() }, el("b", { textContent: "On " }), e.onyomi.join("、")),
     e.kunyomi.length > 0 && el("div", { className: "readings", lang: learned() }, el("b", { textContent: "Kun " }), e.kunyomi.join("、")),
     e.meanings.length > 0 && el("ol", { className: "meanings" }, e.meanings.map(m => el("li", { textContent: m }))),
-    e.stats.length > 0 && el("div", { className: "stats" }, e.stats.filter(s => s.value).map(s => chip("tag", s.notes, el("b", { textContent: `${s.notes || s.name} ` }), s.value))))));
+    e.stats.length > 0 && el("div", { className: "stats" }, e.stats.filter(s => s.value).map(s => chip("tag", s.notes, `${s.notes || s.name} `, el("b", { textContent: s.value })))))));
 
 const select = (view, index, scroll = true) => {
   if (!view.entries.length) return;

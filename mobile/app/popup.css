@@ -36,13 +36,12 @@
 @keyframes nuvigo-in { from { opacity: 0; } }
 
 .nuvigo-phone .nuvigo-popup .conjugation { margin-top: calc(4 * var(--u)); font-size: calc(22 * var(--u)); color: var(--muted); }
-.nuvigo-phone .nuvigo-popup .chips { justify-content: flex-start; margin-top: calc(10 * var(--u)); padding: 0; }
-.nuvigo-phone .nuvigo-popup .chip { font-size: calc(20 * var(--u)); }
+.nuvigo-phone .nuvigo-popup .chips { align-items: center; justify-content: flex-start; margin-top: calc(10 * var(--u)); padding: 0; }
+.nuvigo-phone .nuvigo-popup .chip { font-size: calc(20 * var(--u)); line-height: 1.7; }
 .nuvigo-phone .nuvigo-popup .chip.pitch { color: var(--pitch); }
-.nuvigo-phone .nuvigo-popup .pitch i { font-style: normal; }
-.nuvigo-phone .nuvigo-popup .pitch .high { border-top: 2px solid currentColor; }
-.nuvigo-phone .nuvigo-popup .pitch .drop { border-right: 2px solid currentColor; }
-.nuvigo-phone .nuvigo-popup .pitch sup { margin-left: .25em; font-size: .78em; line-height: 1; opacity: .8; }
+.nuvigo-phone .nuvigo-popup .accent { margin-left: .2em; }
+.nuvigo-phone .nuvigo-popup .accent i { font-weight: 500; }
+.nuvigo-phone .nuvigo-popup .accent small { font-size: 1em; opacity: .8; }
 
 .nuvigo-phone .nuvigo-popup .definition { margin-top: calc(12 * var(--u)); }
 .nuvigo-phone .nuvigo-popup .head { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8 * var(--u)); margin: 0 calc(-22 * var(--u)) 0 calc(-28 * var(--u)); padding: calc(5 * var(--u)) calc(22 * var(--u)) calc(5 * var(--u)) calc(28 * var(--u)); }

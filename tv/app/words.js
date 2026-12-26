@@ -416,22 +416,17 @@
 
   const SMALL_KANA = /[ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ]/;
 
-  /** The reading with its accent: a line over the high part, and a step where the voice falls. */
-  function accent(reading, position) {
+  /** Kana with a line over the high part, a short hook where the voice falls, and the number of that place, as dictionaries print it. */
+  const accent = (study.accent = (reading, position) => {
     const mora = [];
     for (const c of reading) {
       if (SMALL_KANA.test(c) && mora.length) mora[mora.length - 1] += c;
       else mora.push(c);
     }
     const high = (i) => (position === 0 ? i > 0 : position === 1 ? i === 0 : i > 0 && i < position);
-    const drop = (i) => position > 0 && i === position - 1;
-    return mora
-      .map((m, i) => {
-        const names = [high(i) || (mora.length === 1 && position === 0) ? "high" : "", drop(i) ? "drop" : "", i && high(i) && !high(i - 1) ? "rise" : ""].filter(Boolean).join(" ");
-        return `<i${names ? ` class="${names}"` : ""}>${escape(m)}</i>`;
-      })
-      .join("");
-  }
+    const kana = mora.map((m, i) => `<i${high(i) ? ` class="high${i === position - 1 ? " drop" : ""}"` : ""}>${escape(m)}</i>`);
+    return `${kana.join("")} <small>${position}</small>`;
+  });
 
   /** As many translations as fit into a line. */
   function brief(meaning, most) {
