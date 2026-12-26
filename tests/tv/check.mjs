@@ -92,6 +92,9 @@ const parts = {
     check.ok("the popup is above the line and fits", above(first) && !first.scrolls, first);
     const pitch = await tv.js(`[...document.querySelectorAll(".nuvigo-popup .reading > *")].map((n) => n.textContent + (n.classList.contains("high") ? "+" : "") + (n.classList.contains("drop") ? "!" : "")).join(" ")`);
     check.ok("the reading shows its accent", pitch === "こ ま+! る 2", pitch);
+    const line = await tv.js(`["top", "left", "borderTopWidth"].map((name) => parseFloat(getComputedStyle(document.querySelector(".nuvigo-popup .reading i.high"), "::before")[name]))`);
+    check.ok("with a line above the high part", line[0] < 0 && line[1] === 0 && line[2] > 0, line);
+    await tv.picture("word");
 
     const seen = [];
     for (let i = 0; i < 5; i++) {
@@ -592,7 +595,13 @@ const parts = {
     check.ok("OK changes a setting, which is kept", kept === false, kept);
     await check.keys("right");
     check.ok("right does as well", (await tv.js(`NuvigoTV.settings.skip`)) === true);
-    if (PICTURES) await tv.picture("panel");
+    await tv.picture("panel");
+    const place = () => tv.js(`(() => { const [panel, row] = [".nuvigo-panel", ".nuvigo-panel .nuvigo-row.on"].map((n) => document.querySelector(n).getBoundingClientRect()); return [panel.top, innerWidth - panel.right, innerHeight - panel.bottom, row.top, innerHeight - row.bottom].map(Math.round); })()`);
+    const right = (seen) => seen.slice(0, 3).join() === "0,0,0" && seen[3] >= 0 && seen[4] >= 0;
+    check.ok("it stays at the right edge", right(await place()), await place());
+    await check.keys("up up up up up up");
+    check.ok("also with the last rows, which it scrolls to", right(await place()) && (await tv.js(`document.querySelector(".nuvigo-panel").scrollTop`)) > 0, await place());
+    await check.keys("down down down down down down");
     await check.keys("up up up ok");
     const title = () => tv.js(`document.querySelector(".nuvigo-panel h2")?.textContent`);
     check.ok("the dictionaries have their own page", (await title()) === "Dictionaries", await title());

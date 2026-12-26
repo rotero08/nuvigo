@@ -386,9 +386,11 @@
         })
         .join("");
     if (phone) return study.panelDrawn(panel.node, panel.rows, view.page);
-    const row = panel.node.querySelector(".nuvigo-row.on");
-    if (panel.at) row?.scrollIntoView({ block: "nearest" });
-    else panel.node.scrollTop = 0;
+    const row = panel.at && panel.node.querySelector(".nuvigo-row.on");
+    if (!row) return void (panel.node.scrollTop = 0);
+    // On TVs from 2020, scrollIntoView moves the whole player to the side as well.
+    const [{ top, bottom }, edge] = [row, panel.node].map((n) => n.getBoundingClientRect());
+    panel.node.scrollTop += Math.min(top - edge.top, 0) || Math.max(bottom - edge.bottom, 0);
   }
   redraws.add(draw);
 

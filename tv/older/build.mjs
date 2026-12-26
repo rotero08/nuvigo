@@ -32,4 +32,7 @@ if (!CONVERTER.test(all)) throw new Error("study.js has no converter");
 const whole = all.replace(CONVERTER, (_, text) => `"converter": ${JSON.stringify(lower(JSON.parse(text)))}`);
 writeFileSync(file, `${SELF}${lower(`(() => {\n${whole}\n})();`)}`);
 const css = path.join(folder, "study.css");
-writeFileSync(css, transformSync(readFileSync(css, "utf8"), { loader: "css", target, charset: "utf8" }).code);
+const styles = transformSync(readFileSync(css, "utf8"), { loader: "css", target, charset: "utf8" }).code;
+// esbuild takes it apart only when it has a single value.
+if (/\binset:/.test(styles)) throw new Error("study.css: older TVs know top, right, bottom and left, but not inset");
+writeFileSync(css, styles);
