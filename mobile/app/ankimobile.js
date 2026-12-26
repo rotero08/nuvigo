@@ -35,11 +35,17 @@
       asked.add(own);
       open(id, link("infoForAdding", [["x-success", `${BACK}info=${own}`]]));
     },
-    add(id, { deck, note, tag, fields }) {
+    add(id, { deck, note, tag, fields, sound }) {
       const own = `${Date.now()}${id}`;
       waiting.set(own, [id, "AnkiMobile has not said that it is added", 2500]);
-      const texts = Object.entries(fields).filter(([, text]) => text);
+      // It loads the recording itself, when its address ends like the name of one.
+      const all = sound ? { ...fields, [sound.field]: `${sound.address}${/\.(mp3|wav)$/.test(sound.address) ? "" : "&name=.mp3"}` } : fields;
+      const texts = Object.entries(all).filter(([, text]) => text);
       open(id, link("addnote", [["type", note], ["deck", deck], ...texts.map(([field, text]) => [`fld${field}`, text]), ...(tag ? [["tags", tag]] : []), ["x-success", `${BACK}added=${own}`]]));
+    },
+    show(id, { search }) {
+      open(id, link("search", [["query", search]]));
+      answer(id, {});
     },
   };
   app.anki = (id, json) => {

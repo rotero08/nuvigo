@@ -39,7 +39,7 @@ def page(folder):
     tv.study(folder)
     for file in ["stage.js", "stage.css", "second.js", "anki.js"]:
         shutil.copy(ROOT / "android/app" / file, folder / file)
-    for file in ["index.html", "kind.js", "ankimobile.js", "popup.js", "popup.css", "touch.js", "touch.css"]:
+    for file in ["index.html", "kind.js", "ankimobile.js", "sound.js", "popup.js", "popup.css", "touch.js", "touch.css", "card.js"]:
         shutil.copy(HERE / "app" / file, folder / file)
 
 

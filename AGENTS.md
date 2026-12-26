@@ -165,6 +165,10 @@ What Android does and the source does not tell at once:
 `mobile/` makes Nuvigo for Android phones, iPhones and iPads out of Nuvio's mobile app (NuvioMedia/NuvioMobile, Kotlin and Compose for both systems). Our part is the page of the Android TV version, with `mobile/app/touch.js` for fingers, so a change in `tv/app/` or `android/app/` changes this one, too. In those files `study.phone` says that there is no remote.
 
 - The popup is the one of the computer version, for a finger. `words.js` still opens, chooses and closes, and `mobile/app/popup.js` draws the entries, places them and scrolls. The other versions keep the short popup for a remote.
+- `BUTTONS` in `popup.js` are the buttons beside a word, and each has a switch in the settings by itself. They are the plain signs of the computer version with a finger's room around them, 44 points at least, because its owner wants them like that: no boxes and no colours before something is on.
+- Nobody can type over the video, so the pencil opens `card.js` in the window of the settings, with the texts that `study.draft` has made. The words stay open behind it, and `Nuvigo.made` tells them what has become of the card.
+- `sound.js` looks for recordings at the sources of the computer version, in the same order, and Kotlin plays them (`studyHear`). AnkiMobile loads them itself from the address, and AnkiDroid gets a file.
+- Which text goes into which field of a note type is decided by names, in `FIELDS` of `anki.js` as in `WORD` of `src/settings/anki.rs`, so a change belongs into both.
 - Cards on an iPhone go through links of AnkiMobile, as it has no other door. `ankimobile.js` answers `anki.js` in place of `StudyAnki.kt`, and `StudyPage.ios.kt` opens the links, hears `nuvigo://anki?…` when they come back, and reads what AnkiMobile leaves on the clipboard, which works only while the app is in front.
 - Over the video the page is only looked at. It says where its fingers belong (`zones`), and `studyTouches` hands those over. Settings are the same page in a window that is touched (`StudyWindow.kt`).
 - `mobile/kotlin/common/` is for both systems, with `StudyPage.kt` as what each of them has to bring. `build.py` takes `StudyLines.kt` and `StudyAnki.kt` from `android/tv/kotlin/`, puts everything together, and draws Nuvio's icons anew with our mark, in each of its colours.
@@ -174,9 +178,10 @@ What Android does and the source does not tell at once:
 node tests/mobile/page.mjs                   # the page in a browser of a phone's size, half a minute
 python3 mobile/build.py app FOLDER --check   # then ./gradlew :androidApp:assembleFullBenchmark in it
 node tests/mobile/phone.mjs                  # Nuvio's real player on a virtual or real Android phone, through adb
+tests/mobile/ios.sh                          # our Kotlin for iPhones against Apple's libraries, in seconds
 ```
 
-`.github/workflows/mobile.yml` builds both, tries the shrunk Android build on a virtual phone, and publishes the release `phones` with `altstore.json`, from which AltStore and SideStore update iPhones. Push to the branch `try-phones` to try something without a release. An iPhone app can only be built on a Mac, which GitHub has.
+`.github/workflows/mobile.yml` builds both, tries the shrunk Android build on a virtual phone, and publishes the release `phones` with `altstore.json`, from which AltStore and SideStore update iPhones. Push to the branch `try-phones` to try something without a release. An iPhone app can only be built on a Mac, which GitHub has, and takes an hour there, so run `ios.sh` before.
 
 The Android builds fit into 9 GB of memory with few workers and one process: `--no-daemon --max-workers=4 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1536m"`.
 

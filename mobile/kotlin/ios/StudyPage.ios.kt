@@ -15,6 +15,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.readValue
+import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import platform.AVFAudio.AVAudioPlayer
+import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGRectZero
 import platform.Foundation.NSData
 import platform.Foundation.NSHTTPURLResponse
@@ -36,6 +39,7 @@ import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.Foundation.dataTaskWithURL
 import platform.Foundation.stringByRemovingPercentEncoding
+import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
@@ -43,6 +47,8 @@ import platform.UIKit.UIApplicationState
 import platform.UIKit.UIColor
 import platform.UIKit.UIPasteboard
 import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
+import platform.UIKit.UIWindow
+import platform.UIKit.popoverPresentationController
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKScriptMessage
@@ -70,6 +76,27 @@ private var heard: Pair<String, String?>? = null
 internal actual fun studyKept(name: String): String = NSUserDefaults.standardUserDefaults.stringForKey("nuvigo.$name").orEmpty()
 
 internal actual fun studyKeep(name: String, value: String) = NSUserDefaults.standardUserDefaults.setObject(value, "nuvigo.$name")
+
+private var player: AVAudioPlayer? = null // it stops when nobody has it any more
+
+internal actual fun studyHear(sound: ByteArray): Long = runCatching {
+    val own = AVAudioPlayer(data = sound.data(), error = null)
+    player = own
+    if (own.play()) (own.duration * 1000).toLong().coerceAtLeast(1) else 0
+}.getOrDefault(0)
+
+internal actual fun studyShare(text: String, x: Float, y: Float) {
+    val window = UIApplication.sharedApplication.windows.filterIsInstance<UIWindow>().let { all -> all.firstOrNull { it.isKeyWindow() } ?: all.firstOrNull() }
+    var top = window?.rootViewController ?: return
+    while (true) top = top.presentedViewController ?: break
+    val list = UIActivityViewController(activityItems = listOf(text), applicationActivities = null)
+    // An iPad shows the list beside the button, and ends the app when it does not know where that is.
+    list.popoverPresentationController?.let { place ->
+        place.sourceView = top.view
+        place.sourceRect = top.view.bounds.useContents { CGRectMake(size.width * x, size.height * y, 1.0, 1.0) }
+    }
+    top.presentViewController(list, animated = true, completion = null)
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -144,7 +171,7 @@ private class Owner(private val study: Study) {
                 return
             }
             if (data != null && !empty) board.setData(NSData(), forPasteboardType = ANKI)
-            heard = url to data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding) as String? }
+            heard = url to data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding)?.toString() }
         }
         study.run("Nuvigo.ankiMobile.back(${study.quoted(url)},${heard?.second?.let(study::quoted)})")
     }

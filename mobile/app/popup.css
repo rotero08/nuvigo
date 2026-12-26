@@ -12,25 +12,27 @@
 
 .nuvigo-phone .entry { padding: calc(16 * var(--u)) calc(22 * var(--u)) calc(22 * var(--u)) calc(28 * var(--u)); }
 .nuvigo-phone .entry + .entry { border-top: 1px solid var(--line); }
-.nuvigo-phone .nuvigo-popup header { align-items: flex-start; gap: calc(16 * var(--u)); }
-.nuvigo-phone .nuvigo-popup .word { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* A long word has a line of its own, with the buttons below it. */
+.nuvigo-phone .nuvigo-popup header { flex-wrap: wrap; align-items: center; gap: 0 calc(12 * var(--u)); }
+.nuvigo-phone .nuvigo-popup .word { flex: 1 1 auto; max-width: 100%; overflow-wrap: anywhere; }
 .nuvigo-phone .nuvigo-popup .reading { font-size: calc(24 * var(--u)); line-height: 1.3; color: var(--muted); }
 .nuvigo-phone .nuvigo-popup .expression { font-size: calc(48 * var(--u)); line-height: 1.25; }
 
-/* What is seen of a button is smaller than what a finger can press. */
-.nuvigo-phone .nuvigo-popup .tools { display: flex; align-items: center; gap: calc(16 * var(--u)); max-width: 62%; }
-.nuvigo-phone .nuvigo-popup .tool {
-  position: relative; flex: none; width: max(64px, calc(66 * var(--u))); height: max(64px, calc(66 * var(--u))); padding: 0; border: 0; border-radius: 15px;
-  color: var(--accent); background: color-mix(in srgb, currentColor 15%, transparent);
-}
-.nuvigo-phone .nuvigo-popup .tool::after { content: ""; position: absolute; inset: -14px; }
-.nuvigo-phone .nuvigo-popup svg { display: block; width: 62%; height: 62%; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.nuvigo-phone .nuvigo-popup .tool[data-now=known] { color: var(--frequency); }
+/* The plain signs of the computer version. Around each of them is as much room as a finger needs, and the last one
+   ends where the text does. */
+.nuvigo-phone .nuvigo-popup .tools { --tool: 84px; --sign: 42px; display: flex; margin: -2px calc((var(--sign) - var(--tool)) / 2) 0 auto; color: var(--muted); }
+.nuvigo-phone .nuvigo-popup .tool { display: flex; align-items: center; justify-content: center; width: var(--tool); height: var(--tool); padding: 0; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 36px; font-weight: 500; line-height: 1; }
+.nuvigo-phone .nuvigo-popup svg { display: block; width: var(--sign); height: var(--sign); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nuvigo-phone .nuvigo-popup .tool:is([data-now=known], [data-now=on], [data-now=done]) { color: var(--accent); }
 .nuvigo-phone .nuvigo-popup .tool[data-now=busy] svg { animation: nuvigo-turn 1s linear infinite; }
-.nuvigo-phone .nuvigo-popup .tool.pressed { background: color-mix(in srgb, currentColor 38%, transparent); }
+.nuvigo-phone .nuvigo-popup .tool.pressed { background: rgba(255, 255, 255, .08); color: var(--text); }
+.nuvigo-phone .nuvigo-popup .tool.nothing { visibility: hidden; }
 @keyframes nuvigo-turn { to { transform: rotate(360deg); } }
-.nuvigo-phone .nuvigo-popup output { font-size: calc(21 * var(--u)); line-height: 1.35; text-align: right; color: var(--frequency); overflow-wrap: anywhere; animation: nuvigo-in 160ms ease-out; }
-.nuvigo-phone .nuvigo-popup output.wrong { color: #f09a92; }
+@media (orientation: portrait) { .nuvigo-phone .nuvigo-popup .tools { --tool: 88px; } }
+
+/* What has become of it, like the small messages of the computer version. */
+.nuvigo-phone .nuvigo-toast { position: absolute; z-index: 2; bottom: 14px; left: 50%; width: max-content; max-width: 90%; box-sizing: border-box; padding: 9px 20px; border: 1px solid var(--line); border-radius: 14px; background: #2a2c32; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); font-size: calc(22 * var(--u)); text-align: center; overflow-wrap: anywhere; transform: translateX(-50%); animation: nuvigo-in 160ms ease-out; }
+.nuvigo-phone .nuvigo-toast.wrong { color: #f09a92; }
 @keyframes nuvigo-in { from { opacity: 0; } }
 
 .nuvigo-phone .nuvigo-popup .conjugation { margin-top: calc(4 * var(--u)); font-size: calc(22 * var(--u)); color: var(--muted); }
@@ -45,8 +47,8 @@
 .nuvigo-phone .nuvigo-popup .definition { margin-top: calc(12 * var(--u)); }
 .nuvigo-phone .nuvigo-popup .head { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8 * var(--u)); margin: 0 calc(-22 * var(--u)) 0 calc(-28 * var(--u)); padding: calc(5 * var(--u)) calc(22 * var(--u)) calc(5 * var(--u)) calc(28 * var(--u)); }
 .nuvigo-phone .nuvigo-popup .head.pressed { background: rgba(255, 255, 255, .06); }
-.nuvigo-phone .nuvigo-popup .fold { width: calc(42 * var(--u)); margin: 0 calc(12 * var(--u)) 0 auto; color: var(--muted); }
-.nuvigo-phone .nuvigo-popup .fold svg { width: 100%; height: auto; transition: transform 140ms; }
+.nuvigo-phone .nuvigo-popup .fold { --sign: 32px; margin: 0 5px 0 auto; color: var(--muted); opacity: .7; }
+.nuvigo-phone .nuvigo-popup .fold svg { transition: transform 140ms; }
 .nuvigo-phone .nuvigo-popup .folded .fold svg { transform: rotate(-90deg); }
 .nuvigo-phone .nuvigo-popup .folded .gloss { display: none; }
 .nuvigo-phone .nuvigo-popup .gloss { margin: calc(2 * var(--u)) 0 0; overflow-wrap: anywhere; }

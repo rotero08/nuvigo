@@ -21,11 +21,21 @@ const ok = (what, right, seen) => {
   if (!right) failed += 1;
   console.log(`${right ? "ok   " : "WRONG"} ${what}${right ? "" : `: ${JSON.stringify(seen)}`}`);
 };
-const KOTLIN = `window.said = []; window.last = {}; window.cards = []; window.there = ["人"]; window.NuvigoApp = {
+const KOTLIN = `window.said = []; window.last = {}; window.cards = []; window.there = ["人"]; window.notes = [{ name: "Mine", fields: ["Expression", "Meaning", "Sentence"] }]; window.NuvigoApp = {
   tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); },
   ask(id, json) { const { address, headers } = JSON.parse(json); setTimeout(() => Nuvigo.asked(id, /made-up/.test(headers["x-api-key"] ?? headers["X-API-Key"] ?? headers.Authorization ?? "") ? { status: 200, body: JSON.stringify(/anilist/.test(address) ? { data: { Viewer: { name: "Aki" } } } : { username: "Aki", user: { username: "Aki" } }) } : { status: 401, body: "{}" })); },
-  anki(id, json) { const q = JSON.parse(json); cards.push(q); setTimeout(() => Nuvigo.answer(id, q.action === "state" ? { installed: true, allowed: true, decks: ["Mining"], notes: [{ name: "Mine", fields: ["Expression", "Meaning", "Sentence"] }], tags: ["anime::Dr.Stone", "anime::Frieren", "drama::Hana"] } : q.action === "have" ? { have: q.texts.map((text) => there.includes(text)) } : { added: true })); },
-};`;
+  anki(id, json) { const q = JSON.parse(json); cards.push(q); setTimeout(() => Nuvigo.answer(id, q.action === "state" ? { installed: true, allowed: true, decks: ["Mining"], notes: window.notes, tags: ["anime::Dr.Stone", "anime::Frieren", "drama::Hana"] } : q.action === "have" ? { have: q.texts.map((text) => there.includes(text)) } : { added: true })); },
+};
+window.asked = []; window.recording = () => null; {
+  const { fetch } = window;
+  window.fetch = async (address, options) => {
+    const place = String(address).startsWith("/away?") ? decodeURIComponent(String(address).slice(6)) : String(address);
+    if (!/^https:\\/\\/(assets\\.languagepod101|raw\\.githubusercontent|(commons|upload)\\.wikimedia)\\./.test(place)) return fetch(address, options);
+    asked.push(place);
+    const bytes = await recording(place);
+    return new Response(bytes, { status: bytes ? 200 : 404 });
+  };
+}`;
 // An iPhone has another way to talk to the app. `links` are those that it has to open.
 const IPHONE = `${KOTLIN} window.links = []; { const { tell, ask } = NuvigoApp; delete window.NuvigoApp; window.webkit = { messageHandlers: { nuvigo: { postMessage([what, name, json]) { what === "tell" ? tell(name, json) : what === "ask" ? ask(Number(name), json) : links.push([Number(name), json]); } } } }; }`;
 const SCREENS = { landscape: [851, 393], portrait: [393, 851] };
@@ -87,6 +97,10 @@ async function player(turn, before) {
   };
 }
 const POPUP = `document.querySelector(".nuvigo-popup")`;
+/** A button beside a word, by what it does. */
+const tool = (name, entry = 0) => `document.querySelectorAll(".entry")[${entry}]?.querySelector(".tool[data-do=${name}]")`;
+const tools = (tv) => tv.js(`[...document.querySelector(".entry .tools").children].filter((node) => getComputedStyle(node).visibility === "visible").map((node) => node.dataset.do).join(" ")`);
+const TOAST = ".nuvigo-popup .nuvigo-toast";
 const LINE = `document.querySelector(".nuvigo-line .player-html-subtitle-glyphs")`;
 const row = (title) => `[...document.querySelectorAll(".nuvigo-row")].find((r) => r.querySelector("b").textContent === ${JSON.stringify(title)})`;
 
@@ -180,24 +194,23 @@ const parts = {
       const below = await box(LINE);
       ok("the popup is in the middle, at the other end of the picture", Math.abs(first.left + first.right - 1) < 0.01 && first.top < 0.05, first);
       ok("and the line stays free", first.bottom < below.top, [first, below]);
-      const finger = await tv.js(`(() => { const r = document.querySelector(".tool").getBoundingClientRect(); return (r.width + 28) * (${SCREENS.landscape[0]} / innerWidth); })()`);
-      ok("its button is large enough for a finger", finger >= 44, finger);
-      ok("this word is not in Anki", (await tv.js(`document.querySelector(".tool").dataset.now`)) === "add");
+      ok("this word is not in Anki", !(await tv.js(`${tool("card")}.dataset.now`)));
       await press(await spot("人"));
-      await tv.until(`document.querySelector(".tool").dataset.now === "known"`, 3, "that the word is known").catch(() => {});
-      ok("one that Anki has shows it", (await tv.js(`document.querySelector(".tool").dataset.now`)) === "known" && (await words()).startsWith("人"), await words());
+      await tv.until(`${tool("card")}.dataset.now === "known"`, 3, "that the word is known").catch(() => {});
+      ok("one that Anki has shows it", (await tv.js(`${tool("card")}.dataset.now`)) === "known" && (await words()).startsWith("人"), await words());
       ok("the buttons stay in one place", (await box(POPUP)).top === first.top);
 
       await line(SHORTER[0]);
       await press(await spot("存"));
-      ok("every word that was found is an entry", (await words()) === "存分に 存分" && (await tv.js(`document.querySelectorAll(".entry .tool").length`)) === 2, await words());
+      ok("every word that was found is an entry", (await words()) === "存分に 存分" && (await tv.js(`document.querySelectorAll(".entry .tool[data-do=card]").length`)) === 2, await words());
       ok("with everything that the dictionaries say", (await tv.js(`[...document.querySelectorAll(".entry")].map((node) => node.querySelectorAll(".definition").length).join(" ")`)) === "1 2");
-      await press(await middle(`document.querySelectorAll(".entry .tool")[1]`));
+      await press(await middle(tool("card", 1)));
       await sleep(200);
       const card = await tv.js(`cards.findLast((q) => q.action === "add").fields`);
       ok("a card can be of the shorter one, and marks only that", card.Word === "存分" && card.Sentence === "<b>存分</b>に食べる", card);
-      const beside = await tv.js(`(() => { const node = document.querySelector(".tools output"); return [node.closest(".entry").querySelector(".expression").textContent, node.textContent, node.getBoundingClientRect().left - node.closest("header").querySelector(".word").getBoundingClientRect().right]; })()`);
-      ok("what became of it stands beside its button", beside[0] === "存分" && /^存分 is in Anki now/.test(beside[1]) && beside[2] >= 0, beside);
+      const told = await box(`document.querySelector(${JSON.stringify(TOAST)})`);
+      const around = await box(POPUP);
+      ok("what became of it is told at the lower end of the popup", /^存分 is in Anki now/.test(await text(tv, TOAST)) && told.bottom < around.bottom && told.top > (around.top + around.bottom) / 2, [told, around, await text(tv, TOAST)]);
       await tv.picture("shorter");
 
       // The finger in it
@@ -258,6 +271,150 @@ const parts = {
     }
   },
 
+  async buttons() {
+    const { tv, press, line, spot, middle } = await player("landscape");
+    const now = (name) => tv.js(`${tool(name)}.dataset.now ?? ""`);
+    const heard = (name) => tv.js(`said.filter(([n]) => n === ${JSON.stringify(name)}).map(([, value]) => value)`);
+    const does = async (name, entry) => press(await middle(tool(name, entry)));
+    try {
+      await tv.js(`NuvigoTV.set("ankiDeck", "Mining"); NuvigoTV.set("ankiNote", "Mine"); 0`);
+      await line(LINES[0]);
+      await press(await spot("困"));
+      ok("a word has the buttons of the computer version and those of jidoujisho", (await tools(tv)) === "edit kana card hear copy share", await tools(tv));
+      const sizes = await tv.js(`[...document.querySelector(".entry .tools").children].map((node) => { const r = node.getBoundingClientRect(); return [r.left, r.right, r.height].map((n) => (n * ${SCREENS.landscape[0]}) / innerWidth); })`);
+      ok("each is large enough for a finger, and none lies over another", sizes.every(([left, right, height], i) => right - left >= 44 && height >= 44 && (!i || left >= sizes[i - 1][1] - 0.1)), sizes);
+      ok("they are plain signs without a box", (await tv.js(`[...document.querySelectorAll(".entry .tool")].every((node) => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)" && getComputedStyle(node).borderTopWidth === "0px")`)));
+      await tv.picture("buttons");
+
+      // The recording
+      await does("hear");
+      await tv.until(`document.querySelector(${JSON.stringify(TOAST)})`, 5, "a message").catch(() => {});
+      const places = await tv.js("asked.map((place) => new URL(place).host)");
+      ok("without a recording it says so, after asking everywhere", /There is no recording of 困る/.test(await text(tv, TOAST)) && places.join() === "assets.languagepod101.com,raw.githubusercontent.com,commons.wikimedia.org" && (await now("hear")) === "", [await text(tv, TOAST), places]);
+      const wanted = new URL(await tv.js("asked[0]")).searchParams;
+      ok("it is asked for by word and reading", wanted.get("kanji") === "困る" && wanted.get("kana") === "こまる", [...wanted]);
+      await tv.js(`asked.length = 0; recording = (place) => new Uint8Array(/languagepod101/.test(place) ? 52288 : 4000).fill(7); 0`);
+      await does("hear");
+      await tv.until(`said.some(([name]) => name === "hear")`, 5, "the recording").catch(() => {});
+      const [sound] = await heard("hear");
+      ok("the one that says that there is none is not played, but the next one", sound && Buffer.from(sound, "base64").length === 4000 && (await tv.js("asked.length")) === 2 && (await now("hear")) === "busy", await tv.js("asked"));
+      await tv.js(`Nuvigo.heard(500); 0`);
+      ok("the speaker shows that it sounds", (await now("hear")) === "on");
+      await sleep(600);
+      ok("until it ends", (await now("hear")) === "");
+      await does("hear");
+      ok("it is fetched only once", (await heard("hear")).length === 2 && (await tv.js("asked.length")) === 2, await tv.js("asked"));
+      await tv.js(`Nuvigo.heard(0); 0`);
+      ok("a phone that cannot play it says so", /cannot play/.test(await text(tv, TOAST)) && (await now("hear")) === "", await text(tv, TOAST));
+      await tv.js(`recording = () => new Promise((done) => (window.give = () => done(new Uint8Array(4000)))); 0`);
+      await press(await spot("人"));
+      await does("hear");
+      await press(await spot("困"));
+      await tv.js(`document.querySelector(${JSON.stringify(TOAST)})?.remove(); give(); 0`);
+      await sleep(200);
+      ok("one that comes when another word is open is not played, and nothing is said about it", (await heard("hear")).length === 2 && (await text(tv, TOAST)) === "" && (await now("hear")) === "", [(await heard("hear")).length, await text(tv, TOAST), await now("hear")]);
+
+      // Copying and sharing
+      await does("copy");
+      ok("the word is copied", (await heard("copy")).join() === "困る" && (await now("copy")) === "done", await heard("copy"));
+      await does("share");
+      const [{ text: shared, x, y } = {}] = await heard("share");
+      ok("and shared with its reading, its meanings and the line", /^困る \(こまる\)\n• to be troubled; .*\n[\s\S]*\n\n困っている人を見ると、助けたくなるんだ。$/.test(shared) && x > 0.5 && y < 0.3, [shared, x, y]);
+
+      // The card
+      await does("kana");
+      ok("あ stays marked", (await now("kana")) === "on");
+      await does("card");
+      await sleep(250);
+      const card = await tv.js(`cards.findLast((q) => q.action === "add").fields`);
+      ok("and the card has the word in kana", card.Expression === "こまる" && /<b>困っている<\/b>/.test(card.Sentence) && (await now("card")) === "known", card);
+      ok("a word that Anki has is not changed before", (await tools(tv)) === "kana card hear copy share", await tools(tv));
+      await does("card");
+      ok("somebody who taps twice stays here", !(await tv.js(`cards.some((q) => q.action === "show")`)));
+      await does("kana");
+      ok("without あ it is another card, which is not there yet", (await now("card")) === "" && (await tools(tv)).startsWith("edit"), await now("card"));
+      await does("kana");
+      await sleep(1500);
+      await does("card");
+      const shows = await tv.js(`cards.findLast((q) => q.action === "show")?.search`);
+      ok("later the same button shows the card in Anki", shows === '"note:Mine" "Expression:こまる"', shows);
+      await does("kana");
+
+      // Changing it first, in the window of the settings
+      await tv.js(`notes[0].fields.push("ExpressionAudio", "Hint"); NuvigoTV.lookAtAnki().then(() => (window.looked = true)); 0`);
+      await tv.until("window.looked", 3, "the other note type");
+      await does("edit");
+      await tv.until(`said.some(([name]) => name === "card")`, 5, "the card").catch(() => {});
+      const [draft] = await heard("card");
+      ok("the pencil hands the card over", draft?.fields.Expression === "困る" && draft.sound?.field === "ExpressionAudio" && draft.tag === "anime::Frieren" && draft.deck === "Mining" && (await now("edit")) === "", draft && { ...draft, sound: draft.sound?.field });
+      const window = await open("?page=main", "portrait");
+      try {
+        await window.js(`NuvigoTV.set("ankiTag", "anime::{show}"); Nuvigo.card(${JSON.stringify(draft)}); 0`);
+        ok("a page has all of its texts", (await state(window, "s.open")) && /困る[\s\S]*to be troubled[\s\S]*助けたくなるんだ[\s\S]*Recording/.test(await text(window, ".nuvigo-draft")), await text(window, ".nuvigo-draft"));
+        await window.picture("draft");
+        await tap(window, `document.querySelector(".nuvigo-draft [data-do=hear]")`);
+        ok("the recording can be heard there", (await window.js(`said.findLast(([name]) => name === "hear")?.[1]`)) === draft.sound.data);
+        ok("empty fields wait behind a button", !/Hint/.test(await text(window, ".nuvigo-draft")));
+        await tap(window, `document.querySelector(".nuvigo-draft [data-do=more]")`);
+        ok("which shows them", /Hint/.test(await text(window, ".nuvigo-draft")));
+        await tap(window, `document.querySelectorAll(".nuvigo-draft li [data-do=off]")[1]`);
+        await tap(window, `document.querySelector('.nuvigo-draft [data-field="Hint"]')`);
+        await window.send("Input.insertText", { text: "a hint & more" });
+        await window.js(`document.querySelector(".nuvigo-draft input").value = "drama::Hana drama"; 0`);
+        await window.js(`document.querySelector('.nuvigo-draft [data-field="Expression"]').textContent = ""; 0`);
+        await tap(window, `document.querySelector(".nuvigo-draft [data-do=add]")`);
+        ok("a card needs its first text", /Expression is what Anki knows a card by/.test(await text(window, ".nuvigo-draft output")) && !(await window.js(`cards.some((q) => q.action === "add")`)));
+        await window.js(`document.querySelector('.nuvigo-draft [data-field="Expression"]').textContent = "困る"; 0`);
+        await tap(window, `document.querySelector(".nuvigo-draft [data-do=add]")`);
+        await window.until(`said.some(([name]) => name === "made")`, 3, "the end").catch(() => {});
+        const own = await window.js(`cards.findLast((q) => q.action === "add")`);
+        const lists = [draft, own ?? { fields: { Meaning: "" } }].map(({ fields }) => fields.Meaning.match(/<li>/g)?.length);
+        ok("the card has the changed texts", own?.fields.Hint === "a hint &amp; more" && own.tag === "drama::Hana_drama" && lists[0] - lists[1] === 1 && !/span|button|contenteditable/.test(own.fields.Meaning) && own.fields.Sentence === draft.fields.Sentence && own.sound?.data === draft.sound.data, own);
+        const said = await window.js(`said.findLast(([name]) => name === "made")?.[1]`);
+        ok("then the page is gone", (await state(window, "!s.open")) && !(await window.js(`Boolean(document.querySelector(".nuvigo-draft"))`)) && /^困る is in Anki now/.test(said?.text), said);
+        await tv.js(`Nuvigo.made(${JSON.stringify(said)}); 0`);
+        ok("and the popup knows it", (await now("card")) === "known" && /^困る is in Anki now · drama::Hana_drama$/.test(await text(tv, TOAST)), await text(tv, TOAST));
+
+        await window.js(`said.length = cards.length = 0; Nuvigo.card(${JSON.stringify(draft)}); 0`);
+        await tap(window, `document.querySelector(".nuvigo-draft .sound [data-do=off]")`);
+        await tap(window, `document.querySelector(".nuvigo-draft [data-do=add]")`);
+        await window.until(`said.some(([name]) => name === "made")`, 3, "the end").catch(() => {});
+        ok("a card can do without the recording", (await window.js(`cards.findLast((q) => q.action === "add")?.sound`)) === null);
+        await window.js(`said.length = cards.length = 0; Nuvigo.card(${JSON.stringify(draft)}); Nuvigo.key(10009, true, false); 0`);
+        ok("Back leaves without a card", JSON.stringify(await window.js(`said.filter(([name]) => name === "made")`)) === '[["made",null]]' && !(await window.js("cards.length")) && (await state(window, "!s.open")));
+        ok("nothing went wrong in its scripts", !(await window.js("NuvigoTV.problems ?? []")).length, await window.js("NuvigoTV.problems"));
+      } finally {
+        await window.close();
+      }
+
+      // A note type of somebody who learns Japanese, and buttons that somebody does not want
+      await tv.js(`window.looked = false; notes[0].fields = ["Expression", "ExpressionFurigana", "ExpressionReading", "ExpressionAudio", "MainDefinition", "Sentence", "SentenceFurigana", "SentenceAudio", "FullDefinition", "Image", "Translation", "PitchPosition", "Frequency", "FreqSort", "*IsSentenceCard"]; NuvigoTV.set("buttonShare", false); NuvigoTV.set("buttonEdit", false); NuvigoTV.lookAtAnki().then(() => (window.looked = true)); 0`);
+      await tv.until("window.looked", 3, "the third note type");
+      await press(await spot("助"));
+      ok("a button can be switched off", (await tools(tv)) === "kana card hear copy", await tools(tv));
+      await press(await spot("困"));
+      await tv.js(`NuvigoTV.draft(NuvigoTV.state.line.tokens[NuvigoTV.state.at].entries[0]).then((card) => (window.draft = card)); 0`);
+      await tv.until("window.draft", 5, "the texts of a card");
+      const { fields, sound: spoken } = await tv.js("window.draft");
+      ok("each text goes into the field that is meant for it", fields.Expression === "困る" && fields.ExpressionFurigana === "困[こま]る" && fields.ExpressionReading === "こまる" && spoken.field === "ExpressionAudio" && /<li>/.test(fields.MainDefinition) && /<b>/.test(fields.Sentence) && fields.PitchPosition === "[2]" && fields.Frequency === "Everyday 400, Novels 512" && fields.FreqSort === "449", fields);
+      ok("and none into the others", Object.keys(fields).length === 8, Object.keys(fields));
+      await tv.js(`NuvigoTV.set("anki", false); 0`);
+      await press(await spot("助"));
+      ok("without cards the others stay", (await tools(tv)) === "hear copy", await tools(tv));
+
+      // Recordings of volunteers, whose names are only a part of the name of a file
+      const files = [["Ann-summer-house", "Ann"], ["Bob-Lee-house", "A club"], ["I10-10I-house", "I10-10I"]].map(([name, user], i) => ({ title: `File:LL-Q1860 (eng)-${name}.wav`, index: i + 1, videoinfo: [{ user, url: `https://upload.wikimedia.org/${name}.wav?from=here`, derivatives: name.startsWith("I10") ? [{ type: "audio/mpeg", src: `https://upload.wikimedia.org/${name}.mp3` }] : [] }] }));
+      await tv.js(`NuvigoTV.set("language", "en"); asked.length = 0; recording = (place) => (/commons/.test(place) ? ${JSON.stringify(JSON.stringify({ query: { pages: files } }))} : /Lee/.test(place) && new Uint8Array(4000)); NuvigoTV.recording({ word: "house", reading: "" }).then((one) => (window.house = one)); 0`);
+      await tv.until("window.house", 5, "the recording of a volunteer").catch(() => {});
+      const tried = await tv.js("asked.map((place) => decodeURIComponent(place).split('/').pop())");
+      ok("other languages have recordings of volunteers, and never one of another word", tried.length === 3 && tried[1] === "I10-10I-house.mp3" && tried[2] === "Bob-Lee-house.wav" && (await tv.js("house.address")).endsWith("Bob-Lee-house.wav"), tried);
+      await tv.js(`NuvigoTV.set("language", "ja"); 0`);
+      ok("nothing went wrong in the scripts", !(await tv.js("NuvigoTV.problems ?? []")).length, await tv.js("NuvigoTV.problems"));
+    } finally {
+      await tv.close();
+    }
+  },
+
   async upright() {
     const { tv, press, line, spot, box } = await player("portrait");
     try {
@@ -265,6 +422,9 @@ const parts = {
       await press(await spot("困"));
       const [popup, below] = [await box(POPUP), await box(LINE)];
       ok("upright, the popup is as wide as the phone and close to the line", popup.right - popup.left > 0.9 && popup.bottom < below.top && below.top - popup.bottom < 0.02, [popup, below]);
+      const finger = await tv.js(`Math.min(...[...document.querySelectorAll(".entry .tool")].map((node) => (node.getBoundingClientRect().width * ${SCREENS.portrait[0]}) / innerWidth))`);
+      const [word, first] = [await box(`document.querySelector(".entry .expression").firstChild.parentElement`), await box(tool("edit"))];
+      ok("all buttons fit beside a word, as wide as a finger needs", finger >= 43 && first.top < word.bottom && (await tools(tv)).split(" ").length === 6, [finger, first, word]);
       await tv.picture("upright");
       const [width, height] = SCREENS.landscape;
       await tv.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true, screenWidth: width, screenHeight: height });
@@ -320,8 +480,8 @@ const parts = {
 
     const over = await player("landscape", `${IPHONE} localStorage.setItem("nuvigo.ankimobile", JSON.stringify({ decks: ["日本語::Mining"], notes: [{ name: "Mining", fields: ["Word", "Meaning", "Sentence"] }] }));`);
     ({ tv } = over);
-    const button = `document.querySelector(".entry .tool")`;
-    const now = () => tv.js(`${button}.dataset.now`);
+    const button = tool("card");
+    const now = () => tv.js(`${button}.dataset.now ?? ""`);
     try {
       await over.line(LINES[0]);
       await over.press(await over.spot("困"));
@@ -333,7 +493,7 @@ const parts = {
       ok("and waits", (await now()) === "busy");
       await tv.js(`Nuvigo.ankiMobile.here(); Nuvigo.ankiMobile.back(${JSON.stringify(made.about["x-success"])}, null); 0`);
       await sleep(200);
-      ok("it says so when that comes back", (await now()) === "known" && /困る is in Anki now/.test(await text(tv, ".tools output")), await text(tv, ".tools"));
+      ok("it says so when that comes back", (await now()) === "known" && /困る is in Anki now/.test(await text(tv, TOAST)), await text(tv, TOAST));
       await tv.picture("iphone-card");
       await over.press(await over.spot("助"));
       await over.press(await over.middle(button));
@@ -341,13 +501,13 @@ const parts = {
       await link();
       await tv.js(`Nuvigo.ankiMobile.here(); 0`);
       await sleep(2700);
-      ok("somebody who comes back by hand hears that it is not known", (await now()) === "add" && /No card: AnkiMobile has not said/.test(await text(tv, ".tools output")), await text(tv, ".tools"));
+      ok("somebody who comes back by hand hears that it is not known", (await now()) === "" && /No card: AnkiMobile has not said/.test(await text(tv, TOAST)), [await now(), await text(tv, TOAST)]);
       await over.press(await over.middle(button));
       await tv.until("links.length", 3, "the link");
       const { id } = await link();
       await tv.js(`Nuvigo.ankiMobile.missing(${id}); 0`);
       await sleep(200);
-      ok("without AnkiMobile it says what is missing", /Needs the app AnkiMobile/.test(await text(tv, ".tools output")), await text(tv, ".tools"));
+      ok("without AnkiMobile it says what is missing", /Needs the app AnkiMobile/.test(await text(tv, TOAST)), await text(tv, TOAST));
       ok("nothing went wrong in the scripts", !(await tv.js("NuvigoTV.problems ?? []")).length, await tv.js("NuvigoTV.problems"));
     } finally {
       await tv.close();
@@ -388,10 +548,10 @@ const parts = {
       ok("and it stays open", await tv.js("NuvigoTV.state.open"));
       await tv.js(`NuvigoTV.set("anki", true); NuvigoTV.set("ankiTag", "anime::{show}"); Nuvigo.video(${JSON.stringify(VIDEO)}); 0`);
       await press([line[0] + 0.02, line[2]]);
-      await press(await at(`document.querySelector(".nuvigo-popup .tool")`));
+      await press(await at(tool("card")));
       await sleep(300);
-      ok("the button makes a card", /in Anki now/.test(await text(tv, ".tools output")) && (await tv.js(`cards.filter((q) => q.action === "add").length`)) === 1, await text(tv, ".tools"));
-      ok("with the show in its tag", (await tv.js(`cards.find((q) => q.action === "add").tag`)) === "anime::Frieren" && /· anime::Frieren$/.test(await text(tv, ".tools output")), await tv.js("cards"));
+      ok("the button makes a card", /in Anki now/.test(await text(tv, TOAST)) && (await tv.js(`cards.filter((q) => q.action === "add").length`)) === 1, await text(tv, TOAST));
+      ok("with the show in its tag", (await tv.js(`cards.find((q) => q.action === "add").tag`)) === "anime::Frieren" && /· anime::Frieren$/.test(await text(tv, TOAST)), await tv.js("cards"));
       ok("and the settings, a page of their own, know that show", (await tv.js(`JSON.parse(localStorage.getItem("nuvigo.study")).ankiShow`)) === "Frieren: Beyond Journey's End");
       await tv.picture("card");
       await tv.js("said.length = 0; 0");

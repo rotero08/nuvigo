@@ -17,7 +17,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.PlatformBackHandler
@@ -86,6 +88,7 @@ internal fun PlayerScreenRuntime.StudyOverlay(study: Study, modifier: Modifier) 
     val runtime = this
     var size by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
+    val clipboard = LocalClipboardManager.current
     val state = study.state
     val loaded = study.loaded
     val now by rememberUpdatedState(runtime)
@@ -97,6 +100,7 @@ internal fun PlayerScreenRuntime.StudyOverlay(study: Study, modifier: Modifier) 
             now.pendingStudySeek(at)
         }
         study.onControls = { now.controlsVisible = true }
+        study.onCopy = { clipboard.setText(AnnotatedString(it)) }
         onDispose {
             StudyLines.clear()
             StudyNow.clear()
@@ -157,14 +161,15 @@ internal fun PlayerScreenRuntime.StudyOverlay(study: Study, modifier: Modifier) 
         now.controlsVisible = false
         study.open("log")
     }
-    // The video waits while the settings are open. Then the page starts again, as it reads them only once.
+    // The video waits while the settings are open. Then the page starts again, as it reads them only once. After a card
+    // the words are still open, and the page hears what has become of it.
     LaunchedEffect(study) {
         while (true) {
-            snapshotFlow { StudyWindow.page }.first { it != null }
+            val page = snapshotFlow { StudyWindow.page }.first { it != null }
             val played = now.playbackSnapshot.isPlaying
             if (played) now.setPlaybackPlaying(false)
             snapshotFlow { StudyWindow.page }.first { it == null }
-            study.reload()
+            if (page == StudyWindow.CARD) study.run("Nuvigo.made(${StudyWindow.made})") else study.reload()
             if (played) now.setPlaybackPlaying(true)
         }
     }

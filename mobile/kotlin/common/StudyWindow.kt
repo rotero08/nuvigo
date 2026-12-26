@@ -30,7 +30,10 @@ import com.nuvio.app.features.player.PlayerControlAction
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** "Study tools" over the whole screen, from the player, from Nuvio's settings and from a link of AniList. */
+/**
+ * "Study tools" over the whole screen, from the player, from Nuvio's settings and from a link of AniList. The page of a
+ * card that is changed before it is made is here, too, as nobody can type into the page over the video.
+ */
 internal object StudyWindow {
     var page by mutableStateOf<String?>(null)
         private set
@@ -39,6 +42,16 @@ internal object StudyWindow {
         private set
     private var count by mutableIntStateOf(0)
     private var token: String? = null
+
+    /** That card (`study.draft` in anki.js), and what has become of it. Only the pages know what is in there. */
+    private var card = ""
+    var made = "null"
+
+    fun change(card: String) {
+        this.card = card
+        made = "null"
+        open(CARD)
+    }
 
     fun open(page: String) {
         count++
@@ -94,6 +107,7 @@ internal object StudyWindow {
                     withTimeoutOrNull(3_000) { snapshotFlow { StudyAccounts.anilist.on }.first { !it } }
                     return@LaunchedEffect close()
                 }
+                name == CARD -> study.run("Nuvigo.card($card)")
                 else -> study.open(name)
             }
             snapshotFlow { study.state.open }.first { it }
@@ -113,6 +127,8 @@ internal object StudyWindow {
         page = null
         host = null
     }
+
+    const val CARD = "card"
 }
 
 /** What the study tools have among the player's own buttons. */

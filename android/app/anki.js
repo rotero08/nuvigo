@@ -48,7 +48,7 @@
     const { ankiDeck, ankiNote } = study.settings;
     if (known.decks.length && !known.decks.includes(ankiDeck)) study.set("ankiDeck", known.decks[0]);
     if (known.notes.some((note) => note.name === ankiNote)) return;
-    const fits = ({ fields }) => Object.values(FIELDS).filter((names) => fields.some((field) => names.test(field))).length;
+    const fits = ({ fields }) => new Set(fields.map(kindOf).filter(Boolean)).size;
     study.set("ankiNote", known.notes.reduce((best, note) => (fits(note) > fits(best) ? note : best)).name);
   }
 
@@ -174,37 +174,78 @@
 
   // ---- The card ----
 
+  // What a field is for, by its name in small letters without signs: the first of these that fits. The first line is of
+  // those that nothing goes into, as they belong to the sentence or are a mark, like "IsSentenceCard". The version for
+  // computers has a list of the same kind (WORD in src/settings/anki.rs).
   const FIELDS = {
-    word: /^(word|expression|vocab\w*|kanji|term|front|単語|表現|言葉)/i,
-    reading: /(reading|furigana|kana|読み)/i,
-    meaning: /(meaning|definition|glossary|gloss|english|translation|back|意味)/i,
-    sentence: /(sentence|context|example|例文|文)/i,
-    pitch: /(pitch|accent|アクセント)/i,
-    frequency: /(freq|rank|頻度)/i,
+    "": /^is.*card$|picture|image|screenshot|video|^(sent|context|line|例文).*(audio|sound|furigana|reading|kana$|transl|meaning|eng|def|音声|読み)/,
+    audio: /audio|sound|音声|発音/, // the recording of the word
+    furigana: /furigana/,
+    reading: /reading|kana|読み/,
+    sort: /freq.*sort|rank$|sort.*freq/,
+    frequency: /freq|頻度/,
+    pitch: /pitch|accent|アクセント/,
+    sentence: /^sent|sentence|context|example|例文|文/,
+    meaning: /meaning|definition|def$|gloss|english|translation|back|意味/,
+    word: /^(word|expression|vocab|kanji|term|front|単語|表現|言葉)/,
+  };
+  const kindOf = (field) => {
+    const name = field.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+    return Object.keys(FIELDS).find((kind) => FIELDS[kind].test(name));
   };
 
-  /** Which of our texts goes into which field. Each is used once, and a note type with other names gets word and meaning. */
+  /**
+   * Which of our texts goes into which field. Each is used once, and a note type with other names gets word and meaning.
+   * The first field always gets something, or Anki would refuse the card.
+   */
   function fit(fields) {
     const out = {};
-    const left = new Set(Object.keys(FIELDS));
+    const used = new Set();
     for (const field of fields) {
-      const kind = [...left].find((k) => FIELDS[k].test(field) && (k !== "word" || !/(audio|sound)/i.test(field)) && !/(audio|sound|picture|image)/i.test(field));
-      if (!kind) continue;
+      const kind = kindOf(field);
+      if (!kind || used.has(kind)) continue;
       out[field] = kind;
-      left.delete(kind);
+      used.add(kind);
     }
-    if (left.has("word")) {
-      if (out[fields[0]]) left.add(out[fields[0]]);
+    if (!used.has("word") || !out[fields[0]]) {
+      used.delete(out[fields[0]]);
       out[fields[0]] = "word";
     }
-    if (left.has("meaning") && fields[1] && !out[fields[1]]) out[fields[1]] = "meaning";
+    if (!used.has("meaning") && fields[1] && !out[fields[1]]) out[fields[1]] = "meaning";
     return out;
   }
-  const fieldsOf = (name) => known?.notes?.find((n) => n.name === name)?.fields ?? ["Word", "Reading", "Meaning", "Sentence", "Pitch", "Frequency"];
+  const fieldsOf = (name) => known?.notes?.find((n) => n.name === name)?.fields ?? ["Word", "Reading", "Meaning", "Sentence", "Pitch", "Frequency", "Audio"];
   const matched = () =>
     Object.entries(fit(fieldsOf(study.settings.ankiNote)))
+      .filter(([, kind]) => kind !== "audio" || study.recording)
       .map(([field, kind]) => (field.toLowerCase() === kind ? field : `${field}: ${kind}`))
       .join(", ");
+
+  /**
+   * The reading above the kanji that it belongs to, as Anki writes that: 取[と]り 出[だ]す. When it is not clear which
+   * part belongs where, it is above the whole word. The same as `furigana` in src/dict/text.rs.
+   */
+  function furigana(word, reading) {
+    const plain = (text) => text.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+    if (!reading || plain(word) === plain(reading)) return word;
+    const parts = word.match(/[ぁ-ゖァ-ヺー]+|[^ぁ-ゖァ-ヺー]+/g);
+    const kana = (part) => /[ぁ-ゖァ-ヺー]/.test(part);
+    const read = (more) => plain(reading).match(new RegExp(`^${parts.map((part) => (kana(part) ? plain(part) : `(.{${[...part].length},}${more})`)).join("")}$`));
+    const [least, most] = [read("?"), read("")];
+    if (!least || `${least}` !== `${most}`) return `${word}[${reading}]`;
+    let [out, at, group] = ["", 0, 1];
+    for (const part of parts) {
+      const size = kana(part) ? part.length : least[group++].length;
+      out += kana(part) ? part : `${out && " "}${part}[${reading.slice(at, at + size)}]`;
+      at += size;
+    }
+    return out;
+  }
+  /** One number for all lists of frequencies, to sort cards by: their harmonic mean, as on computers. */
+  const middle = (all) => String(all.length ? Math.floor(all.length / all.reduce((sum, { number }) => sum + 1 / number, 0)) : 9999999);
+
+  // On phones a button can ask for the word in kana.
+  const written = (view) => (view.asKana && view.reading) || view.word;
 
   /** What a card of one of the entries of the marked word can have. */
   function texts(view) {
@@ -216,29 +257,34 @@
     const piece = view === token.entries[0] ? "" : [view.word, view.reading].find((text) => text && token.text.startsWith(text));
     const end = piece ? start + piece.length : token.end;
     const sentence = `${html(line.text.slice(0, start))}<b>${html(line.text.slice(start, end))}</b>${html(line.text.slice(end))}`.replace(/\n/g, "<br>");
-    if (view.names) return { word: view.word, reading: view.names[0].reading, meaning: view.names.map((n) => html(n.kind)).join(", "), sentence, pitch: "", frequency: "" };
+    if (view.names) return { word: view.word, furigana: furigana(view.word, view.names[0].reading), reading: view.names[0].reading, meaning: view.names.map((n) => html(n.kind)).join(", "), sentence };
     const most = study.settings.meanings;
     const kind = study.language().spaced && view.kind ? `<i>${html(view.kind)}</i>` : "";
     const meaning = kind + view.parts
       .map((part) => `<ul>${part.senses.slice(0, most).map((sense) => `<li>${html(sense.meaning.join("; "))}</li>`).join("")}</ul>`)
       .join("");
     return {
-      word: view.word,
+      word: written(view),
+      furigana: view.asKana || study.language().spaced ? written(view) : furigana(view.word, view.reading),
       // Where words have no reading, the kind is worth knowing: "noun, feminine".
       reading: view.reading || (study.language().spaced ? "" : view.word),
       meaning,
       sentence,
       pitch: view.pitch.map((p) => `[${p}]`).join(" "),
       frequency: view.frequencies.map((f) => `${html(f.list)} ${f.number}`).join(", "),
+      sort: middle(view.frequencies),
     };
   }
 
-  /** These texts in the fields of the note type that is chosen. */
-  const filled = (texts) => Object.fromEntries(Object.entries(fit(fieldsOf(study.settings.ankiNote))).map(([field, kind]) => [field, texts[kind]]));
+  /** These texts in the fields of the note type that is chosen. A recording is no text, so its field comes later. */
+  const filled = (texts) => {
+    const places = Object.entries(fit(fieldsOf(study.settings.ankiNote))).filter(([, kind]) => kind !== "audio");
+    return Object.fromEntries(places.map(([field, kind]) => [field, texts[kind] ?? ""]));
+  };
 
   // What became of words: "busy" while a card is made, and "known" when Anki has one.
   const cards = new Map();
-  const keyOf = (view) => `${view.word}\t${view.reading || view.names?.[0].reading || ""}`;
+  const keyOf = (view) => `${written(view)}\t${view.reading || view.names?.[0].reading || ""}`;
   study.cardState = (view) => cards.get(keyOf(view)) ?? "";
 
   /** Finds out which of these words Anki has already. AnkiMobile does not tell. */
@@ -253,23 +299,52 @@
     left.forEach((view, i) => have[i] && !study.cardState(view) && cards.set(keyOf(view), "known"));
   };
 
-  /** Makes a card of an entry of the marked word. Returns what to say about it: { text, wrong }. */
-  study.makeCard = async (view) => {
-    const before = study.cardState(view);
+  /**
+   * What Anki is asked for, to make a card of an entry of the marked word. `all` are the fields of its note type, and
+   * `sound` is the recording of the word, which only phones look for (mobile/app/sound.js).
+   */
+  study.draft = async (view) => {
     const all = texts(view);
     const show = study.watching()?.title ?? "";
-    cards.set(keyOf(view), "busy");
+    if (!known?.notes) await look();
+    const { ankiDeck: deck, ankiNote: note } = study.settings;
+    const names = fieldsOf(note);
+    const [place] = Object.entries(fit(names)).find(([, kind]) => kind === "audio") ?? [];
+    // Rather a card without it than one that takes forever.
+    const found = place && study.recording && (await Promise.race([study.recording(view), new Promise((done) => setTimeout(done, 5000))]));
+    const card = { key: keyOf(view), word: all.word, deck, note, tag: tagFor(show), fields: filled(all), all: names };
+    return { ...card, sound: found ? { field: place, ...found } : null, silent: Boolean(place && study.recording && !found) };
+  };
+
+  /** Makes a card of that. Returns what to say about it: { text, wrong }. */
+  study.addCard = async ({ key, word, deck, note, tag, fields, sound, silent }) => {
     try {
-      if (!known?.notes) await look();
-      const tag = tagFor(show);
-      const answer = await ask("add", { deck: study.settings.ankiDeck, note: study.settings.ankiNote, tag, fields: filled(all) });
-      if (!answer.known && tag) known.tags = [...new Set([...(known.tags ?? []), tag])];
-      cards.set(keyOf(view), "known");
-      return { text: answer.known ? `${view.word} is in Anki already` : `${view.word} is in Anki now${forShows() && tag ? ` · ${tag}` : ""}` };
+      const answer = await ask("add", { deck, note, tag, fields, sound });
+      if (!answer.known && tag && known) known.tags = [...new Set([...(known.tags ?? []), tag])];
+      cards.set(key, "known");
+      if (answer.known) return { key, text: `${word} is in Anki already` };
+      return { key, text: `${word} is in Anki now${silent ? ", without a recording" : ""}${forShows() && tag ? ` · ${tag}` : ""}` };
     } catch (error) {
-      cards.set(keyOf(view), before);
       return { text: `No card: ${error.message}`, wrong: true };
     }
+  };
+  /** A page of its own has made the card with this key (mobile/app/card.js). */
+  study.cardMade = (key) => cards.set(key, "known");
+
+  study.makeCard = async (view) => {
+    const [key, before] = [keyOf(view), study.cardState(view)];
+    cards.set(key, "busy");
+    const said = await study.draft(view).then(study.addCard, (error) => ({ text: `No card: ${error.message}`, wrong: true }));
+    if (said.wrong) cards.set(key, before);
+    return said;
+  };
+
+  /** Opens Anki where the card of a word is. */
+  study.showCard = (view) => {
+    const plain = (text) => text.replace(/([\\"*_:])/g, "\\$1");
+    const { ankiNote: note } = study.settings;
+    const [field] = Object.entries(fit(fieldsOf(note))).find(([, kind]) => kind === "word");
+    return ask("show", { search: `"note:${plain(note)}" "${plain(field)}:${plain(written(view))}"` });
   };
   if (study.phone) return;
 

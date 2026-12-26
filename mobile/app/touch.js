@@ -190,9 +190,18 @@
   let form = null;
   let quiet = false; // the browser has answered already
   const close = () => {
-    form?.node.remove();
+    const { node, gone } = form ?? {};
     form = null;
+    node?.remove();
+    gone?.();
     study.redraw();
+    globalThis.Nuvigo.state();
+  };
+  /** A page of its own over the settings, which is `node`. `gone` hears of its end. */
+  study.showForm = (own) => {
+    form = own;
+    globalThis.Nuvigo.state();
+    return { close: () => form === own && close() };
   };
   /** Connecting an account. AniList is a page in the browser, which comes back with the key (docs/anilist). */
   study.showCode = async ({ title, service, answer }) => {

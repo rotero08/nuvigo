@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -60,6 +61,7 @@ internal class Study(val settings: Boolean) {
     var onSeek: (Long) -> Unit = {}
     var onControls: () -> Unit = {}
     var onBrowser: (String) -> Unit = {}
+    var onCopy: (String) -> Unit = {}
 
     /** An app that the page has opened has sent the user back with one of our links. */
     var onLink: (String) -> Unit = {}
@@ -149,7 +151,7 @@ internal class Study(val settings: Boolean) {
 
     /** Whether a finger that goes down here is for the page. */
     fun takes(x: Float, y: Float): Boolean {
-        if (!loaded || settings || !(free || state.open)) return false
+        if (!loaded || settings || StudyWindow.page != null || !(free || state.open)) return false
         return state.open || state.zones.any { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom }
     }
 
@@ -175,6 +177,11 @@ internal class Study(val settings: Boolean) {
                 "seek" -> onSeek(value.jsonPrimitive.longOrNull ?: return)
                 "controls" -> onControls()
                 "settings" -> StudyWindow.open(value.jsonPrimitive.contentOrNull ?: "main")
+                "card" -> StudyWindow.change(json)
+                "made" -> StudyWindow.made = json
+                "hear" -> run("Nuvigo.heard(${studyHear(Base64.decode(value.jsonPrimitive.content))})")
+                "copy" -> onCopy(value.jsonPrimitive.content)
+                "share" -> value.jsonObject.let { studyShare(it.text("text"), it.part("x"), it.part("y")) }
                 "open" -> value.jsonPrimitive.contentOrNull?.takeIf { it.startsWith("https://") }?.let(onBrowser)
             }
         } catch (problem: Exception) {
@@ -243,6 +250,7 @@ internal class StudyFile(private val url: String, private val language: String?)
 
 internal fun JsonObject.text(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 internal fun JsonObject.yes(name: String): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull == true
+internal fun JsonObject.part(name: String): Float = (this[name] as? JsonPrimitive)?.floatOrNull ?: 0.5f
 
 /** What this gives, or null with a line in the log. */
 internal suspend fun <T> quietly(work: suspend () -> T): T? = try {

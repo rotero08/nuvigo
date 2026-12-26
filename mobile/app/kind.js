@@ -11,6 +11,8 @@
   // The page is as wide as it needs to be for texts of the size that they have on a phone.
   const view = document.querySelector("meta[name=viewport]");
   const turn = () => {
+    // Over the keyboard an upright page can be wider than high.
+    if (document.activeElement?.matches("input, [contenteditable]")) return;
     const { width, height } = globalThis.screen;
     const wide = globalThis.matchMedia("(orientation: landscape)").matches;
     const own = wide ? Math.max(width, height) : Math.min(width, height);
@@ -20,6 +22,7 @@
   };
   turn();
   globalThis.matchMedia("(orientation: landscape)").addEventListener("change", turn);
+  addEventListener("focusout", () => setTimeout(turn, 500));
   if (settings) document.documentElement.classList.add("nuvigo-sheet");
   document.documentElement.classList.add("nuvigo-phone");
 })();

@@ -1,8 +1,8 @@
 // The popup of a word on phones: the one of the computer version, for a screen in the hand.
 //
 // words.js draws one for a TV, with what can be read from three metres away and reached with a few keys. Here a finger
-// scrolls, so every word that was found is an entry of its own, in full, and each has its button for a card. words.js
-// still opens, chooses and closes. This file draws the entries, places them and follows the finger in them.
+// scrolls, so every word that was found is an entry of its own, in full, and each has its own buttons. words.js still
+// opens, chooses and closes. This file draws the entries, places them and follows the finger in them.
 (() => {
   "use strict";
   const study = globalThis.NuvigoTV;
@@ -16,14 +16,23 @@
 
   // ---- What it says ----
 
-  // Those of the computer version (assets/web/study.js).
+  // Those of the computer version (assets/web/study.js), and more of the same kind.
   const ICONS = {
-    add: '<path d="M12 5v14M5 12h14"/>',
+    card: '<path d="M12 5v14M5 12h14"/>',
+    known: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    hear: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
     busy: '<path d="M12 4a8 8 0 1 1-8 8"/>',
-    known: '<path d="m5.5 12.5 4.5 4.5 9-9.5"/>',
+    done: '<path d="m5.5 12.5 4.5 4.5 9-9.5"/>',
+    off: '<path d="M7 7l10 10M17 7 7 17"/>',
     fold: '<path d="m7 10 5 5 5-5"/>',
+    edit: '<path d="M4.8 19.2 5.9 15l9.7-9.7a2 2 0 0 1 2.8 0l.3.3a2 2 0 0 1 0 2.8L9 18.1zM13.6 7.3l3.1 3.1"/>',
+    copy: '<rect x="8.7" y="8.7" width="11" height="11" rx="2.2"/><path d="M15.3 8.7V6.5a2.2 2.2 0 0 0-2.2-2.2H6.5a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h2.2"/>',
+    // Each system has its own sign for this.
+    share: globalThis.NuvigoKind.ios
+      ? '<path d="M12 14.8V3.8M8.2 7.4 12 3.8l3.8 3.6M8.3 10.6H6.6a1.6 1.6 0 0 0-1.6 1.6v6.4a1.6 1.6 0 0 0 1.6 1.6h10.8a1.6 1.6 0 0 0 1.6-1.6v-6.4a1.6 1.6 0 0 0-1.6-1.6h-1.7"/>'
+      : '<circle cx="6.3" cy="12" r="2.4"/><circle cx="17.2" cy="5.9" r="2.4"/><circle cx="17.2" cy="18.1" r="2.4"/><path d="m8.4 10.8 6.7-3.7M8.4 13.2l6.7 3.7"/>',
   };
-  const icon = (name) => `<svg viewBox="0 0 24 24">${ICONS[name]}</svg>`;
+  const icon = (study.icon = (name) => `<svg viewBox="0 0 24 24">${ICONS[name]}</svg>`);
   const chip = (html, kind = "") => `<span class="chip ${kind}">${html}</span>`;
   const tongue = () => `lang="${study.language().tag}"`;
 
@@ -51,9 +60,33 @@
     );
   }
 
+  // The buttons beside a word, from left to right: those of the computer version in the middle, and around them what
+  // jidoujisho has, too. Each can be switched off in the settings, but for the one that makes a card, which is there
+  // whenever cards are on.
+  const BUTTONS = {
+    edit: { title: "Change the card first", about: "The pencil opens a card before it is made", card: true },
+    kana: { title: "Word in kana", about: "あ makes the card with the word in kana", card: true, when: (view) => view.reading && study.learned() === "ja" },
+    card: { title: "Add to Anki", card: true },
+    hear: { title: "Recording", about: "The speaker says the word" },
+    copy: { title: "Copy", about: "Copies the word" },
+    share: { title: "Share", about: "Sends the word, its meanings and the line to another app" },
+  };
+  const keyOf = (name) => `button${name[0].toUpperCase()}${name.slice(1)}`;
+  for (const name in BUTTONS) if (BUTTONS[name].about) study.settings[keyOf(name)] ??= true;
+  const { more } = study;
+  study.more = () => {
+    const rows = Object.entries(BUTTONS).filter(([, { about, card }]) => about && (!card || study.settings.anki));
+    return [{ group: "Buttons beside a word" }, ...rows.map(([name, { title, about }]) => ({ key: keyOf(name), title, about, values: study.onOff })), ...more()];
+  };
+
+  function tools(view, at) {
+    const there = ([name, { card, when }]) => (!card || study.settings.anki) && study.settings[keyOf(name)] !== false && (!when || when(view));
+    const list = Object.entries(BUTTONS).filter(there);
+    return `<div class="tools">${list.map(([name, { title }]) => `<button class="tool" data-do="${name}" data-entry="${at}" aria-label="${title}">${name === "kana" ? '<span lang="ja">あ</span>' : icon(name)}</button>`).join("")}</div>`;
+  }
+
   function entry(view, at) {
-    const tools = study.settings.anki ? `<div class="tools"><button class="tool" data-do="card" data-entry="${at}" aria-label="Add to Anki">${icon("add")}</button></div>` : "";
-    const head = (above, word) => `<header><div class="word" ${tongue()}>${above ? `<div class="reading">${escape(above)}</div>` : ""}<div class="expression">${escape(word)}</div></div>${tools}</header>`;
+    const head = (above, word) => `<header><div class="word" ${tongue()}>${above ? `<div class="reading">${escape(above)}</div>` : ""}<div class="expression">${escape(word)}</div></div>${tools(view, at)}</header>`;
     if (view.names) {
       const list = view.names.map((name) => `<li><span ${tongue()}>${escape(name.reading)}</span> <em>${escape(name.kind)}</em></li>`).join("");
       return `<article class="entry">${head("", view.word)}<div class="definition"><div class="head">${chip(escape(view.from), "dictionary")}</div><ol class="gloss one">${list}</ol></div></article>`;
@@ -133,41 +166,120 @@
     own.style.translate = `0 ${(node.clientHeight * (1 - shown) * scroll) / (most || 1)}px`;
   }
 
-  // ---- Cards ----
+  // ---- What the buttons do ----
 
+  const tell = (name, value) => globalThis.NuvigoApp.tell(name, JSON.stringify(value));
   const views = () => state.line?.tokens?.[state.at]?.entries ?? [];
-  let said = null; // what became of the last card: { view, text, wrong }
+  const seen = (view) => state.open && views().includes(view);
+  const written = (view) => (view.asKana && view.reading) || view.word;
+  const doing = new Map(); // what a button shows for a while, by its name: [view, "busy" | "on" | "done"]
+  let made = 0; // when the last card was made
 
-  /** The buttons as they are now, and what there is to say beside them. */
+  /** What a button shows, or nothing. */
+  function stateOf(name, view) {
+    if (name === "card") return study.cardState(view);
+    if (name === "kana") return view.asKana ? "on" : "";
+    const [own, now] = doing.get(name) ?? [];
+    return own === view ? now : "";
+  }
   function dress() {
-    for (const button of state.popup?.querySelectorAll("[data-do=card]") ?? []) {
+    for (const button of state.popup?.querySelectorAll(".tool") ?? []) {
       const view = views()[button.dataset.entry];
-      const now = study.cardState(view) || "add";
-      if (button.dataset.now !== now) button.innerHTML = icon(now);
-      button.dataset.now = now;
-      const tools = button.parentElement;
-      const node = tools.querySelector("output");
-      if (said?.view !== view) node?.remove();
-      else if (node?.textContent !== said.text) {
-        node?.remove();
-        tools.insertAdjacentHTML("afterbegin", `<output${said.wrong ? ' class="wrong"' : ""}>${escape(said.text)}</output>`);
-      }
+      const { do: name, now = "" } = button.dataset;
+      const next = stateOf(name, view);
+      // Anki has it already, so there is nothing to change before.
+      if (name === "edit") button.classList.toggle("nothing", study.cardState(view) === "known");
+      if (now === next) continue;
+      button.dataset.now = next;
+      if (name !== "kana") button.innerHTML = icon(next in ICONS ? next : name);
     }
   }
-
-  async function makeCard(view) {
-    if (study.cardState(view) === "busy") return;
-    const made = study.makeCard(view);
-    said = null;
+  /** Shows it on a button, for some milliseconds or until something else is. */
+  function show(name, view, now, ms) {
+    const own = [view, now];
+    doing.set(name, own);
     dress();
-    const own = (said = { view, ...(await made) });
-    dress();
-    setTimeout(() => {
-      if (said !== own) return;
-      said = null;
-      dress();
-    }, own.wrong ? 7000 : 4000);
+    if (ms) setTimeout(() => doing.get(name) === own && show(name, null, ""), ms);
   }
+
+  /** A word about what has become of it, at the lower end of the popup. */
+  function say({ text, wrong }) {
+    if (!state.popup) return;
+    state.popup.querySelector(".nuvigo-toast")?.remove();
+    const node = study.make("div", `nuvigo-toast${wrong ? " wrong" : ""}`, state.popup);
+    node.textContent = text;
+    setTimeout(() => node.remove(), wrong ? 6000 : 3000);
+  }
+
+  const actions = {
+    fold(_, node) {
+      node.parentElement.classList.toggle("folded");
+      study.place();
+      scroll(0);
+    },
+    kana(view) {
+      view.asKana = !view.asKana;
+      dress();
+      askAnki();
+    },
+    async card(view) {
+      const now = study.cardState(view);
+      if (now === "busy") return;
+      if (now === "known") {
+        // Somebody who taps twice does not want to leave the video.
+        if (performance.now() - made > 1500) study.showCard(view).catch((error) => say({ text: `Anki does not open: ${error.message}`, wrong: true }));
+        return;
+      }
+      const card = study.makeCard(view);
+      dress();
+      const said = await card;
+      made = performance.now();
+      dress();
+      say(said);
+    },
+    /** Nobody can type over the video, so card.js has a page of its own for it. */
+    async edit(view) {
+      if (stateOf("edit", view)) return;
+      show("edit", view, "busy");
+      const card = await study.draft(view).catch((error) => say({ text: `No card: ${error.message}`, wrong: true }));
+      show("edit", null, "");
+      if (card && seen(view)) tell("card", card);
+    },
+    async hear(view) {
+      if (stateOf("hear", view) === "busy") return;
+      show("hear", view, "busy");
+      const found = await study.recording(view);
+      if (stateOf("hear", view) !== "busy") return; // another word was asked for since
+      if (found && seen(view)) return tell("hear", found.data);
+      show("hear", null, "");
+      if (found || !seen(view)) return; // it is about a word that is gone
+      say({ text: navigator.onLine ? `There is no recording of ${view.word}` : "There is no connection to the internet", wrong: true });
+    },
+    copy(view) {
+      tell("copy", written(view));
+      show("copy", view, "done", 1400);
+    },
+    share(view, node) {
+      const { reading, word, names, parts = [] } = view;
+      const meanings = names ? names.map((name) => `${name.reading}: ${name.kind}`) : parts.flatMap(({ senses }) => senses.slice(0, study.settings.meanings).map(({ meaning }) => meaning.join("; ")));
+      const { left, right, top, bottom } = node.getBoundingClientRect();
+      const text = `${word}${reading ? ` (${reading})` : ""}\n${meanings.map((one) => `• ${one}`).join("\n")}\n\n${state.line.text}`;
+      tell("share", { text, x: (left + right) / 2 / innerWidth, y: (top + bottom) / 2 / innerHeight }); // an iPad shows its list there
+    },
+  };
+  /** The recording has begun, and takes so many milliseconds. With 0 the phone cannot play it. */
+  globalThis.Nuvigo.heard = (ms) => {
+    const [view] = doing.get("hear") ?? [];
+    show("hear", ms ? view : null, ms ? "on" : "", ms);
+    if (!ms) say({ text: "This phone cannot play the recording", wrong: true });
+  };
+  /** Back from card.js, with what became of the card, or null. */
+  globalThis.Nuvigo.made = (said) => {
+    if (!said) return;
+    if (said.key) study.cardMade(said.key);
+    dress();
+    say(said);
+  };
 
   let asking = 0;
   /** Marks the words that Anki has already, once the finger rests on one. */
@@ -181,7 +293,7 @@
   const observer = new MutationObserver((changes) => {
     if (!state.popup || state.popup.classList.contains("empty")) return;
     place();
-    if (changes.some((change) => change.type === "childList" && change.target === state.popup)) {
+    if (changes.some(({ addedNodes }) => [...addedNodes].some((node) => node.className === "nuvigo-body"))) {
       dress();
       askAnki();
     }
@@ -276,11 +388,7 @@
         const [[from, start], [to, end]] = [steps[0], steps[steps.length - 1]];
         const rest = performance.now() - to;
         if (!lost && to > from && rest < 60 && Math.abs(end - start) > 6) roll((start - end) / (to - from));
-      } else if (!lost && button?.dataset.do === "fold") {
-        button.parentElement.classList.toggle("folded");
-        study.place();
-        scroll(0);
-      } else if (!lost && button?.dataset.do === "card") void makeCard(views()[button.dataset.entry]);
+      } else if (!lost && button) void actions[button.dataset.do](views()[button.dataset.entry], button);
     },
   };
 })();

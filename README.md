@@ -135,9 +135,9 @@ It tells you when there is an update here. Fire TV sticks with Vega OS, like the
 
 ## On phones
 
-The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. The popup is the one of the computer version: scroll it, tap **+** beside a word for an Anki card, and swipe it to the side when you are done. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
+The version for phones and tablets is made from [Nuvio's mobile app](https://github.com/NuvioMedia/NuvioMobile), as an app of its own. **Tap a word** in the subtitles to look it up, and slide along the line for the next ones. The popup is the one of the computer version: scroll it, and swipe it to the side when you are done. The buttons beside a word are its, too, and some more: **+** makes an Anki card, or shows the one that you have, **あ** makes it with the word in kana, and the pencil lets you change the card before. The others play a recording of the word, copy it, and share it with its meanings. You can switch off those that you do not need. It has the second subtitle and the logs, too. Everything is set under *Study tools* in the app's settings, or with the button in the player.
 
-<img src=".github/assets/phone.jpg" alt="The phone version, after a tap on a word of the subtitle. The popup has the word with its reading, how it is inflected, its meanings, and a button for an Anki card">
+<img src=".github/assets/phone.jpg" alt="The phone version, after a tap on a word of the subtitle. The popup has the word with its reading, how it is inflected, its meanings, and buttons for an Anki card, a recording, copying and sharing">
 
 ### Android
 

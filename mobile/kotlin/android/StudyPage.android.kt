@@ -2,7 +2,10 @@ package com.nuvio.app.nuvigo
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
+import android.media.MediaDataSource
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -44,6 +47,35 @@ internal actual fun studyKept(name: String): String = StudyStore.kept?.getString
 
 internal actual fun studyKeep(name: String, value: String) {
     StudyStore.kept?.edit()?.putString(name, value)?.apply()
+}
+
+private var player: MediaPlayer? = null
+
+internal actual fun studyHear(sound: ByteArray): Long = runCatching {
+    player?.release()
+    val own = MediaPlayer()
+    player = own
+    own.setDataSource(object : MediaDataSource() {
+        override fun getSize() = sound.size.toLong()
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            val from = position.toInt()
+            if (from >= sound.size) return -1
+            val to = minOf(from + size, sound.size)
+            sound.copyInto(buffer, offset, from, to)
+            return to - from
+        }
+        override fun close() = Unit
+    })
+    own.setOnCompletionListener { it.release() }
+    own.prepare()
+    own.start()
+    own.duration.toLong().coerceAtLeast(1)
+}.onFailure { Log.w(TAG, "no sound", it) }.getOrDefault(0)
+
+internal actual fun studyShare(text: String, x: Float, y: Float) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    // The list lies over the video, so Nuvio does not have to make a small picture of it as when the user goes away.
+    StudyStore.context?.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION))
 }
 
 @Composable
@@ -171,6 +203,7 @@ private class Client(private val study: Study) : WebViewClient() {
             val link = URL(address).openConnection() as HttpURLConnection
             link.connectTimeout = 15_000
             link.readTimeout = 30_000
+            link.setRequestProperty("User-Agent", "Nuvigo") // Android would tell what kind of phone this is
             val found = link.responseCode in 200..299
             val headers = buildMap {
                 put("Access-Control-Allow-Origin", HOME)

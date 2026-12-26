@@ -10,6 +10,12 @@ import androidx.compose.ui.Modifier
 @Composable
 internal expect fun StudyPage(study: Study, modifier: Modifier)
 
+/** Plays the recording of a word, and says how many milliseconds it takes, or 0 when it cannot be played. */
+internal expect fun studyHear(sound: ByteArray): Long
+
+/** Shows the phone's list of apps that take a text. A tablet shows it at this place, in parts of the screen. */
+internal expect fun studyShare(text: String, x: Float, y: Float)
+
 /** A small text that outlives the app, or nothing. */
 internal expect fun studyKept(name: String): String
 
