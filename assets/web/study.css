@@ -88,10 +88,11 @@
 .chip.frequency { color: var(--frequency); }
 .chip.pitch { color: var(--pitch); }
 /* As dictionaries print it: a line over the high part, with a short hook where the voice falls. Nothing of it changes
-   the height of the label. */
+   the height of the label. Each kana has a piece of the line, which reaches a little into the next one: else there is a
+   hair between them, and the hook runs into the strokes of が. */
 .accent { margin-left: .2em; font-weight: 500; white-space: nowrap; }
 .accent span { position: relative; display: inline-block; line-height: 1.3; }
-.accent .high::before { content: ""; position: absolute; inset: -.08em 0 auto; height: .34em; border: 0 solid var(--pitch); border-top-width: 1.5px; }
+.accent .high::before { content: ""; position: absolute; inset: -.08em -.06em auto 0; height: .34em; border: 0 solid var(--pitch); border-top-width: 1.5px; }
 .accent .drop::before { border-right-width: 1.5px; border-top-right-radius: 2px; }
 .accent .devoice { color: color-mix(in srgb, currentColor 55%, transparent); }
 .accent .nasal::after { content: "゜"; position: absolute; right: -.45em; top: -.1em; font-size: .7em; }

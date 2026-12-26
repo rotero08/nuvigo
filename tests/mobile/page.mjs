@@ -431,6 +431,13 @@ const parts = {
       const [word, first] = [await box(`document.querySelector(".entry .expression").firstChild.parentElement`), await box(tool("edit"))];
       ok("all buttons fit beside a word, as wide as a finger needs", finger >= 43 && first.top < word.bottom && (await tools(tv)).split(" ").length === 6, [finger, first, word]);
       await tv.picture("upright");
+      // The longest name that a dictionary for the accent could have, and a long word with two accents.
+      await tv.js(`NuvigoTV.Dictionary.prototype.accents = async () => [{ list: "とても長い名前の見本日本語発音アクセント新辞典", positions: [2, 0] }]; 0`);
+      await line(LINES[0].replace("困", "とても困"));
+      await press(await spot("困"));
+      const label = await tv.js(`(() => { const [chip, popup] = [".chip.pitch", ".nuvigo-popup"].map((find) => document.querySelector(find).getBoundingClientRect()); return [chip.left - popup.left, popup.right - chip.right, document.querySelector(".chip.pitch").textContent]; })()`);
+      ok("a label that is longer than the popup goes on in the next line", label[0] > 0 && label[1] > 0 && label[2].endsWith("こまる 2 こまる 0"), label);
+      await tv.picture("upright-long");
       const [width, height] = SCREENS.landscape;
       await tv.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true, screenWidth: width, screenHeight: height });
       await sleep(700);
