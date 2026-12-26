@@ -36,6 +36,7 @@ import com.nuvio.tv.ui.screens.player.PlayerEvent
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
 import com.nuvio.tv.ui.screens.player.PlayerUiState
+import com.nuvio.tv.ui.screens.player.currentPlaybackPositionMs
 import com.nuvio.tv.ui.screens.player.onEvent
 import com.nuvio.tv.ui.screens.settings.SettingsActionRow
 import kotlinx.coroutines.delay
@@ -93,7 +94,8 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
     LaunchedEffect(loaded, free) { if (loaded) study.covered(!free) }
     LaunchedEffect(loaded, ui.isPlaying, ui.isBuffering, ui.playbackSpeed) {
         if (loaded) controller.playbackTimeline.collect {
-            study.clock(it.currentPosition, now.isPlaying && !now.isBuffering, now.playbackSpeed)
+            // Nuvio notes the position up to a second apart, which is too old for a video that has just stopped.
+            study.clock(controller.currentPlaybackPositionMs() ?: it.currentPosition, now.isPlaying && !now.isBuffering, now.playbackSpeed)
         }
     }
     LaunchedEffect(loaded) {
