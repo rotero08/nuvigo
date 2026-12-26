@@ -330,7 +330,8 @@ async function anki() {
   ok("anki: another tap shows the card in AnkiDroid", await inFront(/com\.ichi2\.anki/, 10), front());
   await sleep(3000);
   picture("anki-shown");
-  ok("anki: with this word", shown().some((n) => n.text.includes(first)), shown().map((n) => n.text));
+  // Its search has the word, too, but only a card says which deck it is in.
+  await see("anki: with this word", (texts) => texts.some((t) => t.includes(first)) && texts.includes("Nuvigo"));
   ok("anki: Back leads to the word", (await home()) && (await js(OPEN)), front());
   await sleep(1000);
   await use("kana");

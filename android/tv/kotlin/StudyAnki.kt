@@ -79,9 +79,18 @@ internal class StudyAnki(private val context: Context) {
         return JSONObject().put("have", found)
     }
 
-    /** Opens AnkiDroid with the cards that this search finds. */
+    /**
+     * Opens AnkiDroid with the cards that this search finds. Its list keeps to one deck, which is the chosen one if it
+     * was not opened just before, so the deck of the card is chosen first. Until 2.24 it looks into all decks when the
+     * search names any.
+     */
     private fun show(search: String): JSONObject {
-        val link = Uri.parse("anki://x-callback-url/browser?search=${Uri.encode(search)}")
+        runCatching {
+            val note = first(uri("notes"), "_id", search)
+            val deck = first(uri("notes/$note/cards"), "deck_id")
+            resolver.update(uri("selected_deck"), ContentValues().apply { put("deck_id", deck) }, null, null)
+        }
+        val link = Uri.parse("anki://x-callback-url/browser?search=${Uri.encode("$search deck:*")}")
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { error("this needs a newer AnkiDroid") }
         return JSONObject()
     }
@@ -185,6 +194,10 @@ internal class StudyAnki(private val context: Context) {
         resolver.query(uri(path), columns, null, null, null)?.use { while (it.moveToNext()) use(it) }
             ?: error("AnkiDroid does not answer. Open it once.")
     }
+
+    /** This number in the first line of the answer. */
+    private fun first(place: Uri, column: String, search: String? = null): Long =
+        resolver.query(place, arrayOf(column), search, null, null)?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: error("nothing is there")
 
     private fun uri(path: String) = Uri.parse("content://$HOME/$path")
 
