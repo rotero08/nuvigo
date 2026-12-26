@@ -611,7 +611,7 @@
       const reading = hiragana(data.reading || expression);
       const key = `${expression}\t${reading}`;
       const found = seen.get(key) ?? seen.set(key, []).get(key);
-      for (const { position } of data.pitches ?? []) if (Number.isInteger(position) && !found.includes(position) && found.length < 2) found.push(position);
+      for (const { position } of data.pitches ?? []) if (Number.isInteger(position) && !found.includes(position)) found.push(position);
     }
     for (const [key, found] of seen) {
       const [expression, reading] = key.split("\t");

@@ -77,7 +77,7 @@ export const DICTIONARIES = [
   make("Everyday", "Everyday Freq", { "term_meta_bank_1.json": everyday }),
   make("Novels", "Novels", { "term_meta_bank_1.json": [often("困る", "", 512), often("人", "", 15)].flat() }),
   make("Accents", "Accents", { "term_meta_bank_1.json": [accent("困る", "こまる", 2), accent("人", "ひと", 0)] }),
-  make("Accents B", "Accents B", { "term_meta_bank_1.json": [accent("困る", "こまる", 1)] }),
+  make("Accents B", "Accents B", { "term_meta_bank_1.json": [accent("困る", "こまる", 1, 2, 0)] }),
 ];
 
 // ---- Other languages, made like those of Wiktionary ----
