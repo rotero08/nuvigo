@@ -72,9 +72,13 @@ jobs:
           base64 -d <<< "$KEY" > "$RUNNER_TEMP/nuvigo.p12"
           cd "$RUNNER_TEMP/nuvio"
           { echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/nuvigo.p12"; echo "NUVIO_RELEASE_STORE_PASSWORD=$PASSWORD"; echo "NUVIO_RELEASE_KEY_ALIAS=nuvigo"; echo "NUVIO_RELEASE_KEY_PASSWORD=$PASSWORD"; } >> local.properties
-          # The test build is made first and alone. Both together need more memory than there is.
+          build() {
+            ./gradlew ":androidApp:$1" --max-workers=4 -Pnuvio.android.distribution=full -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+          }
+          # The test build is made first and alone. Both together need more memory than there is. A server that refuses a
+          # library for a moment is no mistake of ours.
           for task in assembleFullBenchmark assembleFullRelease; do
-            ./gradlew ":androidApp:$task" --max-workers=4 -Pnuvio.android.distribution=full -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+            build $task || { grep -q "Could not GET" "$GITHUB_WORKSPACE/out/build.txt" || exit 1; sleep 90; build $task; }
           done
           find androidApp/build/outputs/apk -name '*.apk' | tee -a "$GITHUB_WORKSPACE/out/build.txt"
           cp androidApp/build/outputs/apk/full/benchmark/*benchmark.apk "$GITHUB_WORKSPACE/out/check.apk"
@@ -118,7 +122,8 @@ jobs:
           "$RUNNER_TEMP/python/bin/python" mobile/build.py app "$RUNNER_TEMP/nuvio" --nuvio "${{ needs.look.outputs.nuvio }}" --release "${{ needs.look.outputs.number }}" 2>&1 | tee out/build.txt
           cd "$RUNNER_TEMP/nuvio"
           ./scripts/prepare-ios-dependencies.sh 2>&1 | tail -20
-          ./scripts/build-ios-ipa.sh > "$GITHUB_WORKSPACE/out/xcode.txt" 2>&1 || { grep -nE "^e: |error:|FAILED|What went wrong" -A3 "$GITHUB_WORKSPACE/out/xcode.txt" | tail -120; exit 1; }
+          build() { ./scripts/build-ios-ipa.sh > "$GITHUB_WORKSPACE/out/xcode.txt" 2>&1; }
+          build || { grep -q "Could not GET" "$GITHUB_WORKSPACE/out/xcode.txt" && sleep 90 && build; } || { grep -nE "^e: |error:|FAILED|What went wrong" -A3 "$GITHUB_WORKSPACE/out/xcode.txt" | tail -120; exit 1; }
           tail -3 "$GITHUB_WORKSPACE/out/xcode.txt"
           cp build/ios-ipa/*-full-release.ipa "$GITHUB_WORKSPACE/packages/Nuvigo-iPhone.ipa"
           cd "$GITHUB_WORKSPACE"; python3 mobile/altstore.py packages/Nuvigo-iPhone.ipa | tee packages/altstore.json

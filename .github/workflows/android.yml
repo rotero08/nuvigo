@@ -70,7 +70,9 @@ jobs:
           python3 android/build.py tv "$RUNNER_TEMP/nuvio" --nuvio "${{ steps.look.outputs.nuvio }}" --release "${{ steps.look.outputs.number }}" --check 2>&1 | tee out/build.txt
           cd "$RUNNER_TEMP/nuvio"
           [ ! -f native/usenet/scripts/fetch_prebuilts.py ] || python3 native/usenet/scripts/fetch_prebuilts.py
-          ./gradlew :app:assembleFullRelease :app:assembleFullBenchmark 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+          build() { ./gradlew :app:assembleFullRelease :app:assembleFullBenchmark 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"; }
+          # A server that refuses a library for a moment is no mistake of ours.
+          build || { grep -q "Could not GET" "$GITHUB_WORKSPACE/out/build.txt" || exit 1; sleep 90; build; }
           cp app/build/outputs/apk/full/benchmark/app-full-x86-benchmark.apk "$GITHUB_WORKSPACE/out/"
           for kind in arm64-v8a armeabi-v7a x86 x86_64; do cp "app/build/outputs/apk/full/release/app-full-$kind-release.apk" "$GITHUB_WORKSPACE/packages/Nuvigo-AndroidTV-$kind.apk"; done
           cp app/build/outputs/apk/full/release/app-full-universal-release.apk "$GITHUB_WORKSPACE/packages/Nuvigo-AndroidTV.apk"
