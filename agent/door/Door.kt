@@ -6,6 +6,7 @@ package study.door
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -212,12 +213,22 @@ fun tracking(list: LazyListScope, wide: Boolean): LazyListScope = object : LazyL
     }
 }
 
-/** A part of ours on one of Nuvio's pages. After a mistake in it, the page goes on without. */
+/**
+ * A part of ours on one of Nuvio's pages. After a mistake in it, the page goes on without.
+ *
+ * Compose takes up rows again that have left the screen, and it cannot hold back a mistake in the middle of that. So our
+ * part has a box around it that is a new one each time, and comes into it when the row is measured.
+ */
 @Composable
 private fun Ours(content: @Composable () -> Unit) {
     if (Net.torn) return
     remember { Net.Page {} }
-    content()
+    key(remember { Anew() }) { BoxWithConstraints { content() } }
+}
+
+/** Not equal to any other. They all have the same number, because that is how rememberSaveable finds what it has kept. */
+private class Anew {
+    override fun hashCode() = 0
 }
 
 /** Nuvio's search finds the study tools too. */

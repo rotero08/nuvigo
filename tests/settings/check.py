@@ -183,10 +183,10 @@ class Nuvio:
         assert node, f"{text!r} is not on the screen, only {[n['text'] or n['label'] for n in self.screen()]}"
         self.press(*node["box"])
 
-    def wheel(self):
+    def wheel(self, up=False):
         width, height = self.size()
         self.hands.move(int(width * 0.6), int(height * 0.55))
-        self.hands.click(5, 3) if self.hands.real else self.hands.click(5)
+        self.hands.click(4 if up else 5, *[3] * self.hands.real)
         time.sleep(0.15)
 
     def scroll(self, text):
@@ -428,6 +428,13 @@ def nuvios_tracking():
         check("the browser opens at once", found, lambda: opened.exists() and opened.read_text())
         check("and the card waits for it", until(lambda: nuvio.shows("Allow Nuvigo in your browser. It connects by itself then.", "Cancel")), seen)
         picture("anilist-waiting")
+        text = "Allow Nuvigo in your browser. It connects by itself then."
+        for _ in range(8):
+            nuvio.wheel()
+        check("the card can leave the screen", until(lambda: not nuvio.shows(text), 3), seen)
+        for _ in range(8):
+            nuvio.wheel(up=True)
+        check("and still waits when it comes back", until(lambda: nuvio.shows(text) or nuvio.wheel(), 5), seen)
         # What the browser does when AniList has led it back.
         back = f"http://{found[1]}"
         with urllib.request.urlopen(back, timeout=10) as answer:
@@ -556,10 +563,22 @@ def a_mistake_in_the_background():
     end_with("Settings follow", "in the background")
 
 
+def a_mistake_in_a_row_that_comes_back():
+    """Compose takes up a row again that was on the screen before, which is another way to draw it."""
+    nuvio.tracking()
+    text = "Only with Japanese sound"
+    check("our trackers are on Nuvio's page", until(lambda: nuvio.shows(text) or nuvio.wheel(), 8), seen)
+    for _ in range(8):
+        nuvio.wheel(up=True)
+    check("they can leave the screen", until(lambda: not nuvio.shows(text), 3), seen)
+    a_mistake_in_nuvios_page()
+
+
 def a_mistake_in_nuvios_page():
     """The same in what one of Nuvio's own pages has from us."""
     assert nuvio.ask("break study.page.TrackersKt StudyTrackers") == "1", "there is no StudyTrackers any more"
-    nuvio.tracking()
+    if not nuvio.shows("Connect Trakt"):
+        nuvio.tracking()
     # It is drawn once it comes into view.
     for _ in range(12):
         if nuvio.flags():
@@ -683,6 +702,7 @@ def spoiled(path, chosen):
     session(path, "start", [a_mistake_at_the_start], chosen)
     session(path, "background", [a_mistake_in_the_background], chosen)
     session(path, "tracking", [a_mistake_in_nuvios_page], chosen)
+    session(path, "again", [a_mistake_in_a_row_that_comes_back], chosen)
     session(renamed(path), "missing", [something_missing], chosen)
 
 
