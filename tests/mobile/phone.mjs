@@ -1,11 +1,15 @@
 // Nuvigo for phones on an Android phone or an emulator: Nuvio's real player with a video of ours, and a finger.
 // It needs the test build (mobile/build.py app FOLDER --check) installed, `adb`, `ffmpeg`, and the internet for JMdict.
 //
-//     node tests/mobile/phone.mjs [srt] [ass] [fingers] [buttons] [settings] [anki]
+//     node tests/mobile/phone.mjs [srt] [ass] [fingers] [buttons] [settings] [home] [anki]
 //
+// The part "home" is Nuvio's home with recommendations and stats, from services and an addon that are made up.
 // The part "anki" installs the real AnkiDroid from the file ANKI, and works in a new collection of its own, which it
 // reads afterwards with Python.
 import { execFileSync } from "node:child_process";
+import { addon } from "../tv/addon.mjs";
+import { JITEN_KEY } from "../tv/jiten.mjs";
+import { KEY, trackers } from "../tv/trackers.mjs";
 import { ENGLISH, LINES, LONG, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "../android/device.mjs";
 
 const APP = "com.nuvigo.app.debug";
@@ -17,9 +21,9 @@ const PLAYER = "NuvioRouteChunks.getRegistered('player').PlayerScreen";
 const PAUSED = `${PLAYER}.getPlaybackControlPaused()`;
 const TIME = `${PLAYER}.getPlaybackCurrentSeconds()`;
 
-const start = (url) => {
+const start = (url, ...more) => {
   adb("shell", "am", "force-stop", APP);
-  adb("shell", "am", "start", "-W", "-n", ENTRY, "--es", "url", url);
+  adb("shell", "am", "start", "-W", "-n", ENTRY, "--es", "url", url, ...more);
 };
 /** The pixels of the screen, in the way that the phone is held. */
 const screen = () => {
@@ -243,6 +247,91 @@ async function settings() {
   picture("settings-anilist");
 }
 
+/** What to watch next, and a few numbers, on Nuvio's home and on the page of a title. */
+async function advice() {
+  const services = await trackers();
+  const source = await addon(services.places.jiten.slice(0, -"/jiten".length));
+  for (const { port } of [services.places.jiten, source.address].map((address) => new URL(address))) adb("reverse", `tcp:${port}`, `tcp:${port}`);
+  const turn = async (how) => {
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
+    adb("shell", "settings", "put", "system", "user_rotation", how);
+    await sleep(2500);
+  };
+  const open = () => {
+    services.asked.length = 0;
+    start("home", "--es", "addon", `${source.address}/manifest.json`);
+  };
+  const set = async (all) => {
+    await play("srt");
+    await js(`Object.assign(NuvigoTV.places, ${JSON.stringify(services.places)}); for (const [key, value] of ${JSON.stringify(Object.entries(all))}) NuvigoTV.set(key, value); 0`);
+    await sleep(3000); // the web view saves them some moments later
+  };
+  const ROW = "Recommended for you";
+  const NUMBERS = /^Level 45 +· +21 days in a row +· +5\.4 h this week$/;
+  const LINE = /^Jiten \d\.\d \w+ • \d+ % known$/;
+  const has = (texts, what) => texts.some((text) => (what.test ? what.test(text) : text === what));
+  const at = (nodes, what) => nodes.find((node) => (what.test ? what.test(node.text) : node.text === what))?.at ?? [];
+
+  await set({ trackToken: "", trackKey: KEY, jitenKey: JITEN_KEY });
+  await turn("0");
+  open();
+  await see("home: Nuvio's own rows are there", (texts) => has(texts, /^Popular/), 60);
+  await sleep(3000);
+  const without = shown().map((node) => node.text);
+  ok("home: with both accounts, but nothing switched on, there is nothing of ours", !has(without, /^Recommended/) && !has(without, /Level 45/), without);
+  ok("home: and nobody is asked", !services.asked.some((address) => /^\/(jiten|nihongotracker)/.test(address)), services.asked);
+  picture("home-off");
+
+  await set({ adviceOn: true, homeStats: true, titleStats: true });
+  await turn("0");
+  open();
+  await see("home: the recommendations are the first row", (texts) => has(texts, ROW) && !(texts.findIndex((t) => /^Popular/.test(t)) < texts.indexOf(ROW) && has(texts, /^Popular/)), 60);
+  let nodes = await see("home: with the numbers", (texts) => has(texts, NUMBERS));
+  await see("home: below the posters it says how much of them is known", (texts) => texts.filter((t) => /^\d{4} · \d+ % known$/.test(t)).length > 1, 30);
+  await sleep(2500);
+  picture("home");
+  const [title, numbers] = [at(nodes, ROW), at(nodes, NUMBERS)];
+  ok("home: they are right below its title, as an upright phone has no room beside it", Math.abs(numbers[0] - title[0]) < 4 && numbers[1] >= title[3] - 12 && numbers[1] < title[3] + 40, [title, numbers]);
+  const poster = [title[0] + 60, numbers[3] + 150];
+  adb("shell", "input", "tap", ...poster.map(String));
+  nodes = await see("home: the page of a title says how hard it is, and how much of it is known", (texts) => has(texts, LINE), 40);
+  await sleep(2500);
+  picture("home-title");
+  adb("logcat", "-c");
+  await tapNode(nodes, nodes.find((node) => LINE.test(node.text)).text);
+  await sleep(1500);
+  ok("home: a tap on that opens it at Jiten", /android\.intent\.action\.VIEW.*jiten\.moe/.test(adb("logcat", "-d")));
+  for (let i = 0; i < 4 && !shown().some((node) => node.text === ROW); i++) {
+    if (!/StudyCheckActivity/.test(front())) adb("shell", "am", "start", "-W", "-n", ENTRY); // out of the browser
+    else press("BACK");
+    await sleep(2000);
+  }
+  await see("home: Back leads to the home", (texts) => has(texts, ROW) && has(texts, NUMBERS));
+  // Every row has such a button, and a tap on one below the bar of Nuvio's pages would be for that.
+  nodes = shown();
+  const beside = nodes.filter((node) => node.text === "View All").sort((a, b) => Math.abs(a.at[1] - at(nodes, ROW)[1]) - Math.abs(b.at[1] - at(nodes, ROW)[1]))[0];
+  await tapNode([beside], "View All");
+  await see("home: the button beside the title shows all of them", (texts) => has(texts, ROW) && !has(texts, NUMBERS));
+  await see("home: there it is without the year, for which there is no room", (texts) => texts.filter((t) => /^\d+ % known$/.test(t)).length > 4, 30);
+  await sleep(2500);
+  picture("home-all");
+  press("BACK");
+  await turn("1");
+  await swipe([0.6, 0.85], [0.6, 0.35], 700); // the large picture fills the whole screen
+  nodes = await see("home: on its side, the numbers are at the end of the title's line", (texts) => has(texts, ROW) && has(texts, NUMBERS));
+  const [wide, end] = [at(nodes, ROW), at(nodes, NUMBERS)];
+  ok("home: in the same line", Math.abs(wide[1] + wide[3] - end[1] - end[3]) < 12 && end[0] > wide[2], [wide, end]);
+  picture("home-wide");
+  await turn("0");
+  ok("home: all that was asked is known", !services.wrong.length, services.wrong);
+
+  await set({ adviceOn: false, homeStats: false, titleStats: false });
+  open();
+  await see("home: switched off, it is as before", (texts) => has(texts, /^Popular/) && !has(texts, /^Recommended/) && !has(texts, NUMBERS), 60);
+  services.end();
+  source.end();
+}
+
 /** What the buttons beside a word need the phone for: its speaker, its clipboard and its list of apps. */
 async function buttons() {
   await play("srt");
@@ -412,11 +501,12 @@ async function dictionary() {
   ok("JMdict downloads from the internet", problem === "", problem);
 }
 
-const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass", "fingers", "buttons", "settings", ...(process.env.ANKI ? ["anki"] : [])];
+const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass", "fingers", "buttons", "settings", "home", ...(process.env.ANKI ? ["anki"] : [])];
 try {
-  if (wanted.some((part) => part !== "settings")) await dictionary();
+  if (wanted.some((part) => !["settings", "home"].includes(part))) await dictionary();
   for (const kind of wanted) {
     if (kind === "settings") await settings();
+    else if (kind === "home") await advice();
     else if (kind === "fingers") await fingers();
     else if (kind === "buttons") await buttons();
     else if (kind === "anki") await anki();

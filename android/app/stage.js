@@ -49,7 +49,20 @@
   };
   let video = null; // its names, for tracking.js
   // `android`: the study tools leave out what Android cannot do yet.
-  globalThis.NuvigoTV = { android: true, phone: globalThis.NuvigoKind?.phone, watching: () => video && { ...video, position: seconds(), speed: clock.speed } };
+  globalThis.NuvigoTV = {
+    android: true,
+    phone: globalThis.NuvigoKind?.phone,
+    watching: () => video && { ...video, position: seconds(), speed: clock.speed },
+    /** Recommendations and stats belong to Nuvio's own pages, so Kotlin asks for them (StudyAdvice.kt). It gets no key while they are off. */
+    adviceChanged() {
+      clearTimeout(advising);
+      advising = setTimeout(() => {
+        const own = globalThis.NuvigoTV.adviceOwn();
+        tell("advice", own.rows.on || own.numbers.on || own.title.on ? { own, rows: globalThis.NuvigoAdvice.rows(own) } : {});
+      }, 200);
+    },
+  };
+  let advising = 0;
 
   /** A QR code: Kotlin says which squares are black. */
   function drawCode(canvas, text, size) {
@@ -168,5 +181,6 @@
     if (!globalThis.NuvigoTV.inPlayer?.()) return;
     clearInterval(wait);
     tell("loaded");
+    globalThis.NuvigoTV.adviceChanged();
   }, 30);
 })();

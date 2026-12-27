@@ -182,11 +182,11 @@ pub fn beginnings(line: &[char], word: Word) -> Vec<usize> {
 /// Where a word that begins at `from` can end. The whole of it comes last.
 pub fn ends(line: &[char], from: usize, word: Word) -> Vec<usize> {
     let mut out = Vec::new();
-    for i in from + 1..word.end {
-        if is_joint(line[i]) {
+    for (i, &letter) in line.iter().enumerate().take(word.end).skip(from + 1) {
+        if is_joint(letter) {
             out.push(i);
             // The apostrophe belongs to l' and to qu'.
-            if matches!(line[i], '\'' | '’') && i + 1 < word.end {
+            if matches!(letter, '\'' | '’') && i + 1 < word.end {
                 out.push(i + 1);
             }
         }

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -47,6 +48,19 @@ internal actual fun studyKept(name: String): String = StudyStore.kept?.getString
 
 internal actual fun studyKeep(name: String, value: String) {
     StudyStore.kept?.edit()?.putString(name, value)?.apply()
+}
+
+private fun file(name: String) = File(StudyStore.context?.filesDir, "nuvigo/$name.json")
+
+internal actual fun adviceKept(name: String): String = runCatching { file(name).readText() }.getOrDefault("")
+
+internal actual fun adviceKeep(name: String, text: String) {
+    runCatching {
+        // The app can end at any moment, and half a text is of no use.
+        val new = File(file(name).apply { parentFile?.mkdirs() }.path + ".new")
+        new.writeText(text)
+        new.renameTo(file(name))
+    }
 }
 
 private var player: MediaPlayer? = null

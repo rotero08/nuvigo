@@ -29,6 +29,7 @@ pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener, secret: &st
         .route(&format!("/{secret}/ws"), get(socket))
         .route(&format!("/{secret}/media/{{dictionary}}/{{*path}}"), get(media))
         .route(&format!("/{secret}/agent/{{what}}"), post(agent))
+        .route(&format!("/{secret}/advice/{{row}}/catalog/{{kind}}/{{name}}"), get(recommended))
         .route("/anilist/{code}", get(from_anilist).post(connect_anilist))
         .with_state(app);
     axum::serve(listener, router).await.context("the local server stopped")
@@ -141,6 +142,12 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
+/// A row of recommendations, for Nuvio, which takes it for one of an addon.
+async fn recommended(State(app): State<Arc<App>>, Params((row, _, _)): Params<(String, String, String)>) -> Response {
+    let headers = [(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")];
+    (headers, crate::advice::row(&app, &row).await.to_string()).into_response()
+}
+
 // ---- The way back from AniList ----
 
 const BACK_FROM_ANILIST: &str = include_str!("../assets/web/anilist.html");
@@ -191,6 +198,10 @@ async fn agent(State(app): State<Arc<App>>, Params(what): Params<String>, body: 
         }
         "settings" => {
             let answer = settings::handle(&app, &value()).await;
+            return ([(header::CONTENT_TYPE, "application/json")], answer.to_string()).into_response();
+        }
+        "advice" => {
+            let answer = crate::advice::request(&app, &value()).await;
             return ([(header::CONTENT_TYPE, "application/json")], answer.to_string()).into_response();
         }
         "closing" => app.closing.notify_one(),
@@ -390,7 +401,6 @@ mod tests {
         first.await.unwrap();
         second.await.unwrap();
         let _ = std::fs::remove_dir_all(&folder);
-        let said = right.lock().unwrap().clone();
-        said
+        right.lock().unwrap().clone()
     }
 }

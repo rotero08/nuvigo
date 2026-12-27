@@ -55,6 +55,7 @@ const ICONS = {
   player: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10.2 9.2 4.6 2.8-4.6 2.8z"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M10.3 4.6a1.8 1.8 0 0 1 3.4 0 1.8 1.8 0 0 0 2.6 1.1 1.8 1.8 0 0 1 2.4 2.4 1.8 1.8 0 0 0 1.1 2.6 1.8 1.8 0 0 1 0 3.4 1.8 1.8 0 0 0-1.1 2.6 1.8 1.8 0 0 1-2.4 2.4 1.8 1.8 0 0 0-2.6 1.1 1.8 1.8 0 0 1-3.4 0 1.8 1.8 0 0 0-2.6-1.1 1.8 1.8 0 0 1-2.4-2.4 1.8 1.8 0 0 0-1.1-2.6 1.8 1.8 0 0 1 0-3.4 1.8 1.8 0 0 0 1.1-2.6 1.8 1.8 0 0 1 2.4-2.4 1.8 1.8 0 0 0 2.6-1.1Z"/>',
   log: '<circle cx="12" cy="12" r="8.2"/><path d="m8.3 12.3 2.6 2.6 4.9-5.4"/>',
+  compass: '<circle cx="12" cy="12" r="8.2"/><path d="m15.4 8.6-2.1 4.7-4.7 2.1 2.1-4.7z"/>',
   update: '<path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.7 3.8v4h-4"/>',
 };
 const icon = name => `<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.list}</svg>`;

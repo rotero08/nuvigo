@@ -34,7 +34,7 @@ import driver
 import files
 import installer
 import standins
-from driver import until
+from driver import read, until
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "target" / "player-check"
@@ -287,7 +287,7 @@ def point(i, slot="primary"):
 
 
 def setting(path):
-    value = tomllib.loads(nuvio.config.read_text(encoding="utf-8"))
+    value = tomllib.loads(read(nuvio.config))
     for name in path.split("."):
         value = value.get(name, {})
     return value
@@ -1218,7 +1218,7 @@ CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, reco
 
 
 def start_again():
-    if nuvio.config.read_text(encoding="utf-8") != nuvio.settings:
+    if read(nuvio.config) != nuvio.settings:
         configure()
     js("panel.open && panel.close(), panel.page = '', closePopup(), closeMenu(), closeList(), 0")
     pause(True)

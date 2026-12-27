@@ -96,6 +96,9 @@ macro_rules! item {
             pub form: Form,
             #[serde(skip)]
             pub check: Checks,
+            /// It has no use now, and nobody has to see that.
+            #[serde(skip)]
+            pub hidden: bool,
         }
     };
 }
@@ -184,6 +187,12 @@ impl Item {
         if !usable {
             self.enabled = Some(false);
         }
+        self
+    }
+
+    /// Without use the page is shorter.
+    pub fn shown_if(mut self, useful: bool) -> Self {
+        self.hidden = !useful;
         self
     }
 

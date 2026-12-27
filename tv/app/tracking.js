@@ -15,7 +15,7 @@
   const NT = "NihongoTracker";
   const AL = "AniList";
   const SERVICES = [NT, AL];
-  study.places = { nihongotracker: "https://nihongotracker.app/api", anilist: "https://graphql.anilist.co", arm: "https://arm.haglund.dev/api/v2", anizip: "https://api.ani.zip" };
+  study.places = { nihongotracker: "https://nihongotracker.app/api", anilist: "https://graphql.anilist.co", arm: "https://arm.haglund.dev/api/v2", anizip: "https://api.ani.zip", jiten: "https://api.jiten.moe/api" };
 
   const seconds = () => Date.now() / 1000;
   const own = (key) => study.settings[key];
@@ -310,6 +310,7 @@
 
   /** Whose key it is. */
   study.accountOf = async (service, key) => {
+    if (service === "Jiten") return study.accountAtJiten(key);
     if (service === AL) return (await anilist("query{Viewer{name}}", {}, key))?.Viewer?.name ?? "?";
     const { status, ok, value } = await ask(NT, `${study.places.nihongotracker}/users/me`, { headers: { "X-API-Key": key } });
     if (status === 401 || status === 403) throw new Fail("key");
@@ -531,7 +532,7 @@
       html: study.accountsPage,
       service,
       async answer(body, say) {
-        if (body.do === "hello") return say("Connected. Go on there."), { ok: true, service: service === NT ? "nihongotracker" : "anilist" };
+        if (body.do === "hello") return say("Connected. Go on there."), { ok: true, service: service.toLowerCase() };
         const key = String(body.key ?? "").trim();
         if (body.do !== "key" || !/^[\x21-\x7e]{8,4000}$/.test(key)) return { error: "This is not a key" };
         let name;
@@ -541,9 +542,9 @@
           return { error: problem(error, service) };
         }
         accounts.set(key, `Connected as ${name}`);
-        study.set(service === NT ? "trackKey" : "trackToken", key);
+        study.set({ [NT]: "trackKey", [AL]: "trackToken", Jiten: "jitenKey" }[service], key);
         study.redraw?.();
-        say(`${service} is connected as ${name}.`);
+        say(`${service} is connected${name === "?" ? "" : ` as ${name}`}.`);
         study.closeCode(2000);
         return { ok: true, name };
       },

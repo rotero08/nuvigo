@@ -4,7 +4,7 @@
 use super::anki::{Contact, guesses, strangers};
 use super::item::{Choice, Form, Item, Kind, Record, State, number, same};
 use super::{Facts, keys};
-use crate::config::{AudioFormat, CardModel, Config, ImageFormat, LogAt, Nested, SearchMethod, SourceType, UpdateMode};
+use crate::config::{AdviceBy, AdviceFrom, AdviceLevel, AudioFormat, CardModel, Config, ImageFormat, LogAt, Nested, SearchMethod, SourceType, UpdateMode};
 use crate::dict::free;
 use crate::dict::language::Language;
 use crate::dict::store::matches;
@@ -231,9 +231,20 @@ pub fn describe(facts: &Facts) -> Vec<Page> {
         d.keys(),
         d.player(),
         d.tracking(),
+        d.advice(),
         d.anilist(),
         d.updates(),
     ]
+}
+
+/// What the pages draw: without what has no use now.
+pub fn visible(facts: &Facts) -> Vec<Page> {
+    let mut pages = describe(facts);
+    for page in &mut pages {
+        page.groups.iter_mut().for_each(|group| group.items.retain(|item| !item.hidden));
+        page.groups.retain(|group| !group.items.is_empty());
+    }
+    pages
 }
 
 impl Describe<'_> {
@@ -955,6 +966,77 @@ impl Describe<'_> {
             page = page.group("waiting", "Not sent yet", vec![Item::action("tracking.send", &logs, "Send now", json!({"do": "send-logs"})).note("They are sent by themselves as soon as it works.")]);
         }
         page
+    }
+
+    /// All of it is off at first, so the page only has what somebody has switched on.
+    fn advice(&self) -> Page {
+        let c = &self.facts.config;
+        let (rows, home, titles) = (&c.recommendations, &c.stats.home, &c.stats.titles);
+        let tracker = !c.tracking.nihongotracker.key.trim().is_empty();
+        let words = !c.jiten.key.trim().is_empty();
+        let by_jiten = rows.from == AdviceFrom::Jiten || !tracker;
+        let by_level = rows.enabled && rows.by != AdviceBy::Seen && by_jiten;
+        let only = || (c.search.language != Language::Japanese).then_some("It is only for Japanese, and you learn another language now.");
+        let known = if self.facts.advice.level.is_empty() { String::new() } else { super::sentence(&self.facts.advice.level) };
+        let account = self.account("jiten.account", &c.jiten.key, &self.facts.advice.jiten);
+        Page::new("advice", "Recommendations and stats", "What to watch next, and how far you are", "compass")
+            .group(
+                "recommendations",
+                "Recommendations",
+                vec![
+                    self.switch("recommendations.enabled", "Recommend what to watch").note("In a row on the home. Nuvio's settings for the home can move, rename and hide it.").warn(only()),
+                    self.choice("recommendations.by", "Based on", &[("both", "Your level and what you have watched"), ("each", "Both, in two rows"), ("level", "Your level"), ("seen", "What you have watched")])
+                        .shown_if(rows.enabled),
+                    self.choice("recommendations.level", "Your level", &[("auto", "Automatic"), ("beginner", "Beginner"), ("easy", "Easy"), ("average", "Average"), ("hard", "Hard"), ("expert", "Expert")])
+                        .note(if rows.level == AdviceLevel::Auto { known } else { String::new() })
+                        .shown_if(by_level),
+                    self.choice("recommendations.difficulty", "Difficulty", &[("easier", "A little easier"), ("level", "Your level"), ("harder", "A little harder")]).shown_if(by_level && rows.level == AdviceLevel::Auto),
+                    self.switch("recommendations.anime", "Anime").shown_if(rows.enabled),
+                    self.switch("recommendations.dramas", "Dramas").shown_if(rows.enabled),
+                    self.switch("recommendations.films", "Films").shown_if(rows.enabled),
+                    self.choice("recommendations.from", "Recommended by", &[("jiten", "Jiten"), ("nihongotracker", "NihongoTracker")])
+                        .note(if by_jiten { "NihongoTracker still says what you have watched." } else { "At most 30 titles, and without the settings for the level." })
+                        .shown_if(rows.enabled && tracker),
+                ],
+            )
+            .group(
+                "stats-home",
+                "Your numbers on the home",
+                vec![
+                    self.switch("stats.home.enabled", "Show a few numbers")
+                        .note(if words && !tracker { "How many words you know, next to the title of the first row." } else { "Next to the title of the first row." })
+                        .warn(only().or((home.enabled && !tracker && !words).then_some("They come from NihongoTracker, which you connect under “Tracking”, or from Jiten, below."))),
+                    self.switch("stats.home.level", "Level").shown_if(home.enabled && tracker),
+                    self.switch("stats.home.streak", "Days in a row").shown_if(home.enabled && tracker),
+                    self.switch("stats.home.week", "Hours this week").shown_if(home.enabled && tracker),
+                    self.switch("stats.home.total", "Hours in total").shown_if(home.enabled && tracker),
+                    // Jiten alone has only this number, so there is nothing to choose.
+                    self.switch("stats.home.words", "Known words").shown_if(home.enabled && tracker && words),
+                ],
+            )
+            .group(
+                "stats-titles",
+                "The page of a title",
+                vec![
+                    self.switch("stats.titles.enabled", "Show what its Japanese is like").note("In one line, for what Jiten knows.").warn(only()),
+                    self.switch("stats.titles.difficulty", "Difficulty").shown_if(titles.enabled),
+                    self.switch("stats.titles.known", "How much of it you know").shown_if(titles.enabled && words),
+                    self.switch("stats.titles.words", "Different words").shown_if(titles.enabled),
+                    self.switch("stats.titles.speed", "Speed of speech").shown_if(titles.enabled),
+                    self.switch("stats.titles.time", "Hours you have watched").shown_if(titles.enabled && tracker),
+                    self.switch("stats.titles.posters", "Also with the recommendations").note("The difficulty, or how much of it you know.").shown_if(titles.enabled && rows.enabled),
+                ],
+            )
+            .group(
+                "jiten",
+                "Jiten",
+                vec![
+                    account.shown_if(words),
+                    Item::action("jiten.page", "Where you get the key", "Open", json!({"do": "open", "what": "jiten"})).note("Make an API key in the settings of your account, and paste it below."),
+                    Item { secret: true, ..self.text("jiten.key", "API key") }.code(),
+                ],
+            )
+            .note("None of this needs an account. With your words at Jiten it knows how much of a title you understand.")
     }
 
     /// What the card of AniList in Nuvio's own "Tracking" is made of (Trackers.kt).

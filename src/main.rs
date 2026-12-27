@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod advice;
 mod anki;
 mod app;
 mod audio;

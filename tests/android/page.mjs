@@ -23,7 +23,7 @@ const ok = (what, right, seen) => {
   console.log(`${right ? "ok   " : "WRONG"} ${what}${right ? "" : `: ${JSON.stringify(seen)}`}`);
 };
 // Kotlin: it keeps the last state, and what was asked of the player.
-const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else if (name === "accounts") window.accounts = v; else if (name === "loaded") window.whole = Boolean(window.NuvigoTV?.inPlayer?.() && window.NuvigoTV.trackingRows); else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
+const KOTLIN = `window.fetch0 = window.fetch.bind(window); window.said = []; window.last = {}; window.NuvigoApp = { tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else if (name === "accounts") window.accounts = v; else if (name === "advice") window.advice = v; else if (name === "loaded") window.whole = Boolean(window.NuvigoTV?.inPlayer?.() && window.NuvigoTV.trackingRows); else said.push([name, v]); }, code: () => "101\\n010\\n101", phone: () => '{"error":"none"}',
   ask(id, json) { const { address, method, headers, body } = JSON.parse(json); fetch0(address, { method, headers, body: body || undefined }).then(async (a) => Nuvigo.asked(id, { status: a.status, body: await a.text() }), () => Nuvigo.asked(id, {})); },
   anki(id, json) { const q = JSON.parse(json); asked.push(q); const a = q.action === "state" ? { installed: true, allowed: true, decks: ["Default", "Mining"], notes: [{ name: "Mine", fields: ["Expression", "Sentence", "Kana", "Glossary", "Audio"] }], tags: ["anime::Dr.Stone", "anime::EDEN", "anime::Frieren", "anime::Re:Zero", "anime::Re:Zero::one", "drama::Hana", "leech"] } : q.action === "add" ? (cards.has(q.fields[q.first ?? Object.keys(q.fields)[0]]) ? { known: true } : (cards.add(Object.values(q.fields)[0]), { added: true })) : q.action === "have" ? { have: q.texts.map((text) => cards.has(text)) } : {}; setTimeout(() => Nuvigo.answer(id, a), 30); } }; window.asked = []; window.cards = new Set();`;
 const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: archives, pictures, before: KOTLIN });
@@ -340,6 +340,24 @@ try {
   const own = await trackers();
   await tv.js(`Object.assign(NuvigoTV.places, ${JSON.stringify(own.places)}); NuvigoTV.set("trackKey", "${API_KEY}"); 0`);
   ok("Kotlin hears which accounts are connected", await tv.until(`accounts?.nihongotracker?.on === true && accounts.anilist.on === false`, 3, "the accounts").catch(() => false), await tv.js("accounts"));
+
+  // Recommendations and stats, which Kotlin makes for Nuvio's own pages
+  await sleep(300);
+  ok("while they are off, Kotlin gets nothing for them, and no key", JSON.stringify(await tv.js("advice")) === "{}", await tv.js("advice"));
+  await tv.js(`Nuvigo.settings("advice"); 0`);
+  await state("s.open");
+  await tv.picture("advice-off");
+  await tv.js(`for (const [key, value] of [["adviceOn", true], ["adviceBy", "each"], ["homeStats", true], ["adviceDramas", false], ["statsWords", false]]) NuvigoTV.set(key, value); NuvigoTV.redraw(); 0`);
+  await tv.until("advice.rows?.length === 2", 3, "the rows").catch(() => {});
+  const { own: wished, rows: heard } = await tv.js("advice");
+  ok("switched on, it hears the rows and their names", JSON.stringify(heard) === JSON.stringify([{ id: "level", name: "At your level" }, { id: "seen", name: "Like what you have watched" }]), heard);
+  ok("and what is to be in them", wished?.keys.nihongotracker === API_KEY && wished.rows.kinds.join() === "anime,film" && wished.numbers.show.join() === "level,streak,week" && !wished.title.on, wished);
+  await tv.picture("advice-on");
+  await tv.js(`NuvigoTV.set("adviceOn", false); NuvigoTV.set("homeStats", false); 0`);
+  ok("switched off, it forgets all of it", await tv.until(`JSON.stringify(advice) === "{}"`, 3, "that").then(() => true, () => false), await tv.js("advice"));
+  await press("back");
+  await state("!s.open");
+
   ok("the player has no button for logs at first", await state("s.log === false"), await tv.js("last"));
   await tv.js(`NuvigoTV.set("trackButton", true); 0`);
   ok("and one with the setting", await state("s.log === true"), await tv.js("last"));

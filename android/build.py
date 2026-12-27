@@ -29,6 +29,7 @@ def page(folder):
     tv.study(folder)
     for file in ["index.html", "stage.js", "stage.css", "second.js", "anki.js"]:
         shutil.copy(HERE / "app" / file, folder / file)
+    shutil.copy(ROOT / "tv/app/advice.js", folder / "advice.js")  # for StudyScript.kt, which has no page
 
 
 def source(folder, address, tag, patches, written_for=WRITTEN_FOR):

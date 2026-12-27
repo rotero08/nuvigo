@@ -67,6 +67,7 @@ pub fn place(service: &str) -> String {
         "nihongotracker" => "https://nihongotracker.app/api",
         "anilist" => "https://graphql.anilist.co",
         "arm" => "https://arm.haglund.dev/api/v2",
+        "jiten" => "https://api.jiten.moe/api",
         _ => "https://api.ani.zip",
     }
     .into()

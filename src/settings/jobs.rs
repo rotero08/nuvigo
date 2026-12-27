@@ -220,6 +220,7 @@ pub fn open(app: &App, what: &str) -> Result<()> {
     match what {
         "nihongotracker" => return open_file(services::KEY_PAGE),
         "anilist" => return open_file(app.anilist_page()?),
+        "jiten" => return open_file(crate::advice::KEY_PAGE),
         _ => {}
     }
     open_file(match what {

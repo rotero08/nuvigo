@@ -19,14 +19,14 @@ import java.util.function.Function;
  * Compares what our code in Kotlin uses with the Nuvio that is running, before anything of it is used.
  * A method that is gone would end in an exception while Compose draws, and close Nuvio's window.
  *
- * The build collects what it uses into two files (agent/tools), so nobody has to keep a list. A line without a space
+ * The build collects what it uses into files (agent/tools), so nobody has to keep a list. A line without a space
  * at the start is a class, and the lines below it are about that class: whether it is a "class" or an "interface",
  * its members with name and type ("static", "method", "static-field", "field"), and if ours extend it, "open" and
  * the "abstract" methods that ours bring for it.
  */
 final class Needs {
-    /** For the pages in Nuvio's settings, and for the search ahead. */
-    static final String PAGES = "study/needs.txt", STREAMS = "study/needs-streams.txt";
+    /** For the pages in Nuvio's settings, for the search ahead, and for recommendations and numbers. */
+    static final String PAGES = "study/needs.txt", STREAMS = "study/needs-streams.txt", ADVICE = "study/needs-advice.txt";
 
     private final Function<String, byte[]> files;
     private final Map<String, Shape> shapes = new HashMap<>();

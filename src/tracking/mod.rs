@@ -514,6 +514,9 @@ async fn send(app: &Arc<App>) {
         match result {
             Ok(said) => {
                 crate::log!("tracking: {service} has it");
+                if job.service == Service::NihongoTracker {
+                    crate::advice::logged(app);
+                }
                 place.map(|i| inner.kept.queue.remove(i));
                 message = said.or_else(|| job.asked.then(|| format!("{service} had this already"))).map(|text| ("info", text));
             }

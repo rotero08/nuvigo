@@ -28,7 +28,9 @@ import platform.AVFAudio.AVAudioPlayer
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGRectZero
 import platform.Foundation.NSData
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
@@ -39,6 +41,8 @@ import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.Foundation.dataTaskWithURL
 import platform.Foundation.stringByRemovingPercentEncoding
+import platform.Foundation.stringWithContentsOfFile
+import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
@@ -72,6 +76,16 @@ private val TYPES = mapOf("html" to "text/html; charset=utf-8", "js" to "text/ja
 
 /** The last link that came with it, and that text. The page over the video and the one of the settings both hear of it. */
 private var heard: Pair<String, String?>? = null
+
+/** Where advice.js has its texts. */
+private val ADVICE = "${NSHomeDirectory()}/Library/Application Support/Nuvigo"
+
+internal actual fun adviceKept(name: String): String = NSString.stringWithContentsOfFile("$ADVICE/$name.json", NSUTF8StringEncoding, null).orEmpty()
+
+internal actual fun adviceKeep(name: String, text: String) {
+    NSFileManager.defaultManager.createDirectoryAtPath(ADVICE, true, null, null)
+    NSString.create(string = text).writeToFile("$ADVICE/$name.json", true, NSUTF8StringEncoding, null)
+}
 
 internal actual fun studyKept(name: String): String = NSUserDefaults.standardUserDefaults.stringForKey("nuvigo.$name").orEmpty()
 

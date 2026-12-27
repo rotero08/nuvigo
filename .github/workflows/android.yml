@@ -92,14 +92,16 @@ jobs:
     needs: build
     if: needs.build.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     continue-on-error: ${{ github.ref != 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: build, path: built }
       # A hiccup gets a second try.
-      - run: |
+      - env:
+          GPU: swangle_indirect # with the usual one the emulator crashes on Nuvio's home
+        run: |
           # A download that stands still would take the whole time of this job.
           again() { "$@" || "$@" || "$@"; }
           again timeout 120 gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86.apk' -O anki.apk --clobber; export ANKI=$PWD/anki.apk
@@ -107,12 +109,12 @@ jobs:
           source tests/android/emulator.sh
           set -o pipefail
           adb install -g built/*.apk
-          try() { timeout -k 10 900 node tests/android/tv.mjs 2>&1 | tee out/check.txt; }
+          try() { timeout -k 10 1200 node tests/android/tv.mjs 2>&1 | tee out/check.txt; }
           try || {
             # What the first try saw is kept, and its cards go: AnkiDroid leaves them behind.
-            cp -r out first; mv first out/
+            cp -r out first; mv first out/; device
             adb uninstall com.ichi2.anki || true; adb shell rm -rf /sdcard/AnkiDroid
-            adb uninstall com.nuvigo.tv.debug; adb install -g built/*.apk; try
+            adb uninstall com.nuvigo.tv.debug || true; adb install -g built/*.apk; try
           }
       - if: always()
         uses: actions/upload-artifact@v7

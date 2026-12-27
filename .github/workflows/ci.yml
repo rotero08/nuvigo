@@ -7,10 +7,11 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    # The versions for TVs and phones have workflows of their own. Tags are built whatever has changed.
-    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "android/**", "tests/android/**", ".github/workflows/android.yml", "mobile/**", "tests/mobile/**", ".github/workflows/mobile.yml", ".github/report.py", ".github/assets/**", "docs/obtainium/**", "docs/iphone/**", "tests/*/pictures.py", "tests/player/demo.py", "*.md"]
+    # The versions for TVs and phones have workflows of their own, and share one script with this one. Tags are built
+    # whatever has changed.
+    paths: ["**", "!tv/**", "tv/app/advice.js", "!tests/tv/**", "!.github/workflows/tv.yml", "!android/**", "!tests/android/**", "!.github/workflows/android.yml", "!mobile/**", "!tests/mobile/**", "!.github/workflows/mobile.yml", "!.github/report.py", "!.github/assets/**", "!docs/obtainium/**", "!docs/iphone/**", "!tests/*/pictures.py", "!tests/player/demo.py", "!*.md"]
   pull_request:
-    paths-ignore: ["tv/**", "tests/tv/**", ".github/workflows/tv.yml", "android/**", "tests/android/**", ".github/workflows/android.yml", "mobile/**", "tests/mobile/**", ".github/workflows/mobile.yml", ".github/report.py", ".github/assets/**", "docs/obtainium/**", "docs/iphone/**", "tests/*/pictures.py", "tests/player/demo.py", "*.md"]
+    paths: ["**", "!tv/**", "tv/app/advice.js", "!tests/tv/**", "!.github/workflows/tv.yml", "!android/**", "!tests/android/**", "!.github/workflows/android.yml", "!mobile/**", "!tests/mobile/**", "!.github/workflows/mobile.yml", "!.github/report.py", "!.github/assets/**", "!docs/obtainium/**", "!docs/iphone/**", "!tests/*/pictures.py", "!tests/player/demo.py", "!*.md"]
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
@@ -215,6 +216,15 @@ jobs:
           VERSION: ${{ needs.nuvio.outputs.version }}
           RELEASE: ${{ needs.nuvio.outputs.release }}
           PYTHONUTF8: "1"
+      # Recommendations and stats on Nuvio's home and on the page of a title, which are the same everywhere, too.
+      - if: ${{ !cancelled() && runner.os == 'Linux' && hashFiles('tests/advice/check.py') != '' }}
+        run: |
+          check() { python3 tests/advice/check.py --version "$VERSION"; }
+          check || { [ -n "$RELEASE" ] && check; }
+        env:
+          VERSION: ${{ needs.nuvio.outputs.version }}
+          RELEASE: ${{ needs.nuvio.outputs.release }}
+          PYTHONUTF8: "1"
       # The last version with the old name updates itself to this one.
       - if: ${{ !cancelled() && !needs.nuvio.outputs.release }}
         run: python3 tests/player/moved.py
@@ -235,6 +245,8 @@ jobs:
             target/settings-check/failed.txt
             target/streams-check/*/pictures
             target/streams-check/*/*/nuvio-*.txt
+            target/advice-check/*/pictures
+            target/advice-check/*/nuvio-*.txt
 
   release:
     name: Release

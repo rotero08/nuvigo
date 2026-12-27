@@ -125,6 +125,43 @@ private = false             # others cannot see the logs
 [tracking.anilist]
 token = ""                  # Whoever has it can change your list
 
+# What to watch next, and how far you are, while Japanese is the language you learn. It comes from jiten.moe, which knows
+# how hard the Japanese of a title is, and from nihongotracker.app if there is a key for it above.
+# All of it is off until you switch it on, also when the accounts are connected.
+[recommendations]
+enabled = false             # a row on Nuvio's home. Nuvio's settings for the home can move, rename and hide it
+by = "both"                 # "both": your level and what you have watched, together. "each": the two in a row each.
+                            # "level" or "seen": only one of the two
+level = "auto"              # what the services know about you. Or "beginner", "easy", "average", "hard" or "expert"
+difficulty = "level"        # with "auto": "level", or a little "easier" or "harder"
+anime = true
+dramas = true
+films = true
+from = "jiten"              # or "nihongotracker": at most 30 titles, and without the settings for the level
+
+# A few numbers next to the title of the first row on the home
+[stats.home]
+enabled = false
+level = true                # at NihongoTracker, like the next three
+streak = true               # days in a row
+week = true                 # hours this week
+total = false               # hours in total
+words = false               # the words you know, at Jiten. Without NihongoTracker it is always this number
+
+# A line on the page of a title
+[stats.titles]
+enabled = false
+difficulty = true
+known = true                # how much of it you know. This needs your words at Jiten
+words = false               # how many different ones it has
+speed = false               # of its speech
+time = false                # how long you have watched it, at NihongoTracker
+posters = true              # also with the recommendations: the difficulty, or how much of it you know
+
+# Your account at jiten.moe. Nothing needs it, but with your words there it knows how much of a title you understand
+[jiten]
+key = ""                    # from the settings of your account there. Whoever has it can use your account
+
 # Keys: "Ctrl+D", "Shift+F3", "Delete"... Several: ["Ctrl+D", "F8"]. "" turns one off.
 [keys]
 add-card = "Ctrl+D"

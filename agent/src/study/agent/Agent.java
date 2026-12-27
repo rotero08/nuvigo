@@ -29,6 +29,12 @@ public final class Agent {
                 inst.addTransformer(settings, false);
                 settings.start();
             }
+            if (Backend.ADVICE) {
+                AdviceTransformer advice = new AdviceTransformer();
+                inst.addTransformer(advice, false);
+                advice.start();
+                Advice.start();
+            }
             // On Linux, Nuvio can wait for itself forever at its very end. The program ends it then.
             Runtime.getRuntime().addShutdownHook(new Thread(() -> Backend.post("closing", ""), "study tools end"));
             Log.info("agent loaded");

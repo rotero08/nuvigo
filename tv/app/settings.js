@@ -34,7 +34,9 @@
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "" };
+  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "",
+    adviceOn: false, adviceBy: "both", adviceLevel: "auto", adviceHarder: 0, adviceFrom: "jiten", adviceAnime: true, adviceDramas: true, adviceFilms: true, homeStats: false, statsLevel: true, statsStreak: true, statsWeek: true, statsTotal: false, statsWords: false,
+    titleStats: false, titleDifficulty: true, titleKnown: true, titleWords: false, titleSpeed: false, titleTime: false, titlePosters: true, jitenKey: "" };
 
   let saved = {};
   try {
@@ -49,6 +51,7 @@
     // What the popup shows is kept with each word.
     for (const line of study.lines ?? []) for (const token of line.tokens ?? []) token.html = undefined;
     if (key === "pointer") study.pointerChanged?.();
+    if (/^(advice|stats|homeStats|title|track|jiten|language)/.test(key)) study.adviceChanged?.();
     if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.(key);
     if (key === "language" && value !== before) {
       // The same language twice helps nobody.
@@ -92,7 +95,7 @@
     main() {
       const on = own().filter((d) => d.on).length;
       const about = own().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
-      return [{ group: "Language" }, LEARN, { group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: own().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map(told), { group: "What you have watched" }, study.trackingRow(), ...(study.more?.() ?? [])];
+      return [{ group: "Language" }, LEARN, { group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: own().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map(told), { group: "What you watch" }, study.trackingRow(), study.adviceRow(), ...(study.more?.() ?? [])];
     },
 
     dictionaries() {
@@ -153,14 +156,21 @@
   pages.tracking = () => study.trackingRows();
   pages.anilist = () => study.anilistRows();
   pages.log = () => study.logRows();
-  const above = { dictionaries: "main", one: "dictionaries", tracking: "main" };
-  const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary", tracking: "Tracking", anilist: "AniList", log: "Log this video" };
+  // Those of stats.js.
+  pages.advice = () => study.adviceRows();
+  const LISTS = { adviceKinds: "Kinds of titles", homeNumbers: "Numbers on the home", titleNumbers: "Numbers of a title" };
+  for (const list of Object.keys(LISTS)) pages[list] = () => study.adviceList(list);
+  const above = { dictionaries: "main", one: "dictionaries", tracking: "main", advice: "main", ...Object.fromEntries(Object.keys(LISTS).map((list) => [list, "advice"])) };
+  const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary", tracking: "Tracking", anilist: "AniList", log: "Log this video", advice: "Recommendations and stats", ...LISTS };
+  const texts = { tracking: "What you have watched, in NihongoTracker", advice: "From Jiten and NihongoTracker. Everything here is off until you switch it on", adviceKinds: "What is recommended", homeNumbers: "Next to the title of the first row", titleNumbers: "On its page, as far as Jiten has it" };
 
   /** Opens a page. Returns the row to go to, which is the one that was opened when it goes back. */
   function go(page, dictionary = view.dictionary) {
     const from = view.page;
     const back = above[from] === page;
     const to = !back ? null : from === "one" ? `one:${view.dictionary}` : from;
+    // Two pages lead to the one for tracking.
+    if (page === "tracking" && !back) above.tracking = from === "advice" ? from : "main";
     Object.assign(view, { page, dictionary, sure: false });
     const ids = rows().filter((o) => !o.group && !o.info).map(idOf);
     return ids.includes(to) ? to : ids[0];
@@ -255,7 +265,7 @@
     html += drawRows(screen, rows, own, (option) => move(go(option.to, option.dictionary)));
     const problem = study.problems?.length && !study.dictionary ? screen.renderInformationRow({ title: "The dictionaries cannot be read", subtitle: study.problems[0] }) : "";
     return (
-      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: view.page === "tracking" ? "What you have watched, in NihongoTracker" : `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
+      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: texts[view.page] ?? `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
       `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${problem}${html}</div></div>`
     );
   }

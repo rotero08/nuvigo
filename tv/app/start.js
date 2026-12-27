@@ -26,6 +26,7 @@
     if (!study.android) {
       part("second", study.startSecond);
       part("menu", study.startMenu);
+      part("home", study.startHome);
     }
   }, 60);
 })();

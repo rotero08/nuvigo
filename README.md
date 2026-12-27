@@ -72,6 +72,14 @@ An episode is logged when its outro starts, or at 90 % if nobody knows where tha
 
 <img src=".github/assets/tracking.jpg" alt="The page Tracking in the settings, with AniList connected and NihongoTracker switched on below it">
 
+### Recommends what to watch
+
+If you learn Japanese, the home can have a row of titles that fit your level and what you have watched, from [Jiten](https://jiten.moe) and [NihongoTracker](https://nihongotracker.app). A few numbers can stand next to it, like your level and your streak, and the page of a title can say how hard its Japanese is and how much of it you know.
+
+All of this is off until you switch it on under *Study tools > Recommendations and stats*, where you also choose what you want to see. It works on TVs and phones, too, and an account is only needed for the parts that are about you.
+
+<img src=".github/assets/recommended.jpg" alt="The home, where a row of recommended titles comes before the others. Next to its title stand a level, the days in a row and the hours of this week, and below each poster how much of the title is known">
+
 ## Install
 
 Nuvigo is an app of its own. If you have Nuvio, it stays as it is, and both share your account, addons and library.
@@ -193,6 +201,7 @@ Three things are worth a look at the start: your language under *Looking words u
 | **Keys** | Every shortcut, and keys for any command of mpv. |
 | **Player** | The list of lines, the buttons in the player, options and scripts for mpv, and the program that reads text in the picture. |
 | **Tracking** | NihongoTracker, when a video counts as watched, and the button for logging by hand. |
+| **Recommendations and stats** | Whether your level, what you have watched, or both decide what is recommended, how hard it may be, and which kinds of titles. Which numbers the home shows, and what the page of a title says about its Japanese. Your account at Jiten, which also knows your words. |
 | **Updates and files** | What updates itself, the settings file, and starting over. |
 
 The versions for TVs and phones have fewer settings, made for a remote and for fingers.
@@ -224,6 +233,7 @@ agent/build.sh && cargo build --release
 - JMdict and KANJIDIC are from the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html), packaged by [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
 - The free dictionaries for the other languages are from [Wiktionary](https://www.wiktionary.org), packaged by [wiktionary-to-yomitan](https://github.com/yomidevs/wiktionary-to-yomitan), and for Chinese from [CC-CEDICT](https://cc-cedict.org), packaged by [cc-cedict-yomitan](https://github.com/MarvNC/cc-cedict-yomitan). Both are [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
 - Recordings of words come from [Tofugu's collection for WaniKani](https://github.com/tofugu/japanese-vocabulary-pronunciation-audio) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the volunteers of [Wikimedia Commons](https://commons.wikimedia.org), and JapanesePod101.
+- What Nuvigo says about the Japanese of a title comes from [Jiten](https://jiten.moe) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). [arm](https://github.com/BeeeQueue/arm-server) knows which numbers an anime has on other sites.
 - The pictures and the video show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 Nuvigo is a project of its own, not affiliated with Nuvio. [GPL-3.0-or-later](LICENSE).

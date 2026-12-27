@@ -86,7 +86,9 @@
     }
     if (!finger.on || (!state.open && finger.on !== "panel")) return;
     if (finger.on === "popup") {
-      if (kind === "move") return study.popup.move(x, y);
+      // A busy phone can leave out the last part of the way, so the place where the finger goes up counts, too.
+      if (kind !== "lost" && (x !== finger.x || y !== finger.y)) study.popup.move(x, y);
+      if (kind === "move") return void Object.assign(finger, { x, y });
       finger.on = "";
       return study.popup.up(kind === "lost");
     }
@@ -194,6 +196,7 @@
   }
 
   const ANILIST = "https://delfostdev.github.io/nuvigo/anilist/#to=app";
+  const KEYS = { NihongoTracker: "https://nihongotracker.app/settings", Jiten: "https://jiten.moe/settings" };
   let form = null;
   let quiet = false; // the browser has answered already
   const close = () => {
@@ -217,7 +220,7 @@
     if (list && !quiet) tell("open", ANILIST);
     const node = study.make("div", "nuvigo-form", document.body);
     node.innerHTML =
-      `<h2>${title}</h2><p>${list ? "Allow Nuvigo in your browser. It connects by itself then." : 'Make an API key in <a href="https://nihongotracker.app/settings">the settings of your account</a>, and paste it here.'}</p>` +
+      `<h2>${title}</h2><p>${list ? "Allow Nuvigo in your browser. It connects by itself then." : `Make an API key in <a href="${KEYS[service]}">the settings of your account</a>, and paste it here.`}</p>` +
       `<input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Key"${list ? " hidden" : ""}><output></output>` +
       `<button data-do="${list ? "again" : "send"}">${list ? "Open the page again" : "Connect"}</button><button class="quiet" data-do="cancel">Cancel</button>`;
     const say = (text, wrong) => {
@@ -232,7 +235,7 @@
         const said = await answer({ do: "key", key }, () => {});
         if (form !== own) return;
         if (said.error) return say(said.error, true);
-        say(`Connected as ${said.name}.`);
+        say(`Connected${said.name === "?" ? "" : ` as ${said.name}`}.`);
         setTimeout(() => form === own && close(), 1200);
       },
     });

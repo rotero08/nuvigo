@@ -63,6 +63,12 @@
 .nuvigo-hint b { margin: 0 .2em 0 .7em; color: #fff; font-weight: 600; }
 .nuvigo-hint b:first-child { margin-left: 0; }
 
+/* What advice.js says: at the end of a row's title on the home, and below the genres of a title. */
+.nuvigo-head { display: flex; align-items: center; }
+.nuvigo-numbers { flex: 1; min-width: 0; padding: 0 var(--home-content-end, 96px) 0 24px; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: pre; font-size: 24px; font-weight: 500; line-height: 1.2; color: rgba(255, 255, 255, .6); text-shadow: 0 0 10px rgba(0, 0, 0, .55); }
+.nuvigo-line-of-title:empty { display: none; }
+.detail-meta-row.secondary.nuvigo-line-of-title { color: var(--detail-text-secondary, #b3b3b3); }
+
 /* The same settings next to the video. */
 .nuvigo-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 40; width: 640px; box-sizing: border-box; padding: 54px 34px 40px; overflow: hidden; background: rgba(18, 18, 20, .965); color: var(--text-color, #fff); font-family: var(--app-font-family, sans-serif); }
 .nuvigo-panel h2 { margin: 0 20px 8px; font-size: 38px; font-weight: 600; }

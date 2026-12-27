@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 06:02:56 -0500
-Subject: [PATCH 6/6] Nuvigo on LG TVs: name, updates and the study tools
+Subject: [PATCH 6/7] Nuvigo on LG TVs: name, updates and the study tools
 
 ---
  js/core/update/appUpdateService.js              | 2 +-

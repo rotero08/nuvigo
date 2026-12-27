@@ -45,6 +45,7 @@ pub struct Facts {
     /// Memento is on this computer, so its settings can be taken over.
     pub memento: bool,
     pub trackers: crate::tracking::Accounts,
+    pub advice: crate::advice::Known,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -95,6 +96,11 @@ impl Default for Memory {
 }
 
 impl Memory {
+    /// Says when a setting may have changed.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.revision.subscribe()
+    }
+
     /// Somebody looks at the settings, or did a moment ago.
     fn is_watched(&self) -> bool {
         self.seen.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(120))
@@ -127,6 +133,7 @@ impl App {
             versions: self.versions(&config),
             memento: self.settings.memento.get().copied().unwrap_or_default(),
             trackers: self.trackers(),
+            advice: self.advice_known(),
             config,
         }
     }
@@ -153,7 +160,7 @@ impl App {
         json!({
             "revision": revision,
             "version": env!("CARGO_PKG_VERSION"),
-            "pages": pages::describe(&facts),
+            "pages": pages::visible(&facts),
             "markers": pages::markers(),
             "jobs": *self.settings.jobs.lock().unwrap(),
             "notices": notices,
@@ -189,6 +196,7 @@ pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
     app.look_around();
     app.ask_anki();
     app.ask_trackers();
+    app.ask_advice();
     if let Some(after) = request["after"].as_u64().filter(|_| request["do"] == "get") {
         let mut news = app.settings.revision.subscribe();
         if tokio::time::timeout(Duration::from_secs(20), news.wait_for(|revision| *revision != after)).await.is_err() {
@@ -207,6 +215,7 @@ pub async fn handle(app: &Arc<App>, request: &Value) -> Value {
     // The change may be about Anki, or a key.
     app.ask_anki();
     app.ask_trackers();
+    app.ask_advice();
     let worker = app.clone();
     answer["settings"] = tokio::task::spawn_blocking(move || worker.describe_settings()).await.unwrap_or_default();
     answer

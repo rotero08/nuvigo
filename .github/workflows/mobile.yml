@@ -7,7 +7,7 @@ name: Phones
 on:
   push:
     branches: [main, try-phones]
-    paths: ["mobile/**", "tests/mobile/**", "tests/android/device.mjs", "tests/android/emulator.sh", "android/app/**", "android/build.py", "android/tv/kotlin/StudyLines.kt", "android/tv/kotlin/StudyAnki.kt", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "dict/**", "assets/anilist-client.txt", ".github/workflows/mobile.yml"]
+    paths: ["mobile/**", "tests/mobile/**", "tests/android/device.mjs", "tests/android/emulator.sh", "android/app/**", "android/build.py", "android/tv/kotlin/StudyLines.kt", "android/tv/kotlin/StudyAnki.kt", "android/tv/kotlin/StudyAdvice.kt", "android/tv/kotlin/StudyScript.kt", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "dict/**", "assets/anilist-client.txt", ".github/workflows/mobile.yml"]
   schedule:
     - cron: "53 7 * * *"
   workflow_dispatch:
@@ -137,7 +137,7 @@ jobs:
     name: On a virtual phone
     needs: [look, android]
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     continue-on-error: ${{ github.ref != 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v7
@@ -147,6 +147,7 @@ jobs:
       - env:
           IMAGE: system-images;android-35;google_apis;x86_64
           DEVICE: pixel_7
+          GPU: swangle_indirect # with the usual one the emulator crashes on Nuvio's home
         run: |
           # A download that stands still would take the whole time of this job.
           again() { "$@" || "$@" || "$@"; }
@@ -155,12 +156,12 @@ jobs:
           set -o pipefail
           adb install -g built/check.apk
           again timeout 120 gh release download v2.25.3 -R ankidroid/Anki-Android -p 'variant-abi-AnkiDroid-*-x86_64.apk' -O anki.apk --clobber; export ANKI=$PWD/anki.apk
-          try() { timeout -k 10 900 node tests/mobile/phone.mjs 2>&1 | tee out/check.txt; }
+          try() { timeout -k 10 1200 node tests/mobile/phone.mjs 2>&1 | tee out/check.txt; }
           try || {
             # What the first try saw is kept, and its cards go: AnkiDroid leaves them behind.
-            cp -r out first; mv first out/
+            cp -r out first; mv first out/; device
             adb uninstall com.ichi2.anki || true; adb shell rm -rf /sdcard/AnkiDroid
-            adb uninstall com.nuvigo.app.debug; adb install -g built/check.apk; try
+            adb uninstall com.nuvigo.app.debug || true; adb install -g built/check.apk; try
           }
       - if: always()
         uses: actions/upload-artifact@v7

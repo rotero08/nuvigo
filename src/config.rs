@@ -37,6 +37,10 @@ choice!(Encoder { Auto, Mpv, Ffmpeg });
 choice!(UpdateMode { Auto, Notify, Off });
 choice!(LogAt { Outro, Percent });
 choice!(LoggedTime { Watched, Episode });
+choice!(AdviceBy { Both, Each, Level, Seen });
+choice!(AdviceLevel { Auto, Beginner, Easy, Average, Hard, Expert });
+choice!(AdviceDifficulty { Easier, Level, Harder });
+choice!(AdviceFrom { Jiten, Nihongotracker });
 
 macro_rules! section {
     ($(#[$meta:meta])* $name:ident { $($(#[$about:meta])* $field:ident : $type:ty),+ $(,)? }) => {
@@ -55,6 +59,9 @@ section!(Config {
     player: Player,
     streams: Streams,
     tracking: Tracking,
+    recommendations: Recommendations,
+    stats: Stats,
+    jiten: Jiten,
     keys: BTreeMap<String, KeyValue>,
     audio: Audio,
     anki: Anki,
@@ -152,6 +159,20 @@ section!(Streams { search_ahead: bool });
 section!(Tracking { at: LogAt, percent: f64, button: bool, nihongotracker: NihongoTracker, anilist: AniList });
 section!(NihongoTracker { enabled: bool, key: String, time: LoggedTime, japanese_sound: bool, private: bool });
 section!(AniList { token: String });
+section!(Recommendations {
+    enabled: bool,
+    by: AdviceBy,
+    level: AdviceLevel,
+    difficulty: AdviceDifficulty,
+    anime: bool,
+    dramas: bool,
+    films: bool,
+    from: AdviceFrom,
+});
+section!(Stats { home: HomeStats, titles: TitleStats });
+section!(HomeStats { enabled: bool, level: bool, streak: bool, week: bool, total: bool, words: bool });
+section!(TitleStats { enabled: bool, difficulty: bool, known: bool, words: bool, speed: bool, time: bool, posters: bool });
+section!(Jiten { key: String });
 
 /// One key, several keys, or the table of keys that run mpv commands, in the order of the file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -456,7 +477,15 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     if let Ok(meta) = std::fs::metadata(&target) {
         let _ = std::fs::set_permissions(&temporary, meta.permissions());
     }
-    std::fs::rename(&temporary, &target)?;
+    // Windows does not replace a file while somebody else looks at it, as virus scanners do for a moment.
+    let mut tries = if cfg!(windows) { 20 } else { 0 };
+    while let Err(e) = std::fs::rename(&temporary, &target) {
+        if tries == 0 || e.kind() != ErrorKind::PermissionDenied {
+            return Err(e.into());
+        }
+        tries -= 1;
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     Ok(())
 }
 

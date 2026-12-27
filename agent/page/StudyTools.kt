@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
@@ -114,7 +115,7 @@ private val ICONS: Map<String, ImageVector> by lazy {
         "subtitles-second" to Icons.Rounded.ClosedCaption, "book" to Icons.AutoMirrored.Rounded.MenuBook, "cards" to Icons.Rounded.Style,
         "image" to Icons.Rounded.Image, "speaker" to Icons.AutoMirrored.Rounded.VolumeUp, "keyboard" to Icons.Rounded.Keyboard,
         "list" to Icons.AutoMirrored.Rounded.FormatListBulleted, "player" to Icons.Rounded.SmartDisplay, "update" to Icons.Rounded.SystemUpdateAlt,
-        "check" to Icons.Rounded.CheckCircle,
+        "check" to Icons.Rounded.CheckCircle, "compass" to Icons.Rounded.Explore,
     )
 }
 

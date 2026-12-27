@@ -1,6 +1,6 @@
 [package]
 name = "nuvigo"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
@@ -34,6 +34,7 @@ nuvigo-dict = { path = "dict" }
 percent-encoding = "2"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rquickjs = "0.15"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_ignored = "0.1"

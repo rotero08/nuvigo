@@ -5,7 +5,7 @@ Nuvio Desktop with study tools for learners of Japanese, Chinese, English, Frenc
 - **Program** (`src/`, Rust): starts Nuvio, looks words up, makes cards, keeps the settings, updates Nuvio and itself.
 - **Agent** (`agent/src/`, Java): loaded into Nuvio with `-javaagent`. It changes Nuvio's classes in memory, one `…Transformer.java` for each purpose: the player bridge, the name and logo, the choice of streams, the settings, the updater.
 - **Page script** (`assets/web/`): draws subtitles, popup, list, menus and the settings panel inside the player page, and asks the program for the rest over a WebSocket.
-- **Kotlin inside Nuvio**, compiled against it: `agent/page/` is "Study tools" in Nuvio's own settings, made of Nuvio's own rows and dialogs, `agent/door/` lets it in, and `agent/streams/` looks for streams ahead.
+- **Kotlin inside Nuvio**, compiled against it: `agent/page/` is "Study tools" in Nuvio's own settings, made of Nuvio's own rows and dialogs, `agent/door/` lets it in, `agent/streams/` looks for streams ahead, and `agent/advice/` puts recommendations and numbers on the home and on the page of a title.
 
 Every source file starts with what it is for. The logo and all of its sizes come from `assets/brand/make.py`.
 
@@ -17,6 +17,7 @@ cargo test
 python3 tests/player/check.py                   # the newest Nuvio, or --version 0.1.45-beta, or --nuvio PATH
 python3 tests/settings/check.py                 # Nuvio's own settings, the name and the start, in a Nuvio that the player check has downloaded, or --nuvio PATH
 python3 tests/streams/check.py                  # which stream plays, with stand-ins for the addons. Linux only
+python3 tests/advice/check.py                   # recommendations and stats, with stand-ins for the services. Linux only
 ```
 
 `agent/build.sh` downloads the Kotlin compiler and the Nuvio that the settings pages are compiled against into `.toolchain`, about 300 MB. `KOTLIN` in `agent/build.py` has to be the version that Nuvio was built with.
@@ -31,7 +32,7 @@ On Linux the checks use a real mouse and keyboard on a hidden display, which nee
 
 `python3 tests/player/moved.py` installs a release from before this was called Nuvigo and lets this build take over, which `src/before.rs` does.
 
-The **pictures and the video of the README** come from the real app, twice as sharp as its window: `tests/player/pictures.py` and `tests/settings/pictures.py` take them, and `tests/player/demo.py` makes `demo.webp` from the recording. Each says what it needs. They show a free film, free dictionaries and made-up accounts.
+The **pictures and the video of the README** come from the real app, twice as sharp as its window: `pictures.py` in `tests/player`, `tests/settings` and `tests/advice` takes them, and `tests/player/demo.py` makes `demo.webp` from the recording. Each says what it needs. They show a free film, free dictionaries, and made-up accounts and titles.
 
 A check that fails only on GitHub, most often on the Intel Mac, can show a real mistake that needs a slow computer. `systemd-run --user --scope -p CPUQuota=20% python3 tests/player/check.py --part 1/3` makes this one as slow.
 
@@ -87,9 +88,24 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 - One press connects AniList, as with Nuvio's own services. The browser gets `docs/anilist/index.html` with the address of the Nuvigo that asked behind a `#`, goes to AniList, comes back to that page with the key, and hands it to that address, which can only be on the same computer or in the same home: the program (`/anilist/CODE` in `src/web.rs`) or the page that a TV shows to a phone (`accounts.html`). With another redirect URL AniList shows a text, and both can take that, too.
 - **The checks never use an account.** `tests/player/standins.py` and `tests/tv/trackers.mjs` stand in for all four services. Development builds take their address from `STUDY_TOOLS_TRACKERS`.
 
+## Recommendations and stats
+
+While Japanese is the language that is learned, Nuvigo can recommend what to watch, show a few numbers on the home, and say on the page of a title what its Japanese is like. The knowledge comes from Jiten (jiten.moe) and NihongoTracker. Its owner wants all of it to be **off until somebody switches it on, also when both accounts are connected**, and wants it not to be too much. So the recommendations are rows like those of Nuvio, the numbers are one grey line next to the title of the first row, and a title gets one line. Put nothing into a box, and rather leave something out than add a second line.
+
+- `tv/app/advice.js` asks the services and weighs what they say, for every version, so a change there changes all of them. Its head says what goes in and out, and what its host has to give it. It has nothing that only a browser has, because it runs in the page on Samsung and LG TVs (`stats.js`), in the program on computers (`src/advice.rs`, with a small JavaScript engine), and on Android TV and phones in the engine that Nuvio has for its plugins (`StudyAdvice.kt`, `StudyScript.kt`).
+- It never waits for a service. It answers with what was kept, and with `old: true` when the host should ask once more in the background. A row that was empty is drawn as soon as there is something for it. Any other one changes when the home is opened the next time, so that nothing moves away under a hand.
+- For Nuvio the rows belong to a media server at home (`server:nuvigo:…`). So its settings for the home can move, rename and hide them, and nothing of them gets into the account. The first time, a row is put at the top. After that its place is the user's. The account has an order of the rows, too, which Nuvio takes from there at every start. On computers and phones it then forgets rows that the account does not know, unless their names have three colons (`server:nuvigo:row:both`). The checks have no account: `tests/advice/check.py --only account` plays its part.
+- What a row says of a title ("90 % known") stands next to its year, and is never a part of it: Nuvio saves the year with a title, in the library and in the account. `advice.js` puts it into `status`, which Nuvio saves nowhere, and what draws a year asks for both. On TVs the layout that Nuvio starts with has no text below the posters, so there it is in the line of the large title.
+- `home.js` draws all of it on Samsung and LG TVs, `StudyHome.kt` on Android TV, another `StudyHome.kt` on phones, and `agent/advice/Advice.kt` on computers, where `AdviceTransformer.java` has Nuvio call it. A flag of its own, `advice`, says when a new Nuvio no longer fits, and everything else goes on.
+- Only the documented API of Jiten is used, with few requests: what it says about a title is kept for half a day. Its knowledge about titles is CC BY-SA 4.0, so its name stands next to it. On computers and phones that line leads to its page there.
+- NihongoTracker has more numbers in a part that people pay for (`/insights`). Nothing here asks for those.
+- `node tests/tv/advice.mjs` tries the script by itself, in a second. `tests/tv/jiten.mjs`, `trackers.mjs` and `addon.mjs` stand in for the services and for an addon with rows, and every version is tried with them in its real Nuvio: `tests/advice/check.py` on computers, the part `home` of `tests/tv/check.mjs` and `tests/mobile/phone.mjs`, and the end of `tests/android/tv.mjs`.
+
 ## Publishing
 
 `.github/workflows/ci.yml` builds for Linux, Windows and macOS and runs the checks on each of them, for every push that changes more than the TV version or a text like this one. GitHub sends the owner an email for each run that fails, so run the checks here before a push, and try things out for Windows and macOS in one run by hand (`gh workflow run ci.yml`) instead of many pushes. A pushed tag `vX.Y.Z` that equals the version in `Cargo.toml` becomes a release once all of them pass, with the message of the annotated tag as its text. Installed copies update themselves from there.
+
+To know whether a change compiles and works on Windows and macOS without touching `main`, push it to a branch and start it there: `gh workflow run ci.yml --ref BRANCH`. **Never put a stand-in for a compiler, an archiver or a linker in front of cargo** to check another system here. One that made empty files once emptied the sources of other people's crates in `~/.cargo/registry`, from which every project on the computer builds.
 
 Every day it also checks the released version with the newest Nuvio, and writes the result into `works-with.json` of that release. Installed copies use a new Nuvio when it says `true`, or when there is no result three days after it came out. A failed check opens an issue and is repeated every day, until it passes or a release works with that Nuvio. GitHub pauses the daily check after 60 days without a commit. `gh workflow run ci.yml -f released=true` starts it by hand.
 
@@ -97,12 +113,13 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 
 `tv/` makes Nuvigo for Samsung and LG TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, and dictionaries that the user adds.
 
-- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests, the fifth opens Nuvio's page for tracking to ours, and the sixth is what LG needs for all of that.
+- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests, the fifth opens Nuvio's page for tracking to ours, the sixth is what LG needs for all of that, and the seventh draws what our rows say of a title next to its year.
 - `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js`, `menu.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
 - `tv/app/convert.js` makes a small dictionary from a Yomitan file: explanations without examples, in packed blocks. It runs on the page that the TV shows to a phone or a computer (`add.html`), and on the TV for the free ones. The work is done by a program in Rust, `dict/src/small`, which `build.py` puts into `study.js` as WebAssembly, and `convert.js` gives it out to workers. On a TV of 2020 JMdict took half a minute before, and now it takes two seconds. The tests in `dict/src/small/tests.rs` have a small example for each kind of dictionary.
 - `store.js` keeps the result in IndexedDB, where it outlives updates, and `dictionary.js` looks words up in whichever are there. The format is described at the top of `dict/src/small/mod.rs`. A change in it needs a way for dictionaries that are on a TV already. Files stay below 64 KB, as browsers keep larger values apart and take several times as long to read them.
 - `second.js` reads and draws the second subtitle, and `menu.js` puts it into Nuvio's own menu: while "Second" is marked there, Nuvio's functions for the menu get our answers, and only during a key or a drawing. Words belong to the subtitle in the language that is learned, the main one or the second one, as `words` in `src/player.rs` says it for computers. With a translation as the main one, the second one is in that language by itself.
 - `hide.js` keeps a subtitle out of sight until the video waits or until the button for words is pressed, which brings it up with the popup over it. A hidden line is still drawn, so everything about it is known. Where no words can be opened, nothing is hidden.
+- `home.js` has recommendations and numbers for Nuvio's home and for the page of a title. See "Recommendations and stats".
 - `tv/older/` makes the study tools run on TVs from 2020 on. The workers get `convert.js` alone, as a text, so nothing in it may need a helper that esbuild puts in front of a script. `build.mjs` looks after that.
 - An LG has the same page, but plays in a video element, reaches its service over a bridge, and has an ID of its own, which `build.py` writes at the end (`space.nuvigo.webos`). `phone.js` asks Nuvio for the port of that service.
 - One dictionary says where words begin and end, JMdict if it is there, and every one that is switched on explains them, in the user's order. One that does not have the whole word tells what it has about a shorter one that the word begins with, 存分 for 存分に (`inner` and `complete`). `languages.js` does it for languages with spaces, the same way as `src/dict/search.rs`, so a change belongs into both.
@@ -148,7 +165,7 @@ What a TV does and the stand-in may not show:
 - `android/app/stage.js` plays the Nuvio that those tools know. `second.js` and `anki.js` are not on Samsung and LG TVs, which have no Anki.
 - A card is made with the button in the popup, or by holding OK. `anki.js` draws that button for a remote. On phones `popup.js` has one for each word, and both use `study.makeCard`.
 - The tag of a card can name the show. `anki.js` finds that name by the rules of `src/tags.rs`, so a change belongs into both.
-- `android/tv/kotlin/` owns the page. `Study.kt` decides at once which keys are for it, `StudyOverlay.kt` tells it about the video, `StudyLines.kt` keeps the lines of every subtitle track, and `StudyAnki.kt` talks to AnkiDroid.
+- `android/tv/kotlin/` owns the page. `Study.kt` decides at once which keys are for it, `StudyOverlay.kt` tells it about the video, `StudyLines.kt` keeps the lines of every subtitle track, and `StudyAnki.kt` talks to AnkiDroid. `StudyAdvice.kt` and `StudyHome.kt` have the recommendations and numbers for Nuvio's own pages, where there is no page of ours. The page tells them its settings, and they are kept for the next start.
 - `android/tv/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version. The clone is wherever `android/build.py tv FOLDER` has put it.
 
 ```sh
@@ -157,7 +174,7 @@ kotlinc android/tv/kotlin/StudyLines.kt tests/android/lines/Lines.kt -include-ru
 node tests/android/tv.mjs                    # Nuvio's real player on a virtual or real Android TV, through adb
 ```
 
-Building needs about 9 GB of memory, with the options that stand under the phone version. `.github/workflows/android.yml` builds it, tries the shrunk build on a virtual TV with the real AnkiDroid, and on `main` publishes the release `android-tv`, whose title is the version. Push to the branch `android` to try something without a release: no failure there sends an email.
+Building needs about 9 GB of memory, with the options that stand under the phone version. `.github/workflows/android.yml` builds it, tries the shrunk build on a virtual TV with the real AnkiDroid (with `GPU=swangle_indirect`, as with the usual graphics the emulator itself crashes on Nuvio's home), and on `main` publishes the release `android-tv`, whose title is the version. Push to the branch `android` to try something without a release: no failure there sends an email.
 
 To find a mistake, a virtual TV on this computer is much quicker. It needs 5 GB of free memory, starts as in `tests/android/emulator.sh`, and takes the test build that a run on GitHub leaves behind (`gh run download`). A changed page from `android/build.py page FOLDER` can be put into that build, which is then signed with any key.
 
@@ -183,7 +200,7 @@ What Android does and the source does not tell at once:
 - Which text goes into which field of a note type is decided by names, in `FIELDS` of `anki.js` as in `WORD` of `src/settings/anki.rs`, so a change belongs into both.
 - Cards on an iPhone go through links of AnkiMobile, as it has no other door. `ankimobile.js` answers `anki.js` in place of `StudyAnki.kt`, and `StudyPage.ios.kt` opens the links, hears `nuvigo://anki?…` when they come back, and reads what AnkiMobile leaves on the clipboard, which works only while the app is in front.
 - Over the video the page is only looked at. It says where its fingers belong (`zones`), and `studyTouches` hands those over. Settings are the same page in a window that is touched (`StudyWindow.kt`).
-- `mobile/kotlin/common/` is for both systems, with `StudyPage.kt` as what each of them has to bring. `build.py` takes `StudyLines.kt` and `StudyAnki.kt` from `android/tv/kotlin/`, puts everything together, and draws Nuvio's icons anew with our mark, in each of its colours.
+- `mobile/kotlin/common/` is for both systems, with `StudyPage.kt` as what each of them has to bring. `build.py` takes `StudyLines.kt`, `StudyAnki.kt`, `StudyAdvice.kt` and `StudyScript.kt` from `android/tv/kotlin/`, puts everything together, and draws Nuvio's icons anew with our mark, in each of its colours.
 - `mobile/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version.
 
 ```sh
@@ -193,7 +210,7 @@ node tests/mobile/phone.mjs                  # Nuvio's real player on a virtual 
 tests/mobile/ios.sh                          # our Kotlin for iPhones against Apple's libraries, in seconds
 ```
 
-`.github/workflows/mobile.yml` builds both, tries the shrunk Android build on a virtual phone, and publishes the release `phones` with `altstore.json`, from which AltStore and SideStore update iPhones. Push to the branch `try-phones` to try something without a release. An iPhone app can only be built on a Mac, which GitHub has, and takes an hour there, so run `ios.sh` before.
+`.github/workflows/mobile.yml` builds both, tries the shrunk Android build on a virtual phone, and publishes the release `phones` with `altstore.json`, from which AltStore and SideStore update iPhones. Push to the branch `try-phones` to try something without a release. The virtual phone needs `GPU=swangle_indirect`, too. An iPhone app can only be built on a Mac, which GitHub has, and takes an hour there, so run `ios.sh` before.
 
 The Android builds fit into 9 GB of memory with few workers and one process: `--no-daemon --max-workers=4 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1536m"`.
 

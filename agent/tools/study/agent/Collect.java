@@ -38,9 +38,11 @@ public final class Collect {
         Path classes = Path.of(arguments[0]);
         write(classes, Needs.PAGES, "door", "page");
         write(classes, Needs.STREAMS, "streams");
+        write(classes, Needs.ADVICE, "advice");
         SettingsTransformer.change(SettingsTransformer.read(SettingsTransformer.SCREEN));
         BrandTransformer.check();
         StreamsTransformer.check();
+        AdviceTransformer.check();
         TrackingTransformer.check();
     }
 

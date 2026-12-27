@@ -175,6 +175,7 @@ internal class Study(val settings: Boolean) {
                 "second" -> choose(Second(value.jsonObject.text("id"), value.jsonObject["delay"]?.jsonPrimitive?.longOrNull ?: 0))
                 "language" -> prefer(value.jsonObject.text("before"), value.jsonObject.text("now"))
                 "accounts" -> StudyAccounts.hear(value.jsonObject)
+                "advice" -> StudyAdvice.hear(json)
                 "play" -> onPlay(value.jsonPrimitive.booleanOrNull == true)
                 "seek" -> onSeek(value.jsonPrimitive.longOrNull ?: return)
                 "controls" -> onControls()
@@ -208,18 +209,10 @@ internal class Study(val settings: Boolean) {
         scope.launch {
             val said = quietly {
                 val ask = Json.parseToJsonElement(json).jsonObject
-                val address = ask.text("address")
-                require(SERVICES.any { address.startsWith("https://$it/") || address == "https://$it" })
-                val answer = httpRequestRaw(
-                    method = ask.text("method"),
-                    url = address,
-                    headers = ask["headers"]?.jsonObject.orEmpty().mapValues { it.value.jsonPrimitive.content },
-                    body = ask.text("body"),
-                    followRedirects = false, // a key goes nowhere else
-                )
+                val (status, body) = askService(ask.text("address"), ask.text("method"), ask["headers"]?.jsonObject.orEmpty().mapValues { it.value.jsonPrimitive.content }, ask.text("body"))
                 buildJsonObject {
-                    put("status", answer.status)
-                    put("body", answer.body)
+                    put("status", status)
+                    put("body", body)
                 }
             }
             run("Nuvigo.asked($id,${said ?: "{}"})")
@@ -228,7 +221,6 @@ internal class Study(val settings: Boolean) {
 
     companion object {
         const val BACK = 10009
-        val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip")
 
         /** The pages that are there: the one over the video, and the settings. */
         private val all = mutableListOf<Study>()
@@ -253,6 +245,18 @@ internal class StudyFile(private val url: String, private val language: String?)
 internal fun JsonObject.text(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
 internal fun JsonObject.yes(name: String): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull == true
 internal fun JsonObject.part(name: String): Float = (this[name] as? JsonPrimitive)?.floatOrNull ?: 0.5f
+
+private val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip", "api.jiten.moe")
+
+/** How the addresses of the check begin, which plays all of these. */
+internal var standIn: String? = null
+
+/** The status and the text that one of the services answers. */
+internal suspend fun askService(address: String, method: String, headers: Map<String, String>, body: String): Pair<Int, String> {
+    require(SERVICES.any { address.startsWith("https://$it/") || address == "https://$it" } || standIn?.let(address::startsWith) == true)
+    val answer = httpRequestRaw(method = method, url = address, headers = headers, body = body, followRedirects = false) // a key goes nowhere else
+    return answer.status to answer.body
+}
 
 /** What this gives, or null with a line in the log. */
 internal suspend fun <T> quietly(work: suspend () -> T): T? = try {

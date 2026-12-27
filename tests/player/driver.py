@@ -43,6 +43,16 @@ def until(test, seconds=4.0):
     return value
 
 
+def read(file):
+    """What is in a file that the program may be replacing just now. In that moment Windows lets nobody read it."""
+    def text():
+        try:
+            return file.read_text(encoding="utf-8")
+        except PermissionError:
+            return None
+    return until(text) or ""
+
+
 class Display:
     """An X server that nobody sees: Xvfb, or Xwayland inside a KWin without a screen."""
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds agent.jar: the agent in Java, and in Kotlin our pages in Nuvio's settings and the search for streams.
+"""Builds agent.jar: the agent in Java, and in Kotlin our pages in Nuvio's settings, the search for streams, and recommendations.
 
     agent/build.sh                          with a JDK 24 or newer: JAVA_HOME, one unpacked in .toolchain/jdk, or the one on the path
     agent/build.sh --version 0.1.46-beta    the pages are compiled against another Nuvio than NUVIO below, for a repair
@@ -142,7 +142,7 @@ def main():
         # What Nuvio keeps internal is open to its friends.
         f"-Xfriend-paths={own}",
         f"-Xplugin={compiler / 'lib/compose-compiler-plugin.jar'}", "-P", f"{plugin}:sourceInformation=false", "-P", f"{plugin}:traceMarkersEnabled=false",
-        *(file for part in ("door", "page", "streams") for file in sorted(HERE.glob(f"{part}/*.kt"))),
+        *(file for part in ("door", "page", "streams", "advice") for file in sorted(HERE.glob(f"{part}/*.kt"))),
     )
     brand = CLASSES / "study" / "brand"
     brand.mkdir()

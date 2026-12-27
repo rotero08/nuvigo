@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 23:49:27 -0500
+Subject: [PATCH 2/2] Recommendations and stats on the home and on the page of a
+ title
+
+---
+ .../kotlin/com/nuvio/app/core/ui/ShelfComponents.kt           | 2 ++
+ .../kotlin/com/nuvio/app/features/catalog/CatalogData.kt      | 2 +-
+ .../kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt    | 2 +-
+ .../nuvio/app/features/details/components/DetailMetaInfo.kt   | 2 ++
+ .../nuvio/app/features/details/components/TabletDetailHero.kt | 1 +
+ .../com/nuvio/app/features/home/HomeCatalogDefinitions.kt     | 3 ++-
+ .../kotlin/com/nuvio/app/features/home/HomeScreen.kt          | 4 ++--
+ .../com/nuvio/app/features/home/components/HomePosterCard.kt  | 2 +-
+ 8 files changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt
+index 522647a..c83daf0 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt
+@@ -301,12 +301,14 @@ private fun NuvioShelfSectionHeader(
+             } else {
+                 Modifier
+             }
++            com.nuvio.app.nuvigo.StudyNumbers(onViewAllClick, viewAllPillSize)
+             NuvioViewAllPill(
+                 onClick = onViewAllClick,
+                 size = viewAllPillSize,
+                 modifier = viewAllPlaceholderModifier,
+             )
+         }
++        com.nuvio.app.nuvigo.StudyNumbersBelow()
+     }
+ }
+ 
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt
+index b4d3efa..dbbb506 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt
+@@ -85,7 +85,7 @@ suspend fun fetchCatalogPage(
+         search = search,
+         skip = skip,
+     )
+-    val payload = deduplicatedHttpGetText(
++    val payload = com.nuvio.app.nuvigo.studyRow(manifestUrl) ?: deduplicatedHttpGetText(
+         url = url,
+         forceRefresh = forceRefresh,
+     )
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt
+index f5db18d..91b011c 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt
+@@ -355,7 +355,7 @@ private fun CatalogPosterTile(
+                 maxLines = 2,
+                 overflow = TextOverflow.Ellipsis,
+             )
+-            val detail = item.releaseInfo?.let { formatReleaseDateForDisplay(it) }
++            val detail = com.nuvio.app.nuvigo.studyBelow(item, all = true)?.let { formatReleaseDateForDisplay(it) }
+             if (detail != null) {
+                 Text(
+                     text = detail,
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt
+index 9dc4be3..9d68c48 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt
+@@ -152,6 +152,8 @@ fun DetailMetaInfo(
+             }
+         }
+ 
++        com.nuvio.app.nuvigo.StudyTitle(meta, apart = false)
++
+         AnimatedVisibility(
+             visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
+             enter = fadeIn() + expandVertically(),
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt
+index 7bf8e00..be6bc50 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt
+@@ -338,6 +338,7 @@ fun TabletDetailHero(
+             if (showOverview) {
+                 Spacer(modifier = Modifier.height(space.s20))
+                 TabletHeroMetaRow(meta = meta, showImdbRating = showOverallRatings && !isMdbListActive)
++                com.nuvio.app.nuvigo.StudyTitle(meta, apart = true)
+                 AnimatedVisibility(
+                     visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
+                     enter = fadeIn() + expandVertically(),
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt
+index d459c35..545ab61 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt
+@@ -7,6 +7,7 @@ import com.nuvio.app.features.addons.ManagedAddon
+ import com.nuvio.app.features.addons.enabledAddons
+ import com.nuvio.app.features.catalog.supportsPagination
+ import com.nuvio.app.features.servers.ServerCatalog
++import com.nuvio.app.nuvigo.studyRows
+ import kotlinx.coroutines.runBlocking
+ import nuvio.composeapp.generated.resources.Res
+ import nuvio.composeapp.generated.resources.home_catalog_default_title
+@@ -43,7 +44,7 @@ fun buildAddonCatalogRefreshSignature(addons: List<ManagedAddon>): List<String>
+     }.sorted()
+ 
+ fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDefinition> =
+-    addons.enabledAddons().mapNotNull { addon ->
++    studyRows() + addons.enabledAddons().mapNotNull { addon ->
+         val manifest = addon.manifest ?: return@mapNotNull null
+         addon to manifest
+     }.flatMap { (addon, manifest) ->
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
+index 8e2fe08..c7a7d1b 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
+@@ -1000,7 +1000,7 @@ fun HomeScreen(
+             horizontalPadding = 0.dp,
+             topPadding = if (showHeroSlot) 0.dp else null,
+             listState = homeListState,
+-        ) {
++            content = com.nuvio.app.nuvigo.studyHome {
+             if (showHeroSlot) {
+                 item(key = "home_hero", contentType = "hero") {
+                     val homeHeroState = rememberHomeHeroState(homeUiState.heroItems)
+@@ -1211,7 +1211,7 @@ fun HomeScreen(
+                     }
+                 }
+             }
+-        }
++        })
+     }
+ }
+ 
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt
+index 71e9511..e6b1e1a 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt
+@@ -38,7 +38,7 @@ fun HomePosterCard(
+         modifier = modifier,
+         fallbackImageUrl = fallbackImageUrl,
+         shape = if (isLandscapeMode) NuvioPosterShape.Landscape else item.posterShape.toNuvioPosterShape(),
+-        detailLine = if (isLandscapeMode || posterCardStyle.hideLabelsEnabled) null else item.releaseInfo?.let { formatReleaseDateForDisplay(it) },
++        detailLine = if (isLandscapeMode || posterCardStyle.hideLabelsEnabled) null else com.nuvio.app.nuvigo.studyBelow(item)?.let { formatReleaseDateForDisplay(it) },
+         showTitleBelow = !posterCardStyle.hideLabelsEnabled,
+         bottomLeftLogoUrl = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank()) item.logo else null,
+         bottomLeftText = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank() && item.logo.isNullOrBlank() && !posterCardStyle.hideLabelsEnabled) item.name else null,

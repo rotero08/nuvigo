@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "player"))
 import driver  # noqa: E402
 import standins  # noqa: E402
-from driver import until  # noqa: E402
+from driver import read, until  # noqa: E402
 
 OUT = ROOT / "target" / "settings-check"
 WINDOWS, LINUX = os.name == "nt", sys.platform.startswith("linux")
@@ -367,7 +367,7 @@ def a_setting():
     row = lambda: (nuvio.switch() or {}).get("on")
 
     def saved():
-        value = tomllib.loads(nuvio.config.read_text(encoding="utf-8"))
+        value = tomllib.loads(read(nuvio.config))
         for part in SWITCH.split("."):
             value = value.get(part, {})
         return value
@@ -378,7 +378,7 @@ def a_setting():
     nuvio.press(*nuvio.switch()["box"])
     check("a click changes the file", until(lambda: saved() == (not before)), saved)
     check("and the switch", until(lambda: row() == (not before)), nuvio.switch)
-    key, text = SWITCH.split(".")[1], nuvio.config.read_text(encoding="utf-8")
+    key, text = SWITCH.split(".")[1], read(nuvio.config)
     nuvio.config.write_text(re.sub(rf"(?m)^{key} = .*$", f"{key} = {str(before).lower()}", text), encoding="utf-8")
     check("a change in the file shows up", until(lambda: row() == before), nuvio.switch)
     nuvio.hands.key("Escape")
@@ -441,7 +441,7 @@ def nuvios_tracking():
         except urllib.error.HTTPError as error:
             check("and only once", error.code == 404, error.code)
     else:
-        nuvio.config.write_text(nuvio.config.read_text(encoding="utf-8") + f'\n[tracking.anilist]\ntoken = "{trackers.TOKEN}"\n', encoding="utf-8")
+        nuvio.config.write_text(read(nuvio.config) + f'\n[tracking.anilist]\ntoken = "{trackers.TOKEN}"\n', encoding="utf-8")
     check("then it says whose list it is", until(lambda: nuvio.shows("Connected as lister"), 8), seen)
     picture("anilist-connected")
     nuvio.scroll("Disconnect")
@@ -450,7 +450,7 @@ def nuvios_tracking():
     time.sleep(0.4)
     boxes = [n["box"] for n in nuvio.screen() if "Disconnect" in (n["text"], n["label"])]
     nuvio.press(*max(boxes, key=lambda box: box[0]))
-    check("it can be disconnected", until(lambda: nuvio.shows("Connect AniList") and 'token = ""' in nuvio.config.read_text(encoding="utf-8")), seen)
+    check("it can be disconnected", until(lambda: nuvio.shows("Connect AniList") and 'token = ""' in read(nuvio.config)), seen)
     nuvio.scroll("Log in NihongoTracker")
     check("the trackers of the study tools are below", nuvio.shows("Log in NihongoTracker") and any(n["text"].lower() == "study tool trackers" for n in nuvio.screen()), seen)
     picture("study-trackers")

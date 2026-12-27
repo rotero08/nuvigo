@@ -24,10 +24,15 @@ details p { margin: 10px 0; }
 </head>
 <body>
 <h1>Connect an account</h1>
-<p>What you watch on the TV is logged there. The keys are kept on the TV only.</p>
+<p>The key is kept on the TV only.</p>
 <form id="nihongotracker" hidden>
 <h2>NihongoTracker</h2>
 <p>Make an API key in <a href="https://nihongotracker.app/settings" target="_blank" rel="noreferrer">the settings of your account</a>, and paste it here.</p>
+<input type="password" autocomplete="off" spellcheck="false" aria-label="API key" required><button>Send to the TV</button><output></output>
+</form>
+<form id="jiten" hidden>
+<h2>Jiten</h2>
+<p>Make an API key in <a href="https://jiten.moe/settings" target="_blank" rel="noreferrer">the settings of your account</a>, and paste it here.</p>
 <input type="password" autocomplete="off" spellcheck="false" aria-label="API key" required><button>Send to the TV</button><output></output>
 </form>
 <form id="anilist" hidden>
@@ -65,7 +70,7 @@ for (const form of document.querySelectorAll("form")) {
     try {
       const { name } = await ask({ do: "key", service: form.id, key: input.value });
       input.value = "";
-      say(form, `Connected as ${name}. You can close this page.`);
+      say(form, `Connected${name === "?" ? "" : ` as ${name}`}. You can close this page.`);
     } catch (error) {
       say(form, error.message, true);
     }

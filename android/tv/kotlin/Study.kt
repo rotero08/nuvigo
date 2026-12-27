@@ -31,9 +31,12 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -75,6 +78,10 @@ internal class Study(private val context: Context) {
     var second = Second()
         private set
     private var files = emptyMap<String, Subtitle>()
+
+    init {
+        adviceApp = context.applicationContext
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val phone = StudyPhone(context.applicationContext)
@@ -172,17 +179,6 @@ internal class Study(private val context: Context) {
         }
     }
 
-    private fun InputStream.readAtMost(most: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        val piece = ByteArray(16 * 1024)
-        while (true) {
-            val count = read(piece)
-            if (count < 0) return out.toByteArray()
-            out.write(piece, 0, count)
-            if (out.size() > most) error("this is too large for a subtitle")
-        }
-    }
-
     /** Sizes are parts of the height of the picture. */
     fun look(size: Float, bottom: Float, color: Int, bold: Boolean) =
         run("Nuvigo.look({size:$size,bottom:$bottom,color:'#%06x',bold:$bold})".format(color and 0xFFFFFF))
@@ -244,26 +240,9 @@ internal class Study(private val context: Context) {
         }
 
         private fun away(ask: JSONObject): JSONObject {
-            val address = URL(ask.getString("address"))
-            require(address.protocol == "https" && address.host in SERVICES)
-            val link = address.openConnection() as HttpURLConnection
-            try {
-                link.connectTimeout = 15_000
-                link.readTimeout = 25_000
-                link.instanceFollowRedirects = false // a key goes nowhere else
-                link.requestMethod = ask.getString("method")
-                val headers = ask.getJSONObject("headers")
-                headers.keys().forEach { link.setRequestProperty(it, headers.getString(it)) }
-                if (link.requestMethod != "GET") {
-                    link.doOutput = true
-                    link.outputStream.use { it.write(ask.getString("body").toByteArray()) }
-                }
-                val status = link.responseCode
-                val body = (if (status < 400) link.inputStream else link.errorStream)?.use { it.readAtMost(LARGEST) } ?: ByteArray(0)
-                return JSONObject().put("status", status).put("body", String(body))
-            } finally {
-                link.disconnect()
-            }
+            val headers = ask.getJSONObject("headers").let { all -> all.keys().asSequence().associateWith(all::getString) }
+            val (status, body) = runBlocking { askService(ask.getString("address"), ask.getString("method"), headers, ask.getString("body")) }
+            return JSONObject().put("status", status).put("body", body)
         }
 
         /** The squares of a QR code: one line of 0 and 1 for each row. */
@@ -286,6 +265,7 @@ internal class Study(private val context: Context) {
             "second" -> (value as JSONObject).let { choose(Second(it.optString("id"), it.optLong("delay"))) }
             "language" -> (value as JSONObject).let { prefer(it.getString("before"), it.getString("now")) }
             "accounts" -> StudyAccounts.hear(context, value as JSONObject)
+            "advice" -> StudyAdvice.hear(json)
             "play" -> onPlay(value as Boolean)
             "seek" -> onSeek((value as Number).toLong())
             "controls" -> onControls()
@@ -356,8 +336,6 @@ internal class Study(private val context: Context) {
 
     companion object {
         private const val TAG = "Nuvigo"
-        private const val LARGEST = 10_000_000 // bytes of a subtitle
-        private val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip")
         private const val HOME = "https://nuvigo.invalid" // no such server: every file of it comes from the app
 
         /** Whether something of ours is open over the video, so that Nuvio does not cover it. */
@@ -383,4 +361,55 @@ internal class Study(private val context: Context) {
         )
         private val BUTTONS = mapOf("up" to 38, "down" to 40)
     }
+}
+
+private const val LARGEST = 10_000_000 // bytes of a subtitle, or of what a service answers
+
+private fun InputStream.readAtMost(most: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val piece = ByteArray(16 * 1024)
+    while (true) {
+        val count = read(piece)
+        if (count < 0) return out.toByteArray()
+        out.write(piece, 0, count)
+        if (out.size() > most) error("this is too large")
+    }
+}
+
+private val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip", "api.jiten.moe")
+
+/** How the addresses of the check begin, which plays all of these. */
+internal var standIn: String? = null
+
+/** The status and the text that one of the services answers. */
+internal suspend fun askService(address: String, method: String, headers: Map<String, String>, body: String): Pair<Int, String> = withContext(Dispatchers.IO) {
+    val url = URL(address)
+    require(url.protocol == "https" && url.host in SERVICES || standIn?.let(address::startsWith) == true)
+    val link = url.openConnection() as HttpURLConnection
+    try {
+        link.connectTimeout = 15_000
+        link.readTimeout = 25_000
+        link.instanceFollowRedirects = false // a key goes nowhere else
+        link.requestMethod = method
+        headers.forEach(link::setRequestProperty)
+        if (method != "GET") {
+            link.doOutput = true
+            link.outputStream.use { it.write(body.toByteArray()) }
+        }
+        val status = link.responseCode
+        val answer = (if (status < 400) link.inputStream else link.errorStream)?.use { it.readAtMost(LARGEST) } ?: ByteArray(0)
+        status to String(answer)
+    } finally {
+        link.disconnect()
+    }
+}
+
+/** What this gives, or null with a line in the log. */
+internal suspend fun <T> quietly(work: suspend () -> T): T? = try {
+    work()
+} catch (stopped: CancellationException) {
+    throw stopped
+} catch (problem: Exception) {
+    println("Nuvigo: $problem")
+    null
 }

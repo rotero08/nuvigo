@@ -15,6 +15,9 @@ final class Backend {
     /** Off after our pages in Nuvio's settings failed in this version of Nuvio. */
     static final boolean SETTINGS = !"off".equals(System.getenv("STUDY_TOOLS_SETTINGS"));
 
+    /** The same for recommendations and numbers on its home and the pages of titles. */
+    static final boolean ADVICE = !"off".equals(System.getenv("STUDY_TOOLS_ADVICE"));
+
     private Backend() {}
 
     static boolean configure() {
@@ -25,11 +28,16 @@ final class Backend {
 
     /** Posts and returns the answer, or null when the backend did not answer properly. */
     static String post(String path, String body) {
+        return post(path, body, 3000);
+    }
+
+    /** The same for a question that takes longer. */
+    static String post(String path, String body, int patience) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) URI.create(base + "/agent/" + path).toURL().openConnection(Proxy.NO_PROXY);
             c.setConnectTimeout(500);
-            c.setReadTimeout(3000);
+            c.setReadTimeout(patience);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");

@@ -31,7 +31,7 @@ tv = android.tv
 
 NUVIO = "https://github.com/NuvioMedia/NuvioMobile.git"
 WRITTEN_FOR = "1.0.1"  # the release that mobile/patches were made with
-SHARED, ANDROID, IOS = (f"composeApp/src/{part}/kotlin/com/nuvio/app/nuvigo" for part in ["commonMain", "androidMain", "iosMain"])
+SHARED, ANDROID, IOS, BOTH = (f"composeApp/src/{part}/kotlin/com/nuvio/app/nuvigo" for part in ["commonMain", "androidMain", "iosMain", "fullCommonMain"])
 
 
 def page(folder):
@@ -41,6 +41,7 @@ def page(folder):
         shutil.copy(ROOT / "android/app" / file, folder / file)
     for file in ["index.html", "kind.js", "ankimobile.js", "sound.js", "popup.js", "popup.css", "touch.js", "touch.css", "card.js"]:
         shutil.copy(HERE / "app" / file, folder / file)
+    shutil.copy(ROOT / "tv/app/advice.js", folder / "advice.js")  # for StudyScript.kt, which has no page
 
 
 def change(file, *pairs):
@@ -58,14 +59,20 @@ def kotlin(folder):
     shutil.copytree(HERE / "kotlin/ios", folder / IOS)
     drawing = re.search(r' d="([^"]+)"', (ROOT / "tv/app/anilist.svg").read_text())[1]
     change(folder / SHARED / "StudyTrackers.kt", ("@ANILIST@", drawing))
-    # These two are the ones of Android TV.
-    theirs = ROOT / "android/tv/kotlin"
-    shutil.copy(theirs / "StudyAnki.kt", folder / ANDROID)
-    change(folder / ANDROID / "StudyAnki.kt", (r"package com\.nuvio\.tv\.nuvigo", "package com.nuvio.app.nuvigo"))
-    shutil.copy(theirs / "StudyLines.kt", folder / SHARED)
-    change(
-        folder / SHARED / "StudyLines.kt",
-        (r"package com\.nuvio\.tv\.nuvigo\n", "package com.nuvio.app.nuvigo\n\nimport kotlin.jvm.JvmStatic\nimport kotlinx.atomicfu.locks.SynchronizedObject\nimport kotlinx.atomicfu.locks.synchronized\n"),
+    # These are the ones of Android TV.
+    def theirs(file, place, *pairs):
+        (folder / place).mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / "android/tv/kotlin" / file, folder / place)
+        change(folder / place / file, (r"package com\.nuvio\.tv\.nuvigo", "package com.nuvio.app.nuvigo"), *pairs)
+
+    theirs("StudyAnki.kt", ANDROID)
+    theirs("StudyAdvice.kt", SHARED)
+    # Nuvio has the engine for its plugins only in the folder that both systems share.
+    theirs("StudyScript.kt", BOTH, (r"internal suspend fun studyScript", "internal actual suspend fun studyScript"))
+    theirs(
+        "StudyLines.kt",
+        SHARED,
+        (r"(package .*\n)", r"\1\nimport kotlin.jvm.JvmStatic\nimport kotlinx.atomicfu.locks.SynchronizedObject\nimport kotlinx.atomicfu.locks.synchronized\n"),
         (r"synchronized\(tracks\)", "synchronized(lock)"),
         (r"(    private val tracks = )", r"    private val lock = SynchronizedObject()\n\1"),
     )

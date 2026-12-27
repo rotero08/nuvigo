@@ -1,12 +1,17 @@
-// NihongoTracker, AniList and the two services that know which episode is which, for the checks. It keeps what it gets.
+// NihongoTracker, AniList, Jiten and the two services that know which episode is which, for the checks. It keeps what
+// it gets. `node tests/tv/trackers.mjs` serves them by themselves and prints their address and the one of an addon, for
+// checks in Python.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { addon } from "./addon.mjs";
+import { ACCOUNT, advised, cover, jiten, same, sameByImdb } from "./jiten.mjs";
 
 export const KEY = "test-key-0001";
 export const TOKEN = "test-token-0001";
 
 export async function trackers() {
-  const own = { logs: new Map(), sent: [], list: {}, down: false, wrong: [] };
+  const own = { logs: new Map(), sent: [], list: {}, down: false, slow: 0, wrong: [], asked: [] };
   const server = createServer(async (request, response) => {
     let text = "";
     for await (const piece of request) text += piece;
@@ -17,7 +22,17 @@ export async function trackers() {
     if (request.method === "OPTIONS") return say(200, {});
     const { pathname, searchParams } = new URL(request.url, "http://x");
     const good = request.headers["x-api-key"] === KEY;
-    if (pathname === "/nihongotracker/users/me") return good ? say(200, { username: "tester" }) : say(401, { message: "no" });
+    if (pathname === "/asked") return say(200, own.asked);
+    own.asked.push(request.url);
+    if (pathname.startsWith("/cover/")) return response.writeHead(200, { "Content-Type": "image/png" }).end(cover(pathname.slice(7, -4)));
+    if (pathname.startsWith("/jiten/")) {
+      if (own.slow) await new Promise((done) => setTimeout(done, own.slow));
+      const answer = own.jitenDown ? [503, {}] : jiten(pathname.slice(6), searchParams, request.headers["x-api-key"], base);
+      return answer ? say(...answer) : (own.wrong.push(request.url), say(404, {}));
+    }
+    if (pathname === "/nihongotracker/users/me") return good ? say(200, ACCOUNT) : say(401, { message: "no" });
+    const advice = pathname.startsWith("/nihongotracker/") && advised(pathname.slice(15), searchParams);
+    if (advice) return good ? say(200, advice) : say(401, { message: "no" });
     if (pathname === "/nihongotracker/logs") {
       const name = request.headers["idempotency-key"];
       own.sent.push(name);
@@ -27,8 +42,9 @@ export async function trackers() {
       return say(201, own.logs.get(name));
     }
     if (pathname === "/nihongotracker/media/movie/m129") return say(200, { contentId: "m129", title: { contentTitleNative: "映画", contentTitleEnglish: "Film" }, runtime: 125 });
-    // A series of two seasons, and nothing else is anime.
-    if (pathname === "/arm/imdb") return say(200, searchParams.get("id") === "tt0000001" ? [101, 102].map((n) => ({ anilist: n, media: "TV", "thetvdb-season": n - 100 })) : []);
+    // A series of two seasons, and what Jiten has.
+    if (pathname === "/arm/imdb") return say(200, sameByImdb(searchParams.get("id")));
+    if (pathname === "/arm/ids") return request.method === "POST" ? say(200, JSON.parse(text).map(({ anilist }) => same(anilist))) : say(200, same(searchParams.get("id")) ?? {});
     if (pathname === "/arm/themoviedb") return say(200, []);
     if (pathname === "/anizip/mappings") {
       const number = Number(searchParams.get("anilist_id"));
@@ -51,7 +67,7 @@ export async function trackers() {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;
-  own.places = Object.fromEntries(["nihongotracker", "anilist", "arm", "anizip"].map((name) => [name, `${base}/${name}`]));
+  own.places = Object.fromEntries(["nihongotracker", "anilist", "arm", "anizip", "jiten"].map((name) => [name, `${base}/${name}`]));
   own.end = () => (server.closeAllConnections(), server.close());
   return own;
 }
@@ -65,3 +81,8 @@ export const anilistWeb = (seen, answer = `access_token=${TOKEN}&token_type=Bear
   if (address === "https://anilist.co/api/v2/oauth/authorize?client_id=61495&response_type=token") return { to: `${HOME}#${answer}` };
   return null;
 };
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const base = (await trackers()).places.jiten.slice(0, -6);
+  console.log(JSON.stringify({ trackers: base, addon: (await addon(base)).address }));
+}

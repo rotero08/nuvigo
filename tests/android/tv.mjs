@@ -3,6 +3,10 @@
 //
 //     node tests/android/tv.mjs [srt] [ass]
 //     node tests/android/tv.mjs tracking        only Nuvio's page for tracking
+//     node tests/android/tv.mjs home            only Nuvio's home with recommendations and stats
+import { addon } from "../tv/addon.mjs";
+import { JITEN_KEY } from "../tv/jiten.mjs";
+import { KEY, trackers } from "../tv/trackers.mjs";
 import { ENGLISH, LINES, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "./device.mjs";
 
 const APP = "com.nuvigo.tv.debug";
@@ -75,23 +79,25 @@ async function two(kind) {
   await sleep(500);
 }
 
+/** What Nuvio itself has on the screen. */
+function shown() {
+  adb("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
+  return [...adb("shell", "cat", "/sdcard/nuvigo.xml").matchAll(/ text="([^"]+)"/g)].map((m) => m[1]);
+}
+async function see(what, test, seconds = 20) {
+  let texts = [];
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(400)) {
+    try {
+      if (test((texts = shown()))) return ok(what, true);
+    } catch {} // it cannot look while something moves
+  }
+  ok(what, false, texts);
+}
+
 /** Nuvio's own page for tracking: AniList is one of its services, and the trackers of the study tools are below. */
 async function tracking() {
   adb("shell", "pm", "clear", APP); // the test build, which may still have the account of the last time
   adb("shell", "am", "start", "-W", "-n", ENTRY, "--es", "url", "tracking");
-  const shown = () => {
-    adb("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
-    return [...adb("shell", "cat", "/sdcard/nuvigo.xml").matchAll(/ text="([^"]+)"/g)].map((m) => m[1]);
-  };
-  const see = async (what, test, seconds = 20) => {
-    let texts = [];
-    for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(400)) {
-      try {
-        if (test((texts = shown()))) return ok(what, true);
-      } catch {} // it cannot look while something moves
-    }
-    ok(what, false, texts);
-  };
   await see("Nuvio's page for tracking opens", (texts) => texts.includes("MDBList"), 40);
   await sleep(1500);
   for (let i = 0; i < 3; i++) press("DPAD_DOWN"), await sleep(400);
@@ -119,6 +125,80 @@ async function tracking() {
   picture("tracking-nihongotracker");
   press("BACK");
   await see("Back leads from NihongoTracker to Nuvio's page, too", (texts) => texts.includes("NihongoTracker") && texts.includes("Sources"));
+}
+
+/** What to watch next, and a few numbers, on Nuvio's home and on the page of a title. The services and the titles are made up. */
+async function home() {
+  const services = await trackers();
+  const source = await addon(services.places.jiten.slice(0, -"/jiten".length));
+  for (const { port } of [services.places.jiten, source.address].map((address) => new URL(address))) adb("reverse", `tcp:${port}`, `tcp:${port}`);
+  adb("shell", "pm", "clear", APP);
+  const open = async (layout) => {
+    adb("shell", "am", "force-stop", APP);
+    services.asked.length = 0;
+    adb("shell", "am", "start", "-W", "-n", ENTRY, "--es", "url", "home", "--es", "addon", `${source.address}/manifest.json`, "--es", "layout", layout);
+  };
+  const set = async (all) => {
+    await play("srt");
+    await js(`Object.assign(NuvigoTV.places, ${JSON.stringify(services.places)}); for (const [key, value] of ${JSON.stringify(Object.entries(all))}) NuvigoTV.set(key, value); 0`);
+    await sleep(3000); // the web view saves them some moments later
+    return js("JSON.stringify({ own: NuvigoTV.adviceOwn(), rows: NuvigoAdvice.rows(NuvigoTV.adviceOwn()) })");
+  };
+  const ROW = "Recommended for you";
+  const NUMBERS = /^Level 45 +· +21 days in a row +· +5\.4 h this week$/;
+  const has = (texts, what) => texts.some((text) => (what.test ? what.test(text) : text === what));
+
+  const all = { adviceOn: true, homeStats: true, titleStats: true };
+  const chosen = await set({ trackKey: KEY, jitenKey: JITEN_KEY, ...all });
+  await set({ adviceOn: false, homeStats: false, titleStats: false });
+  await open("MODERN");
+  await see("home: Nuvio's own rows are there", (texts) => has(texts, /^Popular/), 60);
+  await sleep(3000);
+  const without = shown();
+  ok("home: with both accounts, but nothing switched on, there is nothing of ours", !has(without, /^Recommended/) && !has(without, /Level 45/), without);
+  ok("home: and nobody is asked", !services.asked.some((address) => /^\/(jiten|nihongotracker)/.test(address)), services.asked);
+  picture("home-off");
+
+  // Somebody goes to the settings, switches it on and comes back.
+  adb("shell", `am broadcast -a nuvigo.advice --es json '${chosen}'`);
+  await sleep(4000);
+  press("BACK");
+  await see("home: who switches it on finds it when coming back, at the top", (texts) => has(texts, ROW) && has(texts, NUMBERS), 40);
+  await sleep(2500);
+  picture("home-back");
+
+  // With another setting nothing is kept, as the first time, and somebody with a long history has to wait a little.
+  await set({ ...all, adviceHarder: 1 });
+  services.slow = 1500;
+  for (const layout of ["MODERN", "CLASSIC", "GRID"]) {
+    await open(layout);
+    const name = `home, ${layout.toLowerCase()}`;
+    await see(`${name}: the recommendations are the first row, without a type behind their name`, (texts) => has(texts, ROW) && !(texts.findIndex((t) => /^Popular/.test(t)) < texts.indexOf(ROW) && has(texts, /^Popular/)), 60);
+    await see(`${name}: the numbers are next to its title`, (texts) => has(texts, NUMBERS));
+    // The posters of the first layout have no text below them, and those of the last one only their name.
+    if (layout === "CLASSIC") await see(`${name}: below the posters it says how much of them is known`, (texts) => texts.filter((t) => /^\d{4} · \d+ % known$/.test(t)).length > 2, 30);
+    await sleep(2500);
+    picture(`home-${layout.toLowerCase()}`);
+    if (layout !== "MODERN") continue;
+    services.slow = 0;
+    // The large picture is the one of the title with the focus. Winter Swimmers is the first popular one.
+    await see(`${name}: the first of them has the focus`, (texts) => has(texts, /^What happens in /) && !has(texts, "Winter Swimmers"), 30);
+    await see(`${name}: the large title says how much of it is known`, (texts) => has(texts, /^\d{4} • \d+ % known$/), 30);
+    picture("home-focus");
+    press("DPAD_CENTER");
+    await see(`${name}: the page of a title says how hard it is, and how much of it is known`, (texts) => has(texts, /^Jiten \d\.\d \w+ • \d+ % known$/), 40);
+    await sleep(2500);
+    picture("home-title");
+    press("BACK");
+    await see(`${name}: Back leads to the home`, (texts) => has(texts, ROW) && has(texts, NUMBERS));
+  }
+  ok("home: all that was asked is known", !services.wrong.length, services.wrong);
+
+  await set({ adviceOn: false, homeStats: false, titleStats: false });
+  await open("MODERN");
+  await see("home: switched off, it is as before", (texts) => has(texts, /^Popular/) && !has(texts, /^Recommended/) && !has(texts, NUMBERS), 60);
+  services.end();
+  source.end();
 }
 
 /** OK that stays down for a while. `input` lets it go at once, so the test build's window does it. */
@@ -229,8 +309,10 @@ async function player() {
 }
 
 try {
-  if (parts[0] !== "tracking") await player();
-  await tracking();
+  const only = ["tracking", "home"].includes(parts[0]) ? parts[0] : "";
+  if (!only) await player();
+  if (only !== "home") await tracking();
+  if (only !== "tracking") await home();
 } catch (error) {
   ok("it runs to the end", false, error.message);
   try {

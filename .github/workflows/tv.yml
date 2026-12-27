@@ -74,11 +74,12 @@ jobs:
         run: |
           set -o pipefail
           again() { "$@" 2>&1 | tee -a result.txt || "$@" 2>&1 | tee -a result.txt; }
+          again node tests/tv/advice.mjs
           again node tests/tv/check.mjs
           echo "LG:" | tee -a result.txt
           LG=1 again node tests/tv/check.mjs
           echo "A TV of 2020:" | tee -a result.txt
-          OLDER=1 CHROMIUM=$PWD/target/tv/older/chrome-linux/chrome again node tests/tv/check.mjs words two twoass hidden page adding
+          OLDER=1 CHROMIUM=$PWD/target/tv/older/chrome-linux/chrome again node tests/tv/check.mjs words two twoass hidden page adding home
       - if: always() && steps.look.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:

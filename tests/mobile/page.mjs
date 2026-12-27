@@ -21,9 +21,9 @@ const ok = (what, right, seen) => {
   if (!right) failed += 1;
   console.log(`${right ? "ok   " : "WRONG"} ${what}${right ? "" : `: ${JSON.stringify(seen)}`}`);
 };
-const KOTLIN = `window.said = []; window.last = {}; window.cards = []; window.there = ["人"]; window.notes = [{ name: "Mine", fields: ["Expression", "Meaning", "Sentence"] }]; window.NuvigoApp = {
-  tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else said.push([name, v]); },
-  ask(id, json) { const { address, headers } = JSON.parse(json); setTimeout(() => Nuvigo.asked(id, /made-up/.test(headers["x-api-key"] ?? headers["X-API-Key"] ?? headers.Authorization ?? "") ? { status: 200, body: JSON.stringify(/anilist/.test(address) ? { data: { Viewer: { name: "Aki" } } } : { username: "Aki", user: { username: "Aki" } }) } : { status: 401, body: "{}" })); },
+const KOTLIN = `window.said = []; window.last = {}; window.advice = null; window.cards = []; window.there = ["人"]; window.notes = [{ name: "Mine", fields: ["Expression", "Meaning", "Sentence"] }]; window.NuvigoApp = {
+  tell(name, json) { const v = JSON.parse(json); if (name === "state") last = v; else if (name === "advice") window.advice = v; else said.push([name, v]); },
+  ask(id, json) { const { address, headers } = JSON.parse(json); setTimeout(() => Nuvigo.asked(id, /made-up/.test(headers["x-api-key"] ?? headers["X-API-Key"] ?? headers["X-Api-Key"] ?? headers.Authorization ?? "") ? { status: 200, body: JSON.stringify(/anilist/.test(address) ? { data: { Viewer: { name: "Aki" } } } : /jiten/.test(address) ? { displayName: null } : { username: "Aki", user: { username: "Aki" } }) } : { status: 401, body: "{}" })); },
   anki(id, json) { const q = JSON.parse(json); cards.push(q); setTimeout(() => Nuvigo.answer(id, q.action === "state" ? { installed: true, allowed: true, decks: ["Mining"], notes: window.notes, tags: ["anime::Dr.Stone", "anime::Frieren", "drama::Hana"] } : q.action === "have" ? { have: q.texts.map((text) => there.includes(text)) } : { added: true })); },
 };
 window.asked = []; window.recording = () => null; {
@@ -178,7 +178,33 @@ const parts = {
       ok("and its answer connects", (await tv.js("NuvigoTV.settings.trackToken")) === "made-up-token");
       await tv.js(`NuvigoTV.set("trackToken", ""); said.length = 0; Nuvigo.anilist("made-up-token"); 0`);
       await sleep(400);
-      ok("also when the app was ended in between", (await tv.js("NuvigoTV.settings.trackToken")) === "made-up-token" && !(await tv.js(`said.some(([n]) => n === "open")`)), await tv.js("said"));
+      const seen = await tv.js("said");
+      ok("also when the app was ended in between", (await tv.js("NuvigoTV.settings.trackToken")) === "made-up-token" && !seen.some(([n]) => n === "open"), seen);
+
+      // Recommendations and stats, which Kotlin makes for Nuvio's own pages
+      await tv.js(`Nuvigo.key(10009, true, false); Nuvigo.settings("advice"); 0`);
+      await sleep(300);
+      ok("recommendations and stats are off, also with accounts, and Kotlin gets no key", !(await tv.js(`["adviceOn", "homeStats", "titleStats"].some((key) => NuvigoTV.settings[key])`)) && JSON.stringify(await tv.js("advice")) === "{}", await tv.js("advice"));
+      await tv.picture("advice-off");
+      await tap(tv, row("Recommend what to watch"));
+      await tap(tv, row("On the home"));
+      await tap(tv, row("On the page of a title"));
+      const wished = (await tv.until(`advice.own?.title.on && advice`, 3, "that Kotlin hears of it").catch(() => null)) ?? {};
+      ok("switched on, Kotlin hears the names of the rows and what is wanted", JSON.stringify(wished.rows) === '[{"id":"both","name":"Recommended for you"}]' && wished.own.numbers.on && wished.own.keys.nihongotracker === "made-up-key-1234", wished);
+      ok("nothing there is about a remote or a TV either", !/remote|\bTV\b|\bOK\b/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
+      await tap(tv, row("Connect Jiten"));
+      ok("the key of Jiten comes from its own page", (await tv.js(`document.querySelector(".nuvigo-form a").href`)) === "https://jiten.moe/settings", await text(tv, ".nuvigo-form"));
+      await tv.js(`document.querySelector(".nuvigo-form input").value = "made-up-key-5678"; 0`);
+      await tap(tv, `document.querySelector(".nuvigo-form [data-do=send]")`);
+      await tv.until(`!document.querySelector(".nuvigo-form")`, 4, "the form to close");
+      await tv.until(`/Jiten: Connected/.test(document.querySelector(".nuvigo-panel").innerText)`, 3, "that it is connected").catch(() => {});
+      ok("and connects it", (await tv.js("NuvigoTV.settings.jitenKey")) === "made-up-key-5678" && /Jiten: Connected\n/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
+      await tv.js(`document.querySelector(".nuvigo-panel").scrollTop = 0; 0`);
+      await tv.picture("advice-on");
+      await tap(tv, row("Kinds"));
+      ok("the kinds of titles have a page", /Anime/.test(await text(tv, ".nuvigo-panel")) && /Dramas/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
+      await tv.js(`for (const key of ["adviceOn", "homeStats", "titleStats"]) NuvigoTV.set(key, false); 0`);
+      ok("switched off, Kotlin forgets all of it", await tv.until(`JSON.stringify(advice) === "{}"`, 3, "that").then(() => true, () => false), await tv.js("advice"));
       ok("nothing went wrong in the scripts", !(await tv.js("NuvigoTV.problems ?? []")).length, await tv.js("NuvigoTV.problems"));
     } finally {
       await tv.close();
@@ -248,6 +274,12 @@ const parts = {
       ok("a short way to the side changes nothing", (await tv.js("NuvigoTV.state.open")) && Math.abs((await box(POPUP)).left - first.left) < 0.001, await box(POPUP));
       await swipe([0.4, 0.3], [0.7, 0.32]);
       ok("a long one puts it away", await state(tv, "!s.open"));
+      await line(LINES[3]);
+      await press(await spot("食"));
+      ok("a word opens it again", await state(tv, "s.open"));
+      await touch("down", [0.4, 0.3]);
+      await touch("up", [0.7, 0.32]);
+      ok("a long one also counts when a busy phone only says where it ends", await state(tv, "!s.open"));
       await tv.js(`NuvigoTV.set("size", "medium"); 0`);
 
       // A second subtitle is at the top

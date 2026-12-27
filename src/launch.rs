@@ -33,6 +33,7 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     tokio::spawn(app.clone().watch());
     tokio::spawn(app.clone().watch_folder());
     tokio::spawn(crate::tracking::follow(app.clone()));
+    tokio::spawn(crate::advice::follow(app.clone()));
     let server = app.clone();
     let path = secret.clone();
     tokio::spawn(async move {
@@ -41,7 +42,10 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         }
     });
     for text in State::load(paths).news {
-        app.say_later("info", text);
+        // Without a video in the meantime, it may have been updated once more.
+        if !text.starts_with("Nuvigo was updated to ") || text.ends_with(concat!(" ", env!("CARGO_PKG_VERSION"))) {
+            app.say_later("info", text);
+        }
     }
     let updates = tokio::spawn(update::in_background(app.clone()));
     for (level, text) in mistakes {
@@ -65,9 +69,12 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         nuvio.set(&mut command, "JAVA_TOOL_OPTIONS", options.join(" ").trim());
         nuvio.set(&mut command, "STUDY_TOOLS_URL", &base);
         nuvio.set(&mut command, "STUDY_TOOLS_IPC", &ipc);
-        if State::load(paths).flags.get(&nuvio.version.to_string()).is_some_and(|flags| flags.iter().any(|f| f.name == "settings")) {
-            // Our pages in Nuvio's settings do not work in this version.
-            nuvio.set(&mut command, "STUDY_TOOLS_SETTINGS", "off");
+        // Parts on Nuvio's own pages that do not work in this version.
+        let flags = State::load(paths).flags.remove(&nuvio.version.to_string()).unwrap_or_default();
+        for (flag, part) in [("settings", "STUDY_TOOLS_SETTINGS"), ("advice", "STUDY_TOOLS_ADVICE")] {
+            if flags.iter().any(|f| f.name == flag) {
+                nuvio.set(&mut command, part, "off");
+            }
         }
     }
     if app.config().updates.nuvio != config::UpdateMode::Off {

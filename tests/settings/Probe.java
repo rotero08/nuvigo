@@ -62,6 +62,29 @@ public final class Probe {
         }, "probe");
         thread.setDaemon(true);
         thread.start();
+        if (Integer.getInteger("probe.account") instanceof Integer seconds) Thread.ofPlatform().daemon().start(() -> account(inst, seconds));
+    }
+
+    /**
+     * With an account, Nuvio takes the order of the home's rows from there when it starts. Here it does so again and again
+     * for some seconds, because nobody knows the moment, with an order that is as old as the start.
+     */
+    private static void account(Instrumentation inst, int seconds) {
+        try {
+            Class<?> settings = null;
+            while (settings == null) {
+                Thread.sleep(20);
+                for (Class<?> one : inst.getAllLoadedClasses()) if (one.getName().equals("com.nuvio.app.features.home.HomeCatalogSettingsRepository")) settings = one;
+            }
+            Object repository = settings.getField("INSTANCE").get(null);
+            Object order = settings.getMethod("exportToSyncPayload").invoke(repository);
+            for (long end = System.currentTimeMillis() + seconds * 1000L; System.currentTimeMillis() < end; Thread.sleep(60)) {
+                settings.getMethod("applyFromRemote", order.getClass()).invoke(repository, order);
+            }
+            System.err.println("probe: the account has given its order");
+        } catch (Exception e) {
+            System.err.println("probe: " + e);
+        }
     }
 
     private static String answer(String[] words, Instrumentation inst) throws Exception {

@@ -12,6 +12,7 @@ import { KEY, TOKEN, anilistWeb, trackers } from "./trackers.mjs";
 import { DICTIONARIES, OTHERS } from "./dictionaries.mjs";
 import { CHINESE, CHROMIUM, ENGLISH, GERMAN, INSIDE, LINES, PICTURES, SHORTER, at, files, play, unpacked } from "./video.mjs";
 import { SERVICE, tvService } from "./service.mjs";
+import { home, start } from "./home.mjs";
 
 const say = console.log.bind(console);
 mkdirSync(PICTURES, { recursive: true });
@@ -841,6 +842,8 @@ const parts = {
     }
   },
 
+  home: (check) => home(check, { folder, fromPhone, settings }),
+
   /** German instead of Japanese: the words, their forms, and what else follows the language. */
   async german(check) {
     const { tv } = check;
@@ -1352,6 +1355,26 @@ async function fromPhone(tv, service) {
   };
 }
 
+/** The section of the study tools in Nuvio's settings, with the remote. */
+async function settings(check) {
+  const { tv } = check;
+  await tv.until(`document.querySelector('[data-section="about"]')`, 10, "Nuvio's settings");
+  await sleep(400);
+  for (let i = 0; i < 25 && (await tv.js(`document.activeElement?.dataset?.section`)) !== "nuvigo"; i++) await check.keys("down");
+  await check.keys("right");
+  await sleep(200);
+  const focus = () => tv.js(`document.activeElement?.innerText.replace(/\\s+/g, " ").trim() ?? ""`);
+  return {
+    focus,
+    /** The rows, and of a switch whether it is on. */
+    list: () => tv.js(`[...document.querySelectorAll(".settings-action-row")].map((n) => [n.querySelector(".settings-row-title")?.textContent, n.dataset.role === "toggle" ? n.getAttribute("aria-checked") === "true" : null])`),
+    async to(name) {
+      for (const key of ["down", "up"]) for (let i = 0; i < 40 && !(await focus()).startsWith(name); i++) await check.keys(key);
+      check.ok(`the remote gets to ${name}`, (await focus()).startsWith(name), await focus());
+    },
+  };
+}
+
 const archives = Object.fromEntries([...DICTIONARIES, ...OTHERS].map(({ id, zip }) => [`/dictionaries/${id}.zip`, zip]));
 
 /** What each part starts with. */
@@ -1370,6 +1393,7 @@ const starts = {
   inside: { subtitles: null, before: INSIDE },
   page: { video: false },
   services: { video: false, dictionary: false },
+  home: { video: false, dictionary: false, before: start },
   german: { subtitles: "german.srt", language: "ger", load: [DICTIONARIES[0], ...OTHERS] },
   chinese: { subtitles: "chinese.srt", language: "chi", load: OTHERS },
   links: { video: false },
@@ -1384,7 +1408,7 @@ async function run(name) {
   let check = { name, passed: 0, failed: [] };
   let tv;
   try {
-    tv = await Tv.open({ folder, chromium: CHROMIUM, files: { ...files, ...archives, ...extra }, pictures, before });
+    tv = await Tv.open({ folder, chromium: CHROMIUM, files: { ...files, ...archives, ...extra }, pictures, before: typeof before === "function" ? await before() : before });
     check = new Check(name, tv);
     if (video) await play(tv, { subtitles, language, more });
     else await tv.until(`Boolean(globalThis.__NUVIO_SHARED_MODULES__?.["js/ui/navigation/routerState.js"]) && !document.getElementById("nuvio-startup-splash")`, 20, "Nuvio to start");
@@ -1419,7 +1443,7 @@ for (const name of wanted) if (!parts[name]) throw new Error(`there is no part $
 const SAMSUNG = ["jumps", "inside", "twofile", "links"];
 const names = wanted.length ? wanted : Object.keys(parts).filter((name) => !LG || !SAMSUNG.includes(name));
 // Two at a time, and the one that measures time alone.
-const SERVICE_PARTS = ["phone", "adding", "tracking", "services"]; // they need the TV's service, and there is one port for it
+const SERVICE_PARTS = ["phone", "adding", "tracking", "services", "home"]; // they need the TV's service, and there is one port for it
 const queue = names.filter((n) => n !== "speed" && !SERVICE_PARTS.includes(n));
 let right = true;
 const work = async () => {
