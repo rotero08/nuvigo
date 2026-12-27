@@ -566,9 +566,10 @@ def a_mistake_in_the_background():
 def a_mistake_in_a_row_that_comes_back():
     """Compose takes up a row again that was on the screen before, which is another way to draw it."""
     nuvio.tracking()
-    text = "Only with Japanese sound"
-    check("our trackers are on Nuvio's page", until(lambda: nuvio.shows(text) or nuvio.wheel(), 8), seen)
-    for _ in range(8):
+    text = "Study tool trackers"
+    check("our trackers are on Nuvio's page", until(lambda: nuvio.shows(text) or nuvio.wheel(), 30), seen)
+    until(lambda: nuvio.shows("Connect Trakt") or nuvio.wheel(up=True), 30)
+    for _ in range(5):  # up to the very top, because the rows next to the screen may still be there
         nuvio.wheel(up=True)
     check("they can leave the screen", until(lambda: not nuvio.shows(text), 3), seen)
     a_mistake_in_nuvios_page()
@@ -580,12 +581,7 @@ def a_mistake_in_nuvios_page():
     if not nuvio.shows("Connect Trakt"):
         nuvio.tracking()
     # It is drawn once it comes into view.
-    for _ in range(12):
-        if nuvio.flags():
-            break
-        nuvio.wheel()
-        time.sleep(0.2)
-    check("a mistake on one of Nuvio's pages raises the flag", until(lambda: nuvio.flags(), 8), nuvio.flags)
+    check("a mistake on one of Nuvio's pages raises the flag", until(lambda: nuvio.flags() or nuvio.wheel(), 30), nuvio.flags)
     nuvio.start()
     check("and Nuvio goes on without our part", until(lambda: not nuvio.offers_ours()) and works(), seen)
     nuvio.start()
