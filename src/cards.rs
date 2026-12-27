@@ -674,10 +674,9 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::dict::search::Accent;
-    use serde_json::json;
 
     fn term() -> Term {
-        let definition = |id, title: &str, glossary| Definition {
+        let definition = |id, title: &str, glossary: &str| Definition {
             dictionary: format!("d{id}"),
             id,
             title: title.into(),
@@ -687,7 +686,7 @@ mod tests {
             collapsed: false,
             on_card: true,
             html: Vec::new(),
-            glossary,
+            glossary: glossary.into(),
         };
         let frequency = |title: &str, text: &str| Frequency { title: title.into(), text: text.into(), value: leading_number(text) };
         Term {
@@ -704,8 +703,8 @@ mod tests {
                 accents: vec![Accent { position: 2, nasal: vec![], devoice: vec![] }],
             }],
             definitions: vec![
-                definition(1, "JMdict [2026]", json!(["to eat", "to live on"])),
-                definition(2, "大辞林", json!([{"type": "image", "path": "img/a b.png"}])),
+                definition(1, "JMdict [2026]", r#"["to eat", "to live on"]"#),
+                definition(2, "大辞林", r#"[{"type": "image", "path": "img/a b.png"}]"#),
             ],
         }
     }

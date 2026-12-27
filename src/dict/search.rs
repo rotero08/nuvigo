@@ -1,17 +1,20 @@
 //! Looks up the words that start at a point of a sentence.
 
 use super::deinflect::Form;
-use super::language::{self, Language};
+use super::file::{self, Kind};
 use super::glossary::{self, Media};
+use super::language::{self, Language};
 use super::store::Dictionary;
 use super::text;
 use crate::config::Config;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension};
+use nuvigo_dict::hash;
+use nuvigo_dict::json::Node;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, RwLock};
 
 #[derive(Default)]
@@ -34,7 +37,7 @@ pub struct Tag {
 pub struct Definition {
     /// Name of the dictionary file, and the row in it: enough to find the definition again.
     pub dictionary: String,
-    pub id: i64,
+    pub id: u32,
     pub title: String,
     pub tags: Vec<Tag>,
     pub rules: String,
@@ -44,7 +47,8 @@ pub struct Definition {
     pub on_card: bool,
     pub html: Vec<String>,
     #[serde(skip)]
-    pub glossary: Value,
+    /// As it is in the dictionary, for cards.
+    pub glossary: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -107,17 +111,6 @@ pub struct Found {
     pub kanji: Option<Kanji>,
 }
 
-struct Row {
-    id: i64,
-    expression: String,
-    reading: String,
-    tags: String,
-    rules: String,
-    score: f64,
-    glossary: Vec<u8>,
-    term_tags: String,
-}
-
 /// A piece of the line. The longest one is shown first, and `weight` is its length for that.
 #[derive(Clone, Copy, PartialEq)]
 struct Place {
@@ -153,6 +146,46 @@ struct Match {
     conjugation: Vec<String>,
 }
 
+/// The texts that are looked for, each one once, with the paths that lead to it.
+#[derive(Default)]
+struct Texts {
+    all: Vec<(String, u64, Vec<usize>)>,
+    by_hash: HashMap<u64, usize, BuildHasherDefault<Hashed>>,
+}
+
+impl Texts {
+    fn add(&mut self, text: &str, path: usize) {
+        let own = hash(text.as_bytes());
+        let place = *self.by_hash.entry(own).or_insert(self.all.len());
+        match self.all.get_mut(place) {
+            Some((_, _, paths)) => paths.push(path),
+            None => self.all.push((text.into(), own, vec![path])),
+        }
+    }
+
+    fn paths(&self, text: &str) -> &[usize] {
+        self.by_hash.get(&hash(text.as_bytes())).map_or(&[], |&place| &self.all[place].2)
+    }
+}
+
+/// For keys that are hashes already.
+#[derive(Default)]
+struct Hashed(u64);
+
+impl Hasher for Hashed {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("only for numbers")
+    }
+
+    fn write_u64(&mut self, own: u64) {
+        self.0 = own;
+    }
+}
+
 struct Links<'a>(&'a str, &'a str);
 
 impl Media for Links<'_> {
@@ -166,6 +199,13 @@ const PATH: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS.add(b' ').
 impl Library {
     pub fn replace(&self, dictionaries: Vec<Dictionary>) {
         *self.dictionaries.write().unwrap() = dictionaries.into_iter().map(Arc::new).collect();
+    }
+
+    /// Reads what every search needs, so that the first word does not wait for the disk.
+    pub fn warm(&self) {
+        for d in self.all() {
+            d.file.warm();
+        }
     }
 
     pub fn forget(&self, title: &str) {
@@ -206,7 +246,7 @@ impl Library {
             return Ok(Found::default());
         }
         let deinflector = language.rules();
-        let mut texts: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut texts = Texts::default();
         let mut paths: Vec<Path> = Vec::new();
         let mut lesser = HashSet::new(); // forms that were only reached from another form
         let mut rests: Vec<Rest> = Vec::new();
@@ -229,25 +269,20 @@ impl Library {
 
         // Dictionaries for languages with many irregular words have their forms too, which point to the word: ging to
         // gehen. Those words are looked up after that, in every dictionary, and so are phrases that begin with them.
-        let mut rows: Vec<Vec<Row>> = dictionaries.iter().map(|_| Vec::new()).collect();
+        let mut rows: Vec<Vec<file::Term>> = dictionaries.iter().map(|_| Vec::new()).collect();
         let mut done = 0;
         for _ in 0..3 {
-            let mut wanted: Vec<&str> = Vec::new();
+            let first = texts.all.len();
             for (i, path) in paths.iter().enumerate().skip(done) {
-                match texts.get_mut(&path.form.text) {
-                    Some(all) => all.push(i),
-                    None => {
-                        texts.insert(path.form.text.clone(), vec![i]);
-                        wanted.push(&path.form.text);
-                    }
-                }
+                texts.add(&path.form.text, i);
             }
             done = paths.len();
-            wanted.sort_unstable();
+            let wanted = &texts.all[first..];
             if wanted.is_empty() {
                 break;
             }
-            let new = across(&dictionaries, |d| if d.info.terms == 0 { Ok(Vec::new()) } else { d.with(|c| find_rows(c, &wanted)) });
+            expect(&dictionaries, Kind::Term, &wanted.iter().map(|w| w.1).collect::<Vec<_>>());
+            let new: Vec<_> = dictionaries.iter().map(|d| find_rows(d, wanted)).collect();
             let mut more = Vec::new();
             if language != Language::Japanese {
                 for (d, rows) in dictionaries.iter().zip(&new) {
@@ -255,33 +290,37 @@ impl Library {
                 }
             }
             for (all, new) in rows.iter_mut().zip(new) {
-                let known: HashSet<i64> = all.iter().map(|r| r.id).collect();
+                let known: HashSet<u32> = all.iter().map(|r| r.id).collect();
                 all.extend(new.into_iter().filter(|r| !known.contains(&r.id)));
             }
             paths.extend(more);
         }
-        let reached = |key: &str| texts.get(key).into_iter().flatten().map(|&i| &paths[i]);
+        let reached = |key: &str| texts.paths(key).iter().map(|&i| &paths[i]);
 
         // Which words are reached with their word class confirmed by some dictionary.
-        let classes = |row: &Row| deinflector.conditions_of(&row.rules);
+        let classes = |row: &file::Term| deinflector.conditions_of(row.rules);
         let mut confirmed: HashSet<(&str, &str, &str)> = HashSet::new();
         for row in rows.iter().flatten() {
             let class = classes(row);
-            for key in [&row.expression, &row.reading] {
-                for path in reached(key) {
-                    if path.form.conditions & class != 0 {
-                        confirmed.insert((&row.expression, reading_of(row), key));
-                    }
+            for key in [row.expression, row.reading] {
+                if reached(key).any(|path| path.form.conditions & class != 0) {
+                    confirmed.insert((row.expression, reading_of(row), key));
                 }
             }
         }
 
-        let mut words: HashMap<(String, String), (Match, Vec<(usize, Row)>)> = HashMap::new();
-        let mut order: Vec<(String, String)> = Vec::new();
+        struct Word<'a> {
+            expression: &'a str,
+            reading: &'a str,
+            best: Match,
+            rows: Vec<(usize, file::Term<'a>)>,
+        }
+        let mut words: Vec<Word> = Vec::new();
+        let mut known: HashMap<(&str, &str), usize> = HashMap::new();
         for (d, row) in rows.iter().enumerate().flat_map(|(d, rows)| rows.iter().map(move |r| (d, r))) {
             let class = classes(row);
             let mut best: Option<Match> = None;
-            for key in [&row.expression, &row.reading] {
+            for key in [row.expression, row.reading] {
                 for path in reached(key) {
                     // Dictionaries without word classes cannot reject a wrong conjugation themselves,
                     // so another dictionary has to know the word, or none of its entries has a class.
@@ -289,8 +328,8 @@ impl Library {
                         || path.form.conditions & class != 0
                         || (class == 0
                             && row.rules.is_empty()
-                            && (confirmed.contains(&(&row.expression, reading_of(row), key)) || !dictionaries[d].info.has_rules));
-                    let steps = path.steps() + (!path.said.is_empty() && lesser.contains(key.as_str())) as usize;
+                            && (confirmed.contains(&(row.expression, reading_of(row), key)) || !dictionaries[d].info.has_rules));
+                    let steps = path.steps() + (!path.said.is_empty() && lesser.contains(key)) as usize;
                     let better = best.as_ref().is_none_or(|b| (path.place.weight, Reverse(steps)) > (b.place.weight, Reverse(b.steps)));
                     if fits && better {
                         let rules = deinflector.explain(&path.form).into_iter().map(String::from);
@@ -298,21 +337,21 @@ impl Library {
                     }
                 }
             }
-            let Some(found) = best else { continue };
-            let key = (row.expression.clone(), reading_of(row).to_string());
-            let entry = words.entry(key.clone()).or_insert_with(|| {
-                order.push(key);
-                (Match { place: Place { start: at, length: 0, weight: 0 }, steps: usize::MAX, conjugation: Vec::new() }, Vec::new())
-            });
-            if (found.place.weight, Reverse(found.steps)) > (entry.0.place.weight, Reverse(entry.0.steps)) {
-                entry.0 = found;
+            let Some(best) = best else { continue };
+            let (expression, reading) = (row.expression, reading_of(row));
+            let place = *known.entry((expression, reading)).or_insert(words.len());
+            if place == words.len() {
+                words.push(Word { expression, reading, best, rows: Vec::new() });
+            } else if (best.place.weight, Reverse(best.steps)) > (words[place].best.place.weight, Reverse(words[place].best.steps)) {
+                words[place].best = best;
             }
-            entry.1.push((d, row.copy()));
+            words[place].rows.push((d, *row));
         }
 
         // A dictionary that repeats a kana-only entry for a word written with kanji is folded into it.
-        struct Candidate {
+        struct Candidate<'a> {
             term: Term,
+            rows: Vec<(usize, file::Term<'a>)>,
             weight: usize,
             steps: usize,
             score: f64,
@@ -325,17 +364,15 @@ impl Library {
             size: usize,
         }
         let mut terms: Vec<Candidate> = Vec::new();
-        for key in order {
-            let Some((found, rows)) = words.remove(&key) else { continue };
-            let (expression, reading) = key;
+        for Word { expression, reading, best: found, rows } in words {
             let Place { start, length, weight } = found.place;
             let matched: String = line[start..].iter().filter(|c| **c != '\n').take(length).collect();
             let score = rows.iter().map(|(_, r)| r.score).fold(f64::MIN, f64::max);
-            let old = |r: &Row| r.tags.split(' ').any(|t| matches!(t, "obs" | "arch" | "dated" | "rare"));
+            let old = |r: &file::Term| r.tags.split(' ').any(|t| matches!(t, "obs" | "arch" | "dated" | "rare"));
             let size = match language {
                 Language::Japanese => 0,
-                Language::Chinese => rows.iter().map(|(d, r)| meanings(&dictionaries[*d], r, &expression, &reading)).sum(),
-                _ => rows.iter().map(|(_, r)| r.glossary.len() / if old(r) { 4 } else { 1 }).sum(),
+                Language::Chinese => rows.iter().map(|(d, r)| meanings(&dictionaries[*d], r, expression, reading)).sum(),
+                _ => rows.iter().map(|(_, r)| r.glossary.length as usize / if old(r) { 4 } else { 1 }).sum(),
             };
             let small = language.spaced() && rows.iter().any(|(_, r)| r.tags.split(' ').any(|t| matches!(t, "prep" | "pron" | "artic" | "article" | "det" | "conj" | "ptcl")));
             let exact = expression == matched
@@ -345,38 +382,24 @@ impl Library {
                     _ => found.steps > 0 && matched.starts_with(expression.chars().next().unwrap_or(' ')),
                 };
             let term = Term {
-                reading: if reading == expression { String::new() } else { reading },
+                reading: if reading == expression { String::new() } else { reading.into() },
+                expression: expression.into(),
                 start,
                 length,
                 conjugation: found.conjugation,
                 tags: Vec::new(),
                 frequencies: Vec::new(),
                 pitches: Vec::new(),
-                definitions: rows
-                    .into_iter()
-                    .map(|(d, r)| Definition {
-                        dictionary: dictionaries[d].key().into(),
-                        id: r.id,
-                        title: dictionaries[d].title().into(),
-                        tags: tag_names(&r.tags),
-                        rules: r.rules,
-                        score: r.score,
-                        collapsed: false,
-                        on_card: true,
-                        html: Vec::new(),
-                        glossary: dictionaries[d].unpack(&r.glossary).unwrap_or(Value::Null),
-                    })
-                    .collect(),
-                expression,
+                definitions: Vec::new(),
             };
             // "habe" is hardly the noun Habe.
             let capital = language.spaced() && term.expression.starts_with(char::is_uppercase) && matched.starts_with(char::is_lowercase);
-            terms.push(Candidate { term, weight, steps: found.steps + if capital { 2 } else { 0 }, score, exact, small, ahead: false, size });
+            terms.push(Candidate { term, rows, weight, steps: found.steps + if capital { 2 } else { 0 }, score, exact, small, ahead: false, size });
         }
         if language.spaced() {
             // In the middle of a German sentence, a capital says that it is the noun.
             let noun = language == Language::German && !sentence_start;
-            let says = |t: &Candidate| t.term.definitions.iter().any(|d| !d.glossary.as_array().is_some_and(|g| g.iter().all(Value::is_array)));
+            let says = |t: &Candidate| t.rows.iter().any(|(_, r)| r.says);
             let written: Vec<(usize, usize, bool)> =
                 terms.iter().filter(|t| t.steps == 0 && says(t) && !(noun && t.term.expression.starts_with(char::is_uppercase))).map(|t| (t.weight, t.size, t.small)).collect();
             for t in terms.iter_mut().filter(|t| t.steps == 1) {
@@ -386,7 +409,10 @@ impl Library {
         }
 
         let frequency_name = config.dictionaries.sort_by_frequency.trim();
-        self.add_frequencies(&mut terms.iter_mut().map(|t| &mut t.term).collect::<Vec<_>>(), &dictionaries)?;
+        expect(&dictionaries, Kind::Meta, &terms.iter().map(|t| hash(t.term.expression.as_bytes())).collect::<Vec<_>>());
+        for t in &mut terms {
+            add_frequencies(&mut t.term, &dictionaries);
+        }
         let ranked_by = match frequency_name {
             "" => None,
             // The first frequency dictionary where a smaller number means a more common word.
@@ -421,164 +447,21 @@ impl Library {
                 .then(b.size.cmp(&a.size))
                 .then(b.term.expression.chars().count().cmp(&a.term.expression.chars().count()))
         });
-        let mut terms: Vec<Term> = terms.into_iter().map(|t| t.term).collect();
         // Entries that only have pointers to other entries say nothing.
-        for term in &mut terms {
-            term.definitions.retain(|d| d.glossary.as_array().is_some_and(|items| items.iter().any(|i| !i.is_array())));
+        for t in &mut terms {
+            t.rows.retain(|(_, r)| r.says);
         }
-        terms.retain(|t| !t.definitions.is_empty());
+        terms.retain(|t| !t.rows.is_empty());
         terms.truncate(config.search.max_results.clamp(1, 200));
-
-        self.describe(&mut terms, config, &dictionaries, base)?;
+        for (i, d) in dictionaries.iter().enumerate() {
+            d.file.expect_texts(terms.iter().flat_map(|t| &t.rows).filter(|r| r.0 == i).map(|r| r.1.glossary));
+        }
+        let terms = file::in_order(4, terms.len(), |i| describe(terms[i].term.clone(), &terms[i].rows, config, &dictionaries, base));
         let kanji = match line[at] {
-            c if config.search.kanji && text::is_kanji(c) => self.kanji(c, &dictionaries)?,
+            c if config.search.kanji && text::is_kanji(c) => find_kanji(c, &dictionaries),
             _ => None,
         };
         Ok(Found { terms, kanji })
-    }
-
-    /// Definitions as HTML, names of the tags, folding.
-    fn describe(&self, terms: &mut [Term], config: &Config, dictionaries: &[Arc<Dictionary>], base: &str) -> Result<()> {
-        use super::store::matches;
-        let c = &config.dictionaries;
-        for term in terms {
-            let mut term_tags: Vec<Tag> = Vec::new();
-            for definition in &mut term.definitions {
-                let Some(d) = dictionaries.iter().find(|d| d.key() == definition.dictionary) else { continue };
-                d.with(|db| {
-                    for tag in &mut definition.tags {
-                        fill_tag(db, tag)?;
-                    }
-                    let own: String = db.prepare_cached("SELECT term_tags FROM term WHERE id = ?")?.query_row([definition.id], |r| r.get(0))?;
-                    for mut tag in tag_names(&own) {
-                        fill_tag(db, &mut tag)?;
-                        if !term_tags.iter().any(|t| t.name == tag.name) {
-                            term_tags.push(tag);
-                        }
-                    }
-                    Ok(())
-                })?;
-                definition.tags.sort_by(|a, b| a.order.total_cmp(&b.order));
-                definition.collapsed = c.collapsed.iter().any(|n| matches(d.title(), n));
-                definition.on_card = !c.not_on_cards.iter().any(|n| matches(d.title(), n));
-                definition.html = glossary::render(&definition.glossary, &mut Links(base, d.key()));
-            }
-            term_tags.sort_by(|a, b| a.order.total_cmp(&b.order));
-            term.tags = term_tags;
-        }
-        Ok(())
-    }
-
-    /// Frequencies and pitch accents for these words.
-    fn add_frequencies(&self, terms: &mut [&mut Term], dictionaries: &[Arc<Dictionary>]) -> Result<()> {
-        let mut wanted: Vec<String> = terms.iter().map(|t| t.expression.clone()).collect();
-        wanted.sort_unstable();
-        wanted.dedup();
-        let found = across(dictionaries, |d| {
-            if d.info.meta == 0 {
-                return Ok(Vec::new());
-            }
-            d.with(|c| {
-                let mut statement = c.prepare_cached("SELECT mode, data FROM term_meta WHERE expression = ? ORDER BY id")?;
-                let mut out: Vec<(String, String, Value)> = Vec::new();
-                for word in &wanted {
-                    for row in statement.query_map([word], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
-                        let (mode, data) = row?;
-                        out.push((word.clone(), mode, serde_json::from_str(&data).unwrap_or(Value::Null)));
-                    }
-                }
-                Ok(out)
-            })
-        });
-        for term in terms {
-            let reading = if term.reading.is_empty() { term.expression.clone() } else { term.reading.clone() };
-            for (d, rows) in dictionaries.iter().zip(&found) {
-                let title = d.title();
-                let mut accents: Vec<Accent> = Vec::new();
-                for (_, mode, data) in rows.iter().filter(|r| r.0 == term.expression) {
-                    let own = data.get("reading").and_then(Value::as_str);
-                    if own.is_some_and(|r| !r.is_empty() && text::hiragana(r) != text::hiragana(&reading)) {
-                        continue;
-                    }
-                    match mode.as_str() {
-                        "freq" => {
-                            let value = if own.is_some() { data.get("frequency").unwrap_or(&Value::Null) } else { data };
-                            if let Some((text, value)) = frequency(value)
-                                && !term.frequencies.iter().any(|f| f.title == title && f.text == text)
-                            {
-                                term.frequencies.push(Frequency { title: title.into(), text, value });
-                            }
-                        }
-                        "pitch" => {
-                            for p in data.get("pitches").and_then(Value::as_array).into_iter().flatten() {
-                                let Some(position) = downstep(&p["position"]) else { continue };
-                                if !accents.iter().any(|a| a.position == position) {
-                                    accents.push(Accent { position, nasal: numbers(&p["nasal"]), devoice: numbers(&p["devoice"]) });
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                if !accents.is_empty() {
-                    term.pitches.push(Pitch { title: title.into(), mora: text::mora(&reading), accents });
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub fn kanji(&self, character: char, dictionaries: &[Arc<Dictionary>]) -> Result<Option<Kanji>> {
-        let character = character.to_string();
-        let mut out = Kanji { character: character.clone(), frequencies: Vec::new(), entries: Vec::new() };
-        for d in dictionaries {
-            d.with(|c| {
-                if d.info.meta > 0 {
-                    let mut statement = c.prepare_cached("SELECT data FROM kanji_meta WHERE character = ? AND mode = 'freq' ORDER BY id")?;
-                    for data in statement.query_map([&character], |r| r.get::<_, String>(0))? {
-                        if let Some((text, value)) = frequency(&serde_json::from_str(&data?).unwrap_or(Value::Null)) {
-                            out.frequencies.push(Frequency { title: d.title().into(), text, value });
-                        }
-                    }
-                }
-                if d.info.kanji > 0 {
-                    let mut statement = c.prepare_cached("SELECT onyomi, kunyomi, tags, meanings, stats FROM kanji WHERE character = ? ORDER BY id")?;
-                    let rows = statement.query_map([&character], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
-                    })?;
-                    for row in rows {
-                        let (onyomi, kunyomi, tags, meanings, stats) = row?;
-                        let split = |s: &str| s.split_whitespace().map(String::from).collect();
-                        let mut tags = tag_names(&tags);
-                        for tag in &mut tags {
-                            fill_tag(c, tag)?;
-                        }
-                        tags.sort_by(|a, b| a.order.total_cmp(&b.order));
-                        let meanings: Vec<Value> = serde_json::from_str(&meanings).unwrap_or_default();
-                        let stats: serde_json::Map<String, Value> = serde_json::from_str(&stats).unwrap_or_default();
-                        let mut stats: Vec<Tag> = stats
-                            .into_iter()
-                            .map(|(name, value)| Tag { value: Some(value.as_str().map_or(value.to_string(), String::from)), ..named(&name) })
-                            .collect();
-                        for stat in &mut stats {
-                            fill_tag(c, stat)?;
-                        }
-                        stats.sort_by(|a, b| a.order.total_cmp(&b.order));
-                        out.entries.push(KanjiEntry {
-                            title: d.title().into(),
-                            dictionary: d.key().into(),
-                            onyomi: split(&onyomi),
-                            kunyomi: split(&kunyomi),
-                            tags,
-                            meanings: meanings.iter().map(|m| m.as_str().map_or(m.to_string(), String::from)).collect(),
-                            stats,
-                        });
-                    }
-                }
-                Ok(())
-            })?;
-        }
-        Ok((!out.entries.is_empty()).then_some(out))
     }
 
     /// Readings for the kanji of a sentence, from the longest words that match.
@@ -636,21 +519,6 @@ fn break_or_push(chars: &[char], position: &mut usize, size: usize, ruby: &text:
             plain(*c, out);
         }
         *position += size;
-    }
-}
-
-impl Row {
-    fn copy(&self) -> Row {
-        Row {
-            id: self.id,
-            expression: String::new(),
-            reading: String::new(),
-            tags: self.tags.clone(),
-            rules: self.rules.clone(),
-            score: self.score,
-            glossary: self.glossary.clone(),
-            term_tags: self.term_tags.clone(),
-        }
     }
 }
 
@@ -715,23 +583,27 @@ fn pieces(line: &[char], at: usize, language: Language, paths: &mut Vec<Path>, r
 }
 
 /// Adds the words that the forms in these rows point to.
-fn follow(d: &Dictionary, rows: &[Row], texts: &HashMap<String, Vec<usize>>, paths: &[Path], rests: &[Rest], language: Language, more: &mut Vec<Path>, lesser: &mut HashSet<String>) {
-    let points = |row: &Row| -> Option<Vec<(String, String)>> {
-        let glossary = d.unpack(&row.glossary).ok()?;
-        let items = glossary.as_array().filter(|items| !items.is_empty())?;
-        let mut all: Vec<_> =
-            items.iter().map(|i| Some((i.get(0)?.as_str()?.to_string(), i.get(1)?.get(0).and_then(Value::as_str).unwrap_or_default().to_string()))).collect::<Option<_>>()?;
+#[allow(clippy::too_many_arguments)]
+fn follow(d: &Dictionary, rows: &[file::Term], texts: &Texts, paths: &[Path], rests: &[Rest], language: Language, more: &mut Vec<Path>, lesser: &mut HashSet<String>) {
+    let points = |row: &file::Term| -> Option<Vec<(String, String)>> {
+        let glossary = d.glossary(row.glossary);
+        let glossary = Node::read(&glossary)?;
+        let one = |item: &Node| {
+            let (target, hows) = (item.list().first()?.text()?, item.list().get(1)?.list());
+            Some((target.to_string(), hows.first().and_then(Node::text).unwrap_or_default().to_string()))
+        };
+        let mut all: Vec<_> = glossary.list().iter().map(one).collect::<Option<_>>()?;
         // "mangé" can be other things, but it is hardly ever said for them. The first one of a word counts.
         all.sort_by_key(|(_, how)| !how.contains("participle"));
         Some(all)
     };
     // Tables of pronouns have all persons in them, and "sie" is no form of "ich".
     let closed: HashSet<&str> =
-        rows.iter().filter(|r| r.rules.split(' ').chain(r.tags.split(' ')).any(|c| matches!(c, "pron" | "article" | "artic" | "det"))).map(|r| r.expression.as_str()).collect();
-    let words: HashSet<&str> = rows.iter().filter(|r| r.tags != "non-lemma").map(|r| r.expression.as_str()).collect();
-    for row in rows.iter().filter(|r| (r.tags == "non-lemma" || r.rules.is_empty()) && !closed.contains(r.expression.as_str())) {
+        rows.iter().filter(|r| r.rules.split(' ').chain(r.tags.split(' ')).any(|c| matches!(c, "pron" | "article" | "artic" | "det"))).map(|r| r.expression).collect();
+    let words: HashSet<&str> = rows.iter().filter(|r| r.tags != "non-lemma").map(|r| r.expression).collect();
+    for row in rows.iter().filter(|r| !r.says && (r.tags == "non-lemma" || r.rules.is_empty()) && !closed.contains(r.expression)) {
         let Some(targets) = points(row) else { continue };
-        for path in texts.get(&row.expression).into_iter().flatten().map(|&i| &paths[i]) {
+        for path in texts.paths(row.expression).iter().map(|&i| &paths[i]) {
             // Some tables have every form point to all others: went to go, and to going, which points to go as well.
             if !path.said.is_empty() && targets.iter().any(|(t, _)| *t != path.form.text && paths.iter().any(|p| p.place == path.place && p.form.text == *t)) {
                 lesser.insert(path.form.text.clone());
@@ -753,7 +625,7 @@ fn follow(d: &Dictionary, rows: &[Row], texts: &HashMap<String, Vec<usize>>, pat
                     how => how,
                 };
                 // "pick" is also said for "pick 'em", but it is a word itself.
-                if (how == "alternative" || !path.said.is_empty()) && words.contains(row.expression.as_str()) {
+                if (how == "alternative" || !path.said.is_empty()) && words.contains(row.expression) {
                     continue;
                 }
                 add(path.place, target.clone(), how);
@@ -766,101 +638,164 @@ fn follow(d: &Dictionary, rows: &[Row], texts: &HashMap<String, Vec<usize>>, pat
 }
 
 /// How much an entry for Chinese says. A syllable without a tone is the usual particle: 了 is le before it is liǎo.
-fn meanings(d: &Dictionary, row: &Row, expression: &str, reading: &str) -> usize {
+fn meanings(d: &Dictionary, row: &file::Term, expression: &str, reading: &str) -> usize {
     let toned = reading.chars().any(|c| "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ".contains(c));
-    let glossary = d.unpack(&row.glossary).unwrap_or(Value::Null).to_string();
-    glossary.matches(r#""tag":"li""#).count().max(1) * if toned || expression.chars().count() > 1 { 1 } else { 4 }
+    fn items(node: &Node) -> usize {
+        let own = (node.get("tag").and_then(Node::text) == Some("li")) as usize;
+        own + node.list().iter().map(items).sum::<usize>() + node.object().iter().map(|(_, n)| items(n)).sum::<usize>()
+    }
+    let count = Node::read(&d.glossary(row.glossary)).map_or(0, |g| items(&g));
+    count.max(1) * if toned || expression.chars().count() > 1 { 1 } else { 4 }
 }
 
-fn reading_of(row: &Row) -> &str {
-    if row.reading.is_empty() { &row.expression } else { &row.reading }
+fn reading_of<'a>(row: &file::Term<'a>) -> &'a str {
+    if row.reading.is_empty() { row.expression } else { row.reading }
 }
 
-fn find_rows(connection: &Connection, wanted: &[&str]) -> Result<Vec<Row>> {
-    let mut out: Vec<Row> = Vec::new();
-    let mut seen: HashSet<i64> = HashSet::new();
-    for column in ["expression", "reading"] {
-        let mut statement = connection.prepare_cached(&format!(
-            "SELECT id, expression, reading, tags, rules, score, glossary, term_tags FROM term WHERE {column} = ?{}",
-            if column == "reading" { " AND reading != ''" } else { "" }
-        ))?;
-        for text in wanted {
-            let mut rows = statement.query([text])?;
-            while let Some(r) = rows.next()? {
-                let id = r.get(0)?;
-                if seen.insert(id) {
-                    out.push(Row {
-                        id,
-                        expression: r.get(1)?,
-                        reading: r.get(2)?,
-                        tags: r.get(3)?,
-                        rules: r.get(4)?,
-                        score: r.get(5)?,
-                        glossary: r.get(6)?,
-                        term_tags: r.get(7)?,
-                    });
-                }
-            }
+/// Has the disk read what the dictionaries have for these hashes, before it is needed.
+fn expect(dictionaries: &[Arc<Dictionary>], kind: Kind, hashes: &[u64]) {
+    for d in dictionaries {
+        d.file.expect_entries(kind, hashes);
+    }
+    for d in dictionaries {
+        d.file.expect_rows(kind, hashes);
+    }
+}
+
+/// The words of a dictionary for these texts, the ones with the best score first.
+fn find_rows<'a>(d: &'a Dictionary, wanted: &[(String, u64, Vec<usize>)]) -> Vec<file::Term<'a>> {
+    let mut out: Vec<file::Term> = Vec::new();
+    for (text, own, _) in wanted {
+        if d.file.may_have(Kind::Term, *own) {
+            out.extend(d.file.terms(text, *own));
         }
     }
-    out.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
-    Ok(out)
+    // One is found twice when both its spelling and its reading are among them.
+    out.sort_unstable_by_key(|t| t.id);
+    out.dedup_by_key(|t| t.id);
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    out
 }
 
-/// Runs the same question on every dictionary at once. One that fails gives nothing.
-fn across<T: Send + Default>(dictionaries: &[Arc<Dictionary>], ask: impl Fn(&Dictionary) -> Result<T> + Sync) -> Vec<T> {
-    let ask = &ask;
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = dictionaries
-            .iter()
-            .map(|d| {
-                scope.spawn(move || {
-                    ask(d).unwrap_or_else(|e| {
-                        crate::log!("{}: {e:#}", d.title());
-                        T::default()
-                    })
-                })
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
-    })
-}
-
-fn named(name: &str) -> Tag {
-    Tag { name: name.into(), category: String::new(), notes: String::new(), value: None, order: 0.0 }
-}
-
-fn tag_names(list: &str) -> Vec<Tag> {
-    list.split_whitespace().map(named).collect()
-}
-
-fn fill_tag(connection: &Connection, tag: &mut Tag) -> Result<()> {
-    let found = connection
-        .prepare_cached("SELECT category, notes, ord FROM tag WHERE name = ?")?
-        .query_row([&tag.name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .optional()?;
-    if let Some((category, notes, order)) = found {
-        (tag.category, tag.notes, tag.order) = (category, notes, order);
+/// Adds what the dictionaries say about a word: definitions as HTML, the names of its tags, and which of them are folded.
+fn describe(mut term: Term, rows: &[(usize, file::Term)], config: &Config, dictionaries: &[Arc<Dictionary>], base: &str) -> Term {
+    use super::store::matches;
+    let c = &config.dictionaries;
+    for (d, row) in rows {
+        let d = &dictionaries[*d];
+        for name in row.term_tags.split_whitespace() {
+            if !term.tags.iter().any(|t| t.name == name) {
+                term.tags.push(d.tag(name));
+            }
+        }
+        let mut tags: Vec<Tag> = row.tags.split_whitespace().map(|name| d.tag(name)).collect();
+        tags.sort_by(|a, b| a.order.total_cmp(&b.order));
+        let glossary = d.glossary(row.glossary);
+        term.definitions.push(Definition {
+            dictionary: d.key().into(),
+            id: row.id,
+            title: d.title().into(),
+            tags,
+            rules: row.rules.into(),
+            score: row.score,
+            collapsed: c.collapsed.iter().any(|n| matches(d.title(), n)),
+            on_card: !c.not_on_cards.iter().any(|n| matches(d.title(), n)),
+            html: glossary::render(&glossary, &mut Links(base, d.key())),
+            glossary,
+        });
     }
-    Ok(())
+    term.tags.sort_by(|a, b| a.order.total_cmp(&b.order));
+    term
+}
+
+/// Frequencies and pitch accents of a word.
+fn add_frequencies(term: &mut Term, dictionaries: &[Arc<Dictionary>]) {
+    let reading = text::hiragana(if term.reading.is_empty() { &term.expression } else { &term.reading });
+    for d in dictionaries.iter().filter(|d| d.info.meta > 0) {
+        let mut accents: Vec<Accent> = Vec::new();
+        for (mode, data) in d.file.meta(Kind::Meta, &term.expression) {
+            let Some(data) = Node::read(data) else { continue };
+            let own = data.get("reading").and_then(Node::text);
+            if own.is_some_and(|r| !r.is_empty() && text::hiragana(r) != reading) {
+                continue;
+            }
+            match mode {
+                "freq" => {
+                    let value = if own.is_some() { data.get("frequency") } else { Some(&data) };
+                    if let Some((text, value)) = value.and_then(frequency)
+                        && !term.frequencies.iter().any(|f| f.title == d.title() && f.text == text)
+                    {
+                        term.frequencies.push(Frequency { title: d.title().into(), text, value });
+                    }
+                }
+                "pitch" => {
+                    for p in data.get("pitches").map_or(&[][..], Node::list) {
+                        let Some(position) = p.get("position").and_then(downstep) else { continue };
+                        if !accents.iter().any(|a| a.position == position) {
+                            accents.push(Accent { position, nasal: numbers(p.get("nasal")), devoice: numbers(p.get("devoice")) });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !accents.is_empty() {
+            let mora = text::mora(if term.reading.is_empty() { &term.expression } else { &term.reading });
+            term.pitches.push(Pitch { title: d.title().into(), mora, accents });
+        }
+    }
+}
+
+fn find_kanji(character: char, dictionaries: &[Arc<Dictionary>]) -> Option<Kanji> {
+    let character = character.to_string();
+    let mut out = Kanji { character: character.clone(), frequencies: Vec::new(), entries: Vec::new() };
+    for d in dictionaries {
+        for (_, data) in d.file.meta(Kind::KanjiMeta, &character).filter(|(mode, _)| *mode == "freq") {
+            if let Some((text, value)) = Node::read(data).as_ref().and_then(frequency) {
+                out.frequencies.push(Frequency { title: d.title().into(), text, value });
+            }
+        }
+        for [onyomi, kunyomi, tags, meanings, stats] in d.file.kanji(&character) {
+            let split = |s: &str| s.split_whitespace().map(String::from).collect();
+            let mut tags: Vec<Tag> = tags.split_whitespace().map(|name| d.tag(name)).collect();
+            tags.sort_by(|a, b| a.order.total_cmp(&b.order));
+            let meanings: Vec<Value> = serde_json::from_str(meanings).unwrap_or_default();
+            let stats: serde_json::Map<String, Value> = serde_json::from_str(stats).unwrap_or_default();
+            let mut stats: Vec<Tag> =
+                stats.into_iter().map(|(name, value)| Tag { value: Some(value.as_str().map_or(value.to_string(), String::from)), ..d.tag(&name) }).collect();
+            stats.sort_by(|a, b| a.order.total_cmp(&b.order));
+            out.entries.push(KanjiEntry {
+                title: d.title().into(),
+                dictionary: d.key().into(),
+                onyomi: split(onyomi),
+                kunyomi: split(kunyomi),
+                tags,
+                meanings: meanings.iter().map(|m| m.as_str().map_or(m.to_string(), String::from)).collect(),
+                stats,
+            });
+        }
+    }
+    (!out.entries.is_empty()).then_some(out)
+}
+
+impl Tag {
+    pub fn named(name: &str) -> Tag {
+        Tag { name: name.into(), category: String::new(), notes: String::new(), value: None, order: 0.0 }
+    }
 }
 
 /// The text to show and the number behind it.
-fn frequency(value: &Value) -> Option<(String, Option<f64>)> {
-    match value {
-        Value::Number(n) => Some((n.to_string(), n.as_f64())),
-        Value::String(s) => Some((s.clone(), leading_number(s))),
-        Value::Object(o) => {
-            let number = o.get("value").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(leading_number)));
-            let text = match o.get("displayValue") {
-                Some(Value::String(s)) => s.clone(),
-                Some(Value::Number(n)) => n.to_string(),
-                _ => o.get("value").map(|v| v.as_str().map_or(v.to_string(), String::from))?,
-            };
-            Some((text, number))
-        }
+fn frequency(value: &Node) -> Option<(String, Option<f64>)> {
+    let one = |value: &Node| match value {
+        Node::Number(n) => Some((n.to_string(), Some(*n))),
+        Node::Text(s) => Some((s.to_string(), leading_number(s))),
         _ => None,
-    }
+    };
+    let Some(inner) = value.get("value") else { return one(value) };
+    let shown = value.get("displayValue").and_then(one);
+    let own = one(inner);
+    let number = own.as_ref().and_then(|o| o.1);
+    Some((shown.or(own)?.0, number))
 }
 
 /// The number a frequency starts with. Stars count too: ★★★ is 60 of 100.
@@ -874,20 +809,17 @@ pub fn leading_number(text: &str) -> Option<f64> {
 }
 
 /// Position of the pitch drop. Newer dictionaries write the pattern out: "LHHL".
-fn downstep(position: &Value) -> Option<usize> {
-    if let Some(n) = position.as_u64() {
+fn downstep(position: &Node) -> Option<usize> {
+    if let Some(n) = position.number() {
         return Some(n as usize);
     }
-    let pattern: Vec<char> = position.as_str()?.chars().collect();
+    let pattern: Vec<char> = position.text()?.chars().collect();
     Some(pattern.windows(2).position(|w| w == ['H', 'L']).map_or(0, |i| i + 1))
 }
 
-fn numbers(value: &Value) -> Vec<usize> {
-    match value {
-        Value::Number(n) => n.as_u64().map(|n| n as usize).into_iter().collect(),
-        Value::Array(a) => a.iter().filter_map(Value::as_u64).map(|n| n as usize).collect(),
-        _ => Vec::new(),
-    }
+fn numbers(value: Option<&Node>) -> Vec<usize> {
+    let Some(value) = value else { return Vec::new() };
+    value.number().into_iter().chain(value.list().iter().filter_map(Node::number)).map(|n| n as usize).collect()
 }
 
 #[cfg(test)]
@@ -991,7 +923,48 @@ mod tests {
         std::fs::remove_dir_all(folder).unwrap();
     }
 
-    /// `NUVIGO_LOOK="de|Er ging gestern aus.|ging" cargo test look_around -- --nocapture --ignored`, with the .db files of
+    /// How long a lookup takes: every place of the sentences in the file `NUVIGO_SENTENCES`, each line `language|sentence`,
+    /// with the dictionaries of `NUVIGO_DICTIONARIES`. Only an optimised build says something:
+    /// `cargo test --release how_fast -- --nocapture --ignored`. All that was found goes into the file `NUVIGO_DUMP`, to
+    /// compare it with that of another version.
+    #[test]
+    #[ignore = "needs dictionaries"]
+    fn how_fast() {
+        use std::io::Write;
+        use std::time::Instant;
+        let start = Instant::now();
+        let library = Library::default();
+        library.replace(store::open_all(File::new(&std::env::var("NUVIGO_DICTIONARIES").unwrap())));
+        println!("{} dictionaries opened in {:?}", library.all().len(), start.elapsed());
+        let text = std::fs::read_to_string(std::env::var("NUVIGO_SENTENCES").unwrap()).unwrap();
+        let mut dump = std::env::var("NUVIGO_DUMP").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
+        for round in ["first", "again"] {
+            let (mut times, mut terms, mut size) = (Vec::new(), 0, 0);
+            for (code, line) in text.lines().filter_map(|l| l.split_once('|')) {
+                let mut config = Config::default();
+                config.search.language = Language::of(code).unwrap();
+                for (at, _) in line.chars().enumerate().filter(|(_, c)| c.is_alphanumeric()) {
+                    let start = Instant::now();
+                    let found = library.search_at(line, at, &config, "").unwrap();
+                    size += serde_json::to_string(&found).unwrap().len();
+                    times.push(start.elapsed().as_micros());
+                    terms += found.terms.len();
+                    let Some(dump) = &mut dump else { continue };
+                    let mut found = serde_json::to_value(found).unwrap();
+                    for definition in found["terms"].as_array_mut().unwrap().iter_mut().flat_map(|t| t["definitions"].as_array_mut().unwrap()) {
+                        definition.as_object_mut().unwrap().remove("id");
+                    }
+                    writeln!(dump, "{code}|{line}|{at}|{found}").unwrap();
+                }
+            }
+            dump = None;
+            times.sort_unstable();
+            let at = |share: usize| times[times.len() * share / 100];
+            println!("{round}: {} lookups, half within {} µs, 95 % within {} µs, slowest {} µs; {terms} terms, {} KB each", times.len(), at(50), at(95), times[times.len() - 1], size / times.len() / 1000);
+        }
+    }
+
+    /// `NUVIGO_LOOK="de|Er ging gestern aus.|ging" cargo test look_around -- --nocapture --ignored`, with the dictionaries of
     /// `NUVIGO_DICTIONARIES`. Several lines are possible.
     #[test]
     #[ignore = "needs dictionaries"]

@@ -127,7 +127,7 @@ jobs:
           key: ${{ matrix.file }}-${{ hashFiles('Cargo.lock') }}
           # A new version of this program changes the file too, but little of what is built.
           restore-keys: ${{ matrix.file }}-
-      - run: cargo test --locked
+      - run: cargo test --locked --workspace
       - run: cargo build --locked
       - run: cargo build --locked --release
       - name: Name the files

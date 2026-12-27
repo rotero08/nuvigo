@@ -1,6 +1,6 @@
 //! Turns Yomitan definitions (text, images, structured content) into HTML, for the popup and for cards.
 
-use serde_json::Value;
+use nuvigo_dict::json::Node;
 
 /// Decides the address of an image. The popup and a card need different ones.
 pub trait Media {
@@ -10,42 +10,46 @@ pub trait Media {
 /// For text, and for attributes in double quotes. Apostrophes stay, so words on cards can be found.
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 8);
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
-        }
-    }
+    escape_into(text, &mut out);
     out
 }
 
-/// One piece of HTML per definition. Deinflection pointers ([word, [rules]]) are not definitions.
-pub fn render(glossary: &Value, media: &mut dyn Media) -> Vec<String> {
-    let Some(items) = glossary.as_array() else { return Vec::new() };
-    items
-        .iter()
-        .filter_map(|item| {
-            let mut out = String::new();
-            match item {
-                Value::String(s) => text(s, &mut out),
-                Value::Object(o) => match o.get("type").and_then(Value::as_str) {
-                    Some("text") => text(o.get("text")?.as_str()?, &mut out),
-                    Some("image") => image(item, media, &mut out),
-                    Some("structured-content") => {
-                        out.push_str("<span class=\"structured-content\">");
-                        node(o.get("content")?, media, &mut out);
-                        out.push_str("</span>");
-                    }
-                    _ => return None,
-                },
-                _ => return None,
+fn escape_into(text: &str, out: &mut String) {
+    let mut from = 0;
+    for (at, c) in text.bytes().enumerate() {
+        let name = match c {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            _ => continue,
+        };
+        out.push_str(&text[from..at]);
+        out.push_str(name);
+        from = at + 1;
+    }
+    out.push_str(&text[from..]);
+}
+
+/// One piece of HTML per definition. Deinflection pointers ([word, [rules]]) are not definitions. `glossary` is JSON.
+pub fn render(glossary: &str, media: &mut dyn Media) -> Vec<String> {
+    let Some(glossary) = Node::read(glossary) else { return Vec::new() };
+    let one = |item: &Node| {
+        let mut out = String::new();
+        match (item, item.get("type").and_then(Node::text)) {
+            (Node::Text(s), _) => text(s, &mut out),
+            (_, Some("text")) => text(item.get("text")?.text()?, &mut out),
+            (_, Some("image")) => image(item, media, &mut out),
+            (_, Some("structured-content")) => {
+                out.push_str("<span class=\"structured-content\">");
+                node(item.get("content")?, media, &mut out);
+                out.push_str("</span>");
             }
-            (!out.is_empty()).then_some(out)
-        })
-        .collect()
+            _ => return None,
+        }
+        (!out.is_empty()).then_some(out)
+    };
+    glossary.list().iter().filter_map(one).collect()
 }
 
 fn text(s: &str, out: &mut String) {
@@ -53,16 +57,16 @@ fn text(s: &str, out: &mut String) {
         if i > 0 {
             out.push_str("<br>");
         }
-        out.push_str(&escape(line));
+        escape_into(line, out);
     }
 }
 
-fn node(value: &Value, media: &mut dyn Media, out: &mut String) {
+fn node(value: &Node, media: &mut dyn Media, out: &mut String) {
     match value {
-        Value::String(s) => text(s, out),
-        Value::Array(items) => items.iter().for_each(|i| node(i, media, out)),
-        Value::Object(o) => {
-            let Some(tag) = o.get("tag").and_then(Value::as_str) else { return };
+        Node::Text(s) => text(s, out),
+        Node::List(items) => items.iter().for_each(|i| node(i, media, out)),
+        Node::Object(_) => {
+            let Some(tag) = value.get("tag").and_then(Node::text) else { return };
             match tag {
                 "br" => out.push_str("<br>"),
                 "img" => image(value, media, out),
@@ -71,18 +75,20 @@ fn node(value: &Value, media: &mut dyn Media, out: &mut String) {
                 | "summary" => {
                     out.push('<');
                     out.push_str(tag);
-                    attribute(out, "class", &format!("gloss-sc-{tag}"));
+                    out.push_str(" class=\"gloss-sc-");
+                    out.push_str(tag);
+                    out.push('"');
                     common(value, out);
                     for (name, key) in [("colspan", "colSpan"), ("rowspan", "rowSpan")] {
-                        if let Some(n) = o.get(key).and_then(Value::as_u64) {
-                            attribute(out, name, &n.to_string());
+                        if let Some(n) = value.get(key).and_then(Node::number) {
+                            attribute(out, name, &(n as u64).to_string());
                         }
                     }
-                    if o.get("open").and_then(Value::as_bool) == Some(true) {
+                    if value.get("open") == Some(&Node::Bool(true)) {
                         out.push_str(" open");
                     }
                     out.push('>');
-                    if let Some(content) = o.get("content") {
+                    if let Some(content) = value.get("content") {
                         node(content, media, out);
                     }
                     out.push_str("</");
@@ -90,7 +96,7 @@ fn node(value: &Value, media: &mut dyn Media, out: &mut String) {
                     out.push('>');
                 }
                 _ => {
-                    if let Some(content) = o.get("content") {
+                    if let Some(content) = value.get("content") {
                         node(content, media, out);
                     }
                 }
@@ -104,21 +110,19 @@ fn attribute(out: &mut String, name: &str, value: &str) {
     out.push(' ');
     out.push_str(name);
     out.push_str("=\"");
-    out.push_str(&escape(value));
+    escape_into(value, out);
     out.push('"');
 }
 
-fn common(value: &Value, out: &mut String) {
+fn common(value: &Node, out: &mut String) {
     for name in ["lang", "title"] {
-        if let Some(s) = value.get(name).and_then(Value::as_str) {
+        if let Some(s) = value.get(name).and_then(Node::text) {
             attribute(out, name, s);
         }
     }
-    if let Some(data) = value.get("data").and_then(Value::as_object) {
-        for (key, v) in data {
-            if let Some(name) = data_name(key) {
-                attribute(out, &name, v.as_str().unwrap_or_default());
-            }
+    for (key, v) in value.get("data").map_or(&[][..], Node::object) {
+        if let Some(name) = data_name(key) {
+            attribute(out, &name, v.text().unwrap_or_default());
         }
     }
     if let Some(style) = value.get("style") {
@@ -180,19 +184,18 @@ const STYLES: &[&str] = &[
     "wordBreak",
 ];
 
-fn style_text(style: &Value) -> String {
-    let Some(style) = style.as_object() else { return String::new() };
+fn style_text(style: &Node) -> String {
     let mut out = String::new();
-    for (key, value) in style {
-        if !STYLES.contains(&key.as_str()) {
+    for (key, value) in style.object() {
+        if !STYLES.contains(&&**key) {
             continue;
         }
         let value = match value {
-            Value::String(s) => s.clone(),
+            Node::Text(s) => s.to_string(),
             // Yomitan reads bare margin numbers as em.
-            Value::Number(n) if key.starts_with("margin") => format!("{n}em"),
-            Value::Number(n) => n.to_string(),
-            Value::Array(items) => items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+            Node::Number(n) if key.starts_with("margin") => format!("{n}em"),
+            Node::Number(n) => n.to_string(),
+            Node::List(items) => items.iter().filter_map(Node::text).collect::<Vec<_>>().join(" "),
             _ => continue,
         };
         let lower = value.to_ascii_lowercase();
@@ -212,8 +215,8 @@ fn style_text(style: &Value) -> String {
     out
 }
 
-fn link(value: &Value, media: &mut dyn Media, out: &mut String) {
-    let href = value.get("href").and_then(Value::as_str).unwrap_or_default();
+fn link(value: &Node, media: &mut dyn Media, out: &mut String) {
+    let href = value.get("href").and_then(Node::text).unwrap_or_default();
     let mut close = "</span>";
     if href.starts_with("http://") || href.starts_with("https://") {
         out.push_str("<a class=\"gloss-link\" target=\"_blank\" rel=\"noreferrer noopener\"");
@@ -241,16 +244,16 @@ fn query_of(href: &str) -> Option<String> {
     Some(percent_encoding::percent_decode_str(&value.replace('+', " ")).decode_utf8_lossy().into_owned())
 }
 
-fn image(value: &Value, media: &mut dyn Media, out: &mut String) {
-    let Some(path) = value.get("path").and_then(Value::as_str) else { return };
-    let alt = ["alt", "title", "description"].iter().find_map(|k| value.get(k).and_then(Value::as_str)).unwrap_or_default();
+fn image(value: &Node, media: &mut dyn Media, out: &mut String) {
+    let Some(path) = value.get("path").and_then(Node::text) else { return };
+    let alt = ["alt", "title", "description"].iter().find_map(|k| value.get(k).and_then(Node::text)).unwrap_or_default();
     let Some(source) = media.source(path) else {
         text(alt, out);
         return;
     };
-    let number = |key: &str| value.get(key).and_then(Value::as_f64).filter(|n| *n > 0.0);
+    let number = |key: &str| value.get(key).and_then(Node::number).filter(|n| *n > 0.0);
     let (width, height) = (number("width"), number("height"));
-    let units = if value.get("sizeUnits").and_then(Value::as_str) == Some("em") { "em" } else { "px" };
+    let units = if value.get("sizeUnits").and_then(Node::text) == Some("em") { "em" } else { "px" };
     let mut css = String::new();
     match (number("preferredWidth"), number("preferredHeight")) {
         (Some(w), _) => css += &format!("width:{w}{units};"),
@@ -265,21 +268,21 @@ fn image(value: &Value, media: &mut dyn Media, out: &mut String) {
         css += &format!("aspect-ratio:{w}/{h};");
     }
     for (key, name) in [("verticalAlign", "vertical-align"), ("border", "border"), ("borderRadius", "border-radius"), ("imageRendering", "image-rendering")] {
-        if let Some(v) = value.get(key).and_then(Value::as_str)
+        if let Some(v) = value.get(key).and_then(Node::text)
             && !v.contains([';', '{', '}', '<', '('])
         {
             css += &format!("{name}:{v};");
         }
     }
-    if value.get("pixelated").and_then(Value::as_bool) == Some(true) {
+    if value.get("pixelated") == Some(&Node::Bool(true)) {
         css += "image-rendering:pixelated;";
     }
-    let monochrome = value.get("appearance").and_then(Value::as_str) == Some("monochrome");
+    let monochrome = value.get("appearance").and_then(Node::text) == Some("monochrome");
     out.push_str("<img");
     attribute(out, "class", if monochrome { "gloss-image gloss-image-mono" } else { "gloss-image" });
     attribute(out, "src", &source);
     attribute(out, "alt", alt);
-    if let Some(title) = value.get("title").and_then(Value::as_str) {
+    if let Some(title) = value.get("title").and_then(Node::text) {
         attribute(out, "title", title);
     }
     css += "max-width:100%;height:auto;";
@@ -290,7 +293,7 @@ fn image(value: &Value, media: &mut dyn Media, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     struct Fixed;
     impl Media for Fixed {
@@ -300,7 +303,7 @@ mod tests {
     }
 
     fn html(value: Value) -> String {
-        render(&value, &mut Fixed).join("|")
+        render(&value.to_string(), &mut Fixed).join("|")
     }
 
     #[test]

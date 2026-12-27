@@ -12,7 +12,8 @@ language = "ja"             # the language you learn: "ja", "zh", "en", "fr", "d
                             # the subtitle in this language, whether it is the first or the second one
 method = "hover"            # "hover": rest the pointer on a word. "modifier": the same while holding the key below.
 modifier = "shift"          # "shift", "ctrl", "alt" or "super"
-delay = 200                 # milliseconds the pointer has to rest on a word
+delay = 200                 # milliseconds the pointer has to rest on a word, so that passing over one opens nothing.
+                            # While the key is held it does not have to rest.
 middle-click = false        # also look words up with the middle mouse button
 while-playing = false       # look words up during playback too. The video pauses when the popup opens.
 pause-on-hover = false      # pause when the pointer goes to the subtitle

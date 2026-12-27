@@ -263,7 +263,7 @@ impl Describe<'_> {
                     self.choice("search.modifier", "Key to hold down", &modifier_names())
                         .note("For words in the subtitles, and for words inside definitions if they are set to it.")
                         .only_if(held),
-                    self.number("search.delay", "Delay", 0.0, 2000.0, 50.0).unit("ms").slider().note("How long the pointer has to rest on a word."),
+                    self.number("search.delay", "Delay", 0.0, 2000.0, 50.0).unit("ms").slider().note("How long the pointer has to rest on a word. While the key is held, it does not have to."),
                     self.switch("search.middle-click", "Middle mouse button").note("A click with it looks a word up at once."),
                 ],
             )

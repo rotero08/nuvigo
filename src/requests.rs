@@ -31,7 +31,7 @@ pub async fn handle(app: &Arc<App>, command: &str, r: &Value) -> Result<Value> {
     let player = || app.player().context("nothing is playing");
     match command {
         "settings" => return Ok(crate::settings::handle(app, &r["request"]).await),
-        "search" => return search(app, r).await,
+        "shown" => drop(app.lookup(r["lookup"].as_u64().unwrap_or(0))),
         "check" => return check(app, r).await,
         "add" => return add(app, r).await,
         "browse" => return browse(app, r).await,
@@ -117,8 +117,9 @@ fn slot(app: &App, r: &Value) -> Slot {
 
 // ---- Lookups ----
 
-/// `{text, index, slot}` for a point in a subtitle, `{query}` for a typed or nested word.
-async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
+/// `{text, index, slot}` for a point in a subtitle, `{query}` for a typed or nested word. The pointer is resting there, so
+/// nothing else is done first.
+pub async fn search(app: &Arc<App>, r: &Value) -> Result<Arc<Lookup>> {
     let config = app.config();
     let typed = r["query"].as_str();
     let (sentence, at) = match typed {
@@ -138,11 +139,7 @@ async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
     })
     .await??;
 
-    let slot = slot(app, r);
-    if let Some(player) = app.player() {
-        player.time_line(&config, slot).await;
-    }
-    let mut moment = moment(app, slot);
+    let mut moment = moment(app, slot(app, r));
     match typed {
         None => {
             if moment.sentence != sentence {
@@ -158,10 +155,7 @@ async fn search(app: &Arc<App>, r: &Value) -> Result<Value> {
             moment.from = moment.at;
         }
     }
-    let lookup = app.remember(found, moment);
-    let mut answer = serde_json::to_value(&lookup.found)?;
-    answer["lookup"] = lookup.id.into();
-    Ok(answer)
+    Ok(app.remember(found, moment))
 }
 
 fn moment(app: &App, slot: Slot) -> Moment {
@@ -211,7 +205,7 @@ struct Request<'a> {
     term: Option<usize>,
     kana: bool,
     /// Ids of the ticked definitions, None for the defaults.
-    definitions: Option<Vec<(String, i64)>>,
+    definitions: Option<Vec<(String, u32)>>,
     selection: Vec<String>,
 }
 
@@ -274,6 +268,15 @@ fn without_captures(draft: &Draft) -> std::collections::BTreeMap<String, String>
 async fn check(app: &Arc<App>, r: &Value) -> Result<Value> {
     let (profile, settings) = profile(app)?;
     let lookup = app.lookup(r["lookup"].as_u64().unwrap_or(0)).context("this search is gone")?;
+    let moment = lookup.moment();
+    if let Some(player) = app.player() {
+        // A card can follow, and by then the video may be somewhere else.
+        let (app, lookup) = (app.clone(), lookup.clone());
+        tokio::spawn(async move {
+            player.time_line(&app.config(), moment.slot).await;
+            lookup.say_when(&player.line(moment.slot));
+        });
+    }
     let connection = Connection { http: &app.http, settings: &settings };
     let mut notes = Vec::new();
     let mut kinds: Vec<(Option<usize>, bool)> = Vec::new();
@@ -288,7 +291,7 @@ async fn check(app: &Arc<App>, r: &Value) -> Result<Value> {
     }
     for &(term, kana) in &kinds {
         let request = Request { lookup: &lookup, term, kana, definitions: None, selection: Vec::new() };
-        let (draft, model) = request.draft(app, &profile, &lookup.moment)?;
+        let (draft, model) = request.draft(app, &profile, &moment)?;
         let mut fields = without_captures(&draft);
         // Long definitions are not needed to find duplicates.
         for value in fields.values_mut().filter(|v| v.len() > 20_000) {
@@ -296,10 +299,10 @@ async fn check(app: &Arc<App>, r: &Value) -> Result<Value> {
         }
         notes.push(anki::note(&profile, &model, &fields, &[]));
     }
-    let (can, tags) = tokio::join!(connection.can_add(notes), connection.tags(&profile, &lookup.moment.show, &lookup.moment.episode));
+    let (can, tags) = tokio::join!(connection.can_add(notes), connection.tags(&profile, &moment.show, &moment.episode));
     let can = can?;
     // Where the user gives this show a name of its own.
-    let show = lookup.moment.show.trim();
+    let show = moment.show.trim();
     let naming = (!show.is_empty() && crate::tags::depend(&profile.tags)).then(|| crate::edit::name(&["anki", "shows", show]));
     let mut terms = vec![json!({"word": false, "kana": false}); lookup.found.terms.len()];
     let mut kanji = Value::Null;
@@ -324,7 +327,7 @@ async fn add(app: &Arc<App>, r: &Value) -> Result<Value> {
         definitions: serde_json::from_value(r["definitions"].clone()).ok(),
         selection: serde_json::from_value(r["selection"].clone()).unwrap_or_default(),
     };
-    let mut moment = lookup.moment.clone();
+    let mut moment = lookup.moment();
     with_context(player.as_ref(), &mut moment);
     if let Some(player) = &player {
         moment.position = player.mpv.get_f64("time-pos").await;
@@ -372,7 +375,7 @@ async fn add(app: &Arc<App>, r: &Value) -> Result<Value> {
     }
     for picture in &draft.pictures {
         let (worker, p) = (app.clone(), picture.clone());
-        let data = tokio::task::spawn_blocking(move || worker.library.by_key(&p.dictionary).and_then(|d| d.media(&p.path).ok().flatten())).await?;
+        let data = tokio::task::spawn_blocking(move || worker.library.by_key(&p.dictionary).and_then(|d| d.media(&p.path))).await?;
         if let Some(data) = data {
             connection.store(&picture.name, &data).await?;
         }
@@ -486,7 +489,7 @@ fn starter(app: &Arc<App>) -> Result<()> {
     crate::settings::jobs::free_dictionaries(app)?;
     let config = app.config();
     let offer = crate::dict::free::starter(config.search.language, &config.dictionaries.explained_in);
-    app.toast("info", &format!("Downloading {}. This takes a minute", offer.title));
+    app.toast("info", format!("Downloading {}", offer.title));
     Ok(())
 }
 

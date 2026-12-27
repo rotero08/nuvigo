@@ -15,6 +15,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -89,22 +90,33 @@ fn take(app: &Arc<App>, send: &tokio::sync::mpsc::UnboundedSender<Arc<str>>, req
     requests::note(app, request["cmd"].as_str().unwrap_or_default(), &request);
     let (app, send) = (app.clone(), send.clone());
     tokio::spawn(async move {
-        let command = request["cmd"].as_str().unwrap_or_default();
-        let answer = match requests::handle(&app, command, &request).await {
-            Ok(data) => json!({"type": "answer", "id": request["id"], "data": data}),
-            Err(e) => json!({"type": "answer", "id": request["id"], "error": format!("{e:#}")}),
+        let (id, command) = (&request["id"], request["cmd"].as_str().unwrap_or_default());
+        let answer = match command {
+            "search" => requests::search(&app, &request).await.map(|found| answer(id, &*found)),
+            _ => requests::handle(&app, command, &request).await.map(|data| answer(id, &data)),
         };
-        if !request["id"].is_null() {
-            let _ = send.send(answer.to_string().into());
-        } else if let Some(error) = answer["error"].as_str() {
-            app.toast("error", error);
+        match answer {
+            Ok(_) if id.is_null() => {}
+            Ok(answer) => drop(send.send(answer.into())),
+            Err(e) if id.is_null() => app.toast("error", format!("{e:#}")),
+            Err(e) => drop(send.send(json!({"type": "answer", "id": id, "error": format!("{e:#}")}).to_string().into())),
         }
     })
 }
 
+fn answer(id: &Value, data: &impl Serialize) -> String {
+    #[derive(Serialize)]
+    struct Answer<'a, T> {
+        r#type: &'a str,
+        id: &'a Value,
+        data: &'a T,
+    }
+    serde_json::to_string(&Answer { r#type: "answer", id, data }).unwrap_or_default()
+}
+
 async fn media(State(app): State<Arc<App>>, Params((dictionary, path)): Params<(String, String)>) -> Response {
     let found = tokio::task::spawn_blocking(move || {
-        let data = app.library.by_key(&dictionary)?.media(&path).ok()??;
+        let data = app.library.by_key(&dictionary)?.media(&path)?;
         Some((content_type(&path), data))
     })
     .await;

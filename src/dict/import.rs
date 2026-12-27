@@ -1,177 +1,57 @@
-//! Builds dictionary files from Yomitan archives and from Memento's database.
+//! Builds dictionary files from Yomitan archives, from Memento's database, and from the files of older versions.
+//!
+//! An archive consists of many banks. Every processor takes the next one, unpacks it, cuts it into rows and packs their
+//! definitions, all in memory, and the results are written in order.
 
-use super::store::{self, INDEXES, Info, SCHEMA};
+use super::file::{self, Bank, Kind, NewTerm, Writer, each_in_order};
+use super::store::{self, Info};
 use anyhow::{Context, Result, bail};
+use memchr::memmem;
+use nuvigo_dict::json::{self, Rows};
+use nuvigo_dict::zip::{Archive, File};
 use regex::Regex;
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
-use std::fs::File;
-use std::io::{BufReader, Read, Seek};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 pub type Progress<'a> = &'a (dyn Fn(&str) + Sync);
 
-pub struct Term {
-    pub expression: String,
-    pub reading: String,
-    pub tags: String,
-    pub rules: String,
-    pub score: f64,
-    pub glossary: Box<RawValue>,
-    pub term_tags: String,
-}
-
-/// Writes one dictionary into a temporary file, which takes its final place in `finish`.
-struct Writer {
-    connection: Option<Connection>,
-    temporary: PathBuf,
-    folder: PathBuf,
-    info: Info,
-    packing: Option<Vec<u8>>,
-    trained: bool,
-}
-
-impl Writer {
-    fn new(folder: &Path, info: Info) -> Result<Self> {
-        if info.title.trim().is_empty() {
-            bail!("the dictionary has no title");
-        }
-        std::fs::create_dir_all(folder)?;
-        let temporary = store::file_for(folder, &info.title).with_extension("part");
-        let _ = std::fs::remove_file(&temporary);
-        let connection = Connection::open(&temporary)?;
-        connection.execute_batch(
-            "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA locking_mode = EXCLUSIVE;
-             PRAGMA cache_size = -8192; PRAGMA temp_store = MEMORY; BEGIN;",
-        )?;
-        connection.execute_batch(SCHEMA)?;
-        connection.set_prepared_statement_cache_capacity(16);
-        Ok(Self { connection: Some(connection), temporary, folder: folder.into(), info, packing: None, trained: false })
-    }
-
-    fn db(&self) -> &Connection {
-        self.connection.as_ref().expect("open until finished")
-    }
-
-    /// Definitions of one dictionary look alike, so they shrink a lot with a shared zstd dictionary.
-    fn train(&mut self, terms: &[Term]) {
-        if std::mem::replace(&mut self.trained, true) || terms.len() < 500 {
-            return;
-        }
-        let step = (terms.len() / 4000).max(1);
-        let samples: Vec<&[u8]> = terms.iter().step_by(step).map(|t| t.glossary.get().as_bytes()).map(|b| &b[..b.len().min(65536)]).collect();
-        if samples.iter().map(|s| s.len()).sum::<usize>() > 100_000 {
-            self.packing = zstd::dict::from_samples(&samples, 65536).ok();
-        }
-    }
-
-    fn terms(&mut self, mut terms: Vec<Term>) -> Result<()> {
-        if terms.is_empty() {
-            return Ok(());
-        }
-        terms.iter_mut().for_each(only_a_form);
-        self.train(&terms);
-        let packing = self.packing.as_deref();
-        let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-        let size = terms.len().div_ceil(workers);
-        let packed: Vec<Vec<Vec<u8>>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = terms
-                .chunks(size)
-                .map(|chunk| {
-                    scope.spawn(move || -> Result<Vec<Vec<u8>>> {
-                        let mut compressor = match packing {
-                            Some(d) => zstd::bulk::Compressor::with_dictionary(9, d)?,
-                            None => zstd::bulk::Compressor::new(9)?,
-                        };
-                        chunk.iter().map(|t| Ok(compressor.compress(t.glossary.get().as_bytes())?)).collect()
-                    })
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().expect("compression does not panic")).collect::<Result<_>>()
-        })?;
-        let mut insert = self.db().prepare_cached("INSERT INTO term(expression, reading, tags, rules, score, glossary, term_tags) VALUES(?,?,?,?,?,?,?)")?;
-        let (mut rules, mut forms) = (false, 0);
-        for (term, glossary) in terms.iter().zip(packed.iter().flatten()) {
-            let reading = if term.reading == term.expression { "" } else { &term.reading };
-            insert.execute(params![term.expression, reading, term.tags, term.rules, term.score, glossary, term.term_tags])?;
-            rules |= !term.rules.is_empty();
-            forms += (term.tags == "non-lemma") as u64;
-        }
-        drop(insert);
-        self.info.terms += terms.len() as u64;
-        self.info.has_rules |= rules;
-        self.info.forms += forms;
-        Ok(())
-    }
-
-    fn meta(&mut self, table: &str, expression: &str, mode: &str, data: &str) -> Result<()> {
-        let sql = match table {
-            "term_meta" => "INSERT INTO term_meta(expression, mode, data) VALUES(?,?,?)",
-            _ => "INSERT INTO kanji_meta(character, mode, data) VALUES(?,?,?)",
-        };
-        self.db().prepare_cached(sql)?.execute([expression, mode, data])?;
-        self.info.meta += 1;
-        Ok(())
-    }
-
-    fn kanji(&mut self, k: [&str; 6]) -> Result<()> {
-        self.db().prepare_cached("INSERT INTO kanji(character, onyomi, kunyomi, tags, meanings, stats) VALUES(?,?,?,?,?,?)")?.execute(k)?;
-        self.info.kanji += 1;
-        Ok(())
-    }
-
-    fn tag(&mut self, name: &str, category: &str, order: f64, notes: &str, score: f64) -> Result<()> {
-        self.db()
-            .prepare_cached("INSERT OR REPLACE INTO tag(name, category, ord, notes, score) VALUES(?,?,?,?,?)")?
-            .execute(params![name, category, order, notes, score])?;
-        Ok(())
-    }
-
-    fn media(&mut self, path: &str, data: &[u8]) -> Result<()> {
-        self.db().prepare_cached("INSERT OR REPLACE INTO media(path, data) VALUES(?,?)")?.execute(params![path, data])?;
-        Ok(())
-    }
-
-    fn finish(mut self) -> Result<Info> {
-        if self.info.terms + self.info.meta + self.info.kanji == 0 {
-            bail!("\"{}\" has no entries", self.info.title);
-        }
-        let connection = self.connection.take().expect("open until finished");
-        // Sorting is what needs memory. Many dictionaries can be open at once, but only one is finished at a time.
-        connection.execute_batch("PRAGMA cache_size = -65536;")?;
-        connection.execute_batch(INDEXES)?;
-        connection.execute("INSERT INTO info VALUES('info', ?)", [serde_json::to_string(&self.info)?])?;
-        if let Some(packing) = &self.packing {
-            connection.execute("INSERT INTO info VALUES('packing', ?)", [packing])?;
-        }
-        connection.execute_batch("COMMIT; ANALYZE;")?;
-        connection.close().map_err(|(_, e)| e)?;
-        // Windows only does this for a file that is open for writing.
-        File::options().write(true).open(&self.temporary)?.sync_all()?;
-        let target = store::file_for(&self.folder, &self.info.title);
-        if let Err(problem) = std::fs::rename(&self.temporary, &target) {
-            // Windows does not replace a file that is open. `open_all` takes the newer one of two.
-            let beside = target.with_extension(format!("{}.db", self.info.added));
-            if !target.exists() || std::fs::rename(&self.temporary, beside).is_err() {
-                return Err(problem.into());
-            }
-        }
-        Ok(std::mem::take(&mut self.info))
-    }
-}
-
-impl Drop for Writer {
-    fn drop(&mut self) {
-        self.connection.take();
-        let _ = std::fs::remove_file(&self.temporary);
-    }
-}
-
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Entries that only name their word become pointers to it: dándolo, "gerund of dar combined with lo", of which there are
+/// more in Spanish than of all others, and in simple English walks, "The plural form of walk; more than one walk."
+fn only_a_form(glossary: &[u8]) -> Option<Vec<u8>> {
+    static COMBINED: LazyLock<memmem::Finder> = LazyLock::new(|| memmem::Finder::new(" combined with "));
+    static SIMPLE: LazyLock<memmem::Finder> = LazyLock::new(|| memmem::Finder::new("\"The "));
+    static NAMES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#""(?:([^"\\]+) of ([^" \\]+) combined with ([^"\\]+)|The ((?:simple |past|present|third-person|plural)[a-z -]*) of ([^" .;,\\]+)[^"]*)""#).expect("the pattern is valid")
+    });
+    static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""tag": ?"li""#).expect("the pattern is valid"));
+    if COMBINED.find(glossary).is_none() && SIMPLE.find(glossary).is_none() {
+        return None;
+    }
+    let text = std::str::from_utf8(glossary).ok()?;
+    let words: Vec<(&str, [String; 1])> = NAMES
+        .captures_iter(text)
+        .map(|c| match (c.get(1), c.get(2), c.get(3)) {
+            (Some(form), Some(word), Some(rest)) => (word.as_str(), [format!("{} + {}", form.as_str(), rest.as_str())]),
+            _ => (c.get(5).map_or("", |w| w.as_str()), [c[4].to_string()]),
+        })
+        .collect();
+    (!words.is_empty() && ITEM.find_iter(text).count() <= words.len()).then(|| serde_json::to_vec(&words).ok())?
+}
+
+/// Adds a word, or a pointer when it is only a form of one.
+fn add_term(bank: &mut Bank, term: NewTerm) -> Result<()> {
+    match only_a_form(term.glossary) {
+        Some(glossary) => bank.term(&NewTerm { glossary: &glossary, tags: "non-lemma", rules: "", ..term }),
+        None => bank.term(&term),
+    }
 }
 
 // ---- Yomitan archives ----
@@ -197,86 +77,21 @@ struct Index {
     source_language: String,
 }
 
-fn string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
+#[derive(Clone, Copy, PartialEq)]
+enum Sort {
+    Terms,
+    Meta(Kind),
+    Kanji,
+    Tags,
 }
 
-/// A term row with the definitions left as they are.
-#[derive(Deserialize)]
-struct RawTerm(
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<f64>,
-    Box<RawValue>,
-    #[serde(default)] serde::de::IgnoredAny,
-    #[serde(default)] Option<String>,
-);
-
-/// Entries that only name their word become pointers to it: dándolo, "gerund of dar combined with lo", of which there are
-/// more in Spanish than of all others, and in simple English walks, "The plural form of walk; more than one walk."
-fn only_a_form(term: &mut Term) {
-    static NAMES: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#""(?:([^"\\]+) of ([^" \\]+) combined with ([^"\\]+)|The ((?:simple |past|present|third-person|plural)[a-z -]*) of ([^" .;,\\]+)[^"]*)""#).expect("the pattern is valid")
-    });
-    static ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""tag": ?"li""#).expect("the pattern is valid"));
-    let text = term.glossary.get();
-    if !text.contains(" combined with ") && !text.contains("\"The ") {
-        return;
-    }
-    let words: Vec<(String, [String; 1])> = NAMES
-        .captures_iter(text)
-        .map(|c| match c.get(1) {
-            Some(form) => (c[2].to_string(), [format!("{} + {}", form.as_str(), &c[3])]),
-            None => (c[5].to_string(), [c[4].to_string()]),
-        })
-        .collect();
-    if !words.is_empty()
-        && ITEM.find_iter(text).count() <= words.len()
-        && let Ok(glossary) = serde_json::value::to_raw_value(&words)
-    {
-        (term.glossary, term.tags, term.rules) = (glossary, "non-lemma".into(), String::new());
-    }
-}
-
-fn read_terms(text: &[u8], format: u32) -> Result<Vec<Term>> {
-    if format >= 3 {
-        let rows: Vec<RawTerm> = serde_json::from_slice(text)?;
-        return Ok(rows
-            .into_iter()
-            .map(|r| Term {
-                expression: r.0,
-                reading: r.1.unwrap_or_default(),
-                tags: r.2.unwrap_or_default(),
-                rules: r.3.unwrap_or_default(),
-                score: r.4.unwrap_or_default(),
-                glossary: r.5,
-                term_tags: r.7.unwrap_or_default(),
-            })
-            .collect());
-    }
-    // Format 1: the definitions are the rest of the row.
-    let rows: Vec<Vec<Value>> = serde_json::from_slice(text)?;
-    rows.into_iter()
-        .filter(|r| r.len() > 5)
-        .map(|r| {
-            Ok(Term {
-                expression: string(&r[0]),
-                reading: string(&r[1]),
-                tags: string(&r[2]),
-                rules: string(&r[3]),
-                score: r[4].as_f64().unwrap_or_default(),
-                glossary: serde_json::value::to_raw_value(&r[5..])?,
-                term_tags: String::new(),
-            })
-        })
-        .collect()
-}
+const SORTS: [(&str, Sort); 5] = [
+    ("term_bank_", Sort::Terms),
+    ("term_meta_bank_", Sort::Meta(Kind::Meta)),
+    ("kanji_meta_bank_", Sort::Meta(Kind::KanjiMeta)),
+    ("kanji_bank_", Sort::Kanji),
+    ("tag_bank_", Sort::Tags),
+];
 
 pub fn yomitan(archive: &Path, folder: &Path, progress: Progress) -> Result<Info> {
     yomitan_as(archive, folder, None, progress)
@@ -284,108 +99,215 @@ pub fn yomitan(archive: &Path, folder: &Path, progress: Progress) -> Result<Info
 
 /// `title` is for archives whose own name says nothing to people.
 pub fn yomitan_as(archive: &Path, folder: &Path, title: Option<String>, progress: Progress) -> Result<Info> {
-    let file = File::open(archive).with_context(|| format!("could not open {}", archive.display()))?;
-    let mut zip = zip::ZipArchive::new(BufReader::new(file)).context("this is not a .zip file")?;
-    let names: Vec<String> = zip.file_names().map(String::from).collect();
+    let source = std::fs::File::open(archive).with_context(|| format!("could not open {}", archive.display()))?;
+    let zip = Archive::open(source)?;
     // Some archives keep everything inside one folder.
-    let index_name = names
+    let index_name = zip
+        .files
         .iter()
+        .map(|f| &f.name)
         .filter(|n| *n == "index.json" || n.ends_with("/index.json"))
         .min_by_key(|n| n.len())
-        .context("there is no index.json inside, so this is not a Yomitan dictionary")?
-        .clone();
-    let root = index_name.strip_suffix("index.json").unwrap_or_default().to_string();
-    let index: Index = serde_json::from_slice(strip_bom(&read(&mut zip, &index_name)?)).context("index.json")?;
+        .context("there is no index.json inside, so this is not a Yomitan dictionary")?;
+    let root = index_name.strip_suffix("index.json").unwrap_or_default();
+    let read = |name: &str| zip.file(&format!("{root}{name}")).map(|f| zip.all_of(f)).transpose();
+    let index = read("index.json")?.unwrap_or_default();
+    let index: Index = serde_json::from_slice(index.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&index)).context("index.json")?;
     let format = index.format.unwrap_or(3);
-    let styles = if names.contains(&format!("{root}styles.css")) {
-        String::from_utf8_lossy(&read(&mut zip, &format!("{root}styles.css"))?).into_owned()
-    } else {
-        String::new()
-    };
+    let styles = read("styles.css")?.map(|s| String::from_utf8_lossy(&s).into_owned()).unwrap_or_default();
     let title = title.unwrap_or(index.title);
-    let mut writer = Writer::new(
-        folder,
-        Info {
-            title: title.clone(),
-            revision: string(&index.revision),
-            frequency_mode: index.frequency_mode,
-            description: index.description,
-            attribution: index.attribution,
-            index_url: index.index_url,
-            download_url: index.download_url,
-            language: index.source_language,
-            styles,
-            added: now(),
-            ..Info::default()
-        },
-    )?;
-
-    let bank = |prefix: &str| {
-        let mut found: Vec<(u32, String)> = names
-            .iter()
-            .filter_map(|n| {
-                let number = n.strip_prefix(&root)?.strip_prefix(prefix)?.strip_suffix(".json")?.parse().ok()?;
-                Some((number, n.clone()))
-            })
-            .collect();
-        found.sort();
-        found.into_iter().map(|(_, n)| n).collect::<Vec<_>>()
+    let info = Info {
+        title: title.clone(),
+        revision: index.revision.as_str().map_or_else(|| index.revision.to_string(), String::from),
+        frequency_mode: index.frequency_mode,
+        description: index.description,
+        attribution: index.attribution,
+        index_url: index.index_url,
+        download_url: index.download_url,
+        language: index.source_language,
+        styles,
+        added: now(),
+        ..Info::default()
     };
-    let term_banks = bank("term_bank_");
-    for (i, name) in term_banks.iter().enumerate() {
-        progress(&format!("{title}: words {}/{}", i + 1, term_banks.len()));
-        let terms = read_terms(strip_bom(&read(&mut zip, name)?), format).with_context(|| name.clone())?;
-        writer.terms(terms)?;
+    let mut writer = Writer::new(&store::file_for(folder, &title), info)?;
+
+    let mut banks: Vec<(usize, u32, &File)> = Vec::new();
+    for file in &zip.files {
+        let Some(name) = file.name.strip_prefix(root).and_then(|n| n.strip_suffix(".json")) else { continue };
+        let own = SORTS.iter().enumerate().find_map(|(i, (prefix, _))| Some((i, name.strip_prefix(prefix)?.parse().ok()?)));
+        banks.extend(own.map(|(sort, number)| (sort, number, file)));
     }
-    for (prefix, table) in [("term_meta_bank_", "term_meta"), ("kanji_meta_bank_", "kanji_meta")] {
-        let banks = bank(prefix);
-        for (i, name) in banks.iter().enumerate() {
-            progress(&format!("{title}: frequencies and accents {}/{}", i + 1, banks.len()));
-            let rows: Vec<(String, String, Box<RawValue>)> = serde_json::from_slice(strip_bom(&read(&mut zip, name)?)).with_context(|| name.clone())?;
-            for (expression, mode, data) in rows {
-                writer.meta(table, &expression, &mode, data.get())?;
-            }
-        }
-    }
-    for name in bank("kanji_bank_") {
-        progress(&format!("{title}: kanji"));
-        let rows: Vec<Vec<Value>> = serde_json::from_slice(strip_bom(&read(&mut zip, &name)?)).with_context(|| name.clone())?;
-        for r in rows.iter().filter(|r| r.len() >= 5) {
-            let (meanings, stats) = if r[4].is_array() {
-                (r[4].to_string(), r.get(5).map_or("{}".into(), Value::to_string))
-            } else {
-                (Value::from(r[4..].to_vec()).to_string(), "{}".into())
-            };
-            writer.kanji([&string(&r[0]), &string(&r[1]), &string(&r[2]), &string(&r[3]), &meanings, &stats])?;
-        }
-    }
-    for name in bank("tag_bank_") {
-        let rows: Vec<Vec<Value>> = serde_json::from_slice(strip_bom(&read(&mut zip, &name)?)).with_context(|| name.clone())?;
-        for r in rows.iter().filter(|r| r.len() >= 5) {
-            writer.tag(&string(&r[0]), &string(&r[1]), r[2].as_f64().unwrap_or(0.0), &string(&r[3]), r[4].as_f64().unwrap_or(0.0))?;
-        }
-    }
-    let media: Vec<&String> = names.iter().filter(|n| n.starts_with(&root) && !n.ends_with(".json") && !n.ends_with(".css") && !n.ends_with('/')).collect();
-    for (i, name) in media.iter().enumerate() {
+    banks.sort_by_key(|(sort, number, _)| (*sort, *number));
+    // Every processor needs room for a bank, and some archives have only one large one.
+    let largest = banks.iter().map(|b| b.2.size).max().unwrap_or_default();
+    let most = ((1 << 30) / (largest + 1)).max(2);
+    let mut done = 0;
+    let work = |i: usize| {
+        let (sort, _, file) = banks[i];
+        make(&zip, file, SORTS[sort].1, format).with_context(|| file.name.clone())
+    };
+    each_in_order(most, banks.len(), work, |bank| {
+        writer.add(bank?)?;
+        done += 1;
+        progress(&format!("{title}: {done}/{}", banks.len()));
+        Ok(())
+    })?;
+
+    let pictures: Vec<&File> = zip.files.iter().filter(|f| f.name.starts_with(root) && !f.name.ends_with(".json") && !f.name.ends_with(".css")).collect();
+    let mut packed = Vec::new();
+    for (i, file) in pictures.iter().enumerate() {
         if i % 500 == 0 {
-            progress(&format!("{title}: pictures {}/{}", i + 1, media.len()));
+            progress(&format!("{title}: pictures {}/{}", i + 1, pictures.len()));
         }
-        let data = read(&mut zip, name)?;
-        writer.media(&name[root.len()..], &data)?;
+        zip.packed(file, &mut packed)?;
+        writer.picture(&file.name[root.len()..], &packed, file.deflated, file.size)?;
     }
-    progress(&format!("{title}: sorting"));
     writer.finish()
 }
 
-fn read<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<Vec<u8>> {
-    let mut file = zip.by_name(name)?;
-    let mut out = Vec::with_capacity(file.size().min(256 << 20) as usize);
-    file.read_to_end(&mut out)?;
-    Ok(out)
+/// Everything about one bank that can be done without the others.
+fn make(zip: &Archive<std::fs::File>, file: &File, sort: Sort, format: u32) -> Result<Bank> {
+    thread_local! {
+        static MEMORY: std::cell::RefCell<(Vec<u8>, Vec<u8>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    }
+    MEMORY.with_borrow_mut(|(packed, text)| {
+        zip.read(file, packed, text)?;
+        let mut bank = Bank::default();
+        let mut rows = Rows::new(text)?;
+        let mut f = Vec::new();
+        while rows.next(&mut f)? {
+            match sort {
+                Sort::Terms if format >= 3 => {
+                    let [expression, reading, tags, rules, term_tags] = [0, 1, 2, 3, 7].map(|i| file::field(&f, i));
+                    let glossary = f.get(5).context("a word has no definitions")?;
+                    let score = f.get(4).and_then(|s| json::number(s)).unwrap_or_default();
+                    add_term(&mut bank, NewTerm { expression: &expression, reading: &reading, tags: &tags, rules: &rules, score, glossary, term_tags: &term_tags })?;
+                }
+                // Format 1: the definitions are the rest of the row.
+                Sort::Terms if f.len() > 5 => {
+                    let [expression, reading, tags, rules] = [0, 1, 2, 3].map(|i| file::field(&f, i));
+                    let glossary = [b"[", f[5..].join(b",".as_slice()).as_slice(), b"]"].concat();
+                    let score = json::number(f[4]).unwrap_or_default();
+                    add_term(&mut bank, NewTerm { expression: &expression, reading: &reading, tags: &tags, rules: &rules, score, glossary: &glossary, term_tags: "" })?;
+                }
+                Sort::Meta(kind) if f.len() > 2 => bank.meta(kind, &file::field(&f, 0), &file::field(&f, 1), f[2]),
+                Sort::Kanji if f.len() > 4 => {
+                    let [character, on, kun, tags] = [0, 1, 2, 3].map(|i| file::field(&f, i));
+                    let rest = [b"[", f[4..].join(b",".as_slice()).as_slice(), b"]"].concat();
+                    let list = f[4].starts_with(b"[");
+                    let meanings = String::from_utf8_lossy(if list { f[4] } else { &rest });
+                    let stats = String::from_utf8_lossy(f.get(5).filter(|_| list).copied().unwrap_or(b"{}"));
+                    bank.kanji([&character, &on, &kun, &tags, &meanings, &stats]);
+                }
+                Sort::Tags if f.len() > 3 => {
+                    let order = json::number(f[2]).unwrap_or_default();
+                    bank.tags.push((file::field(&f, 0).into(), file::field(&f, 1).into(), order, file::field(&f, 3).into()));
+                }
+                _ => {}
+            }
+        }
+        // Memory for a very large bank does not stay.
+        for memory in [packed, text] {
+            memory.clear();
+            memory.shrink_to(16 << 20);
+        }
+        Ok(bank)
+    })
 }
 
-fn strip_bom(data: &[u8]) -> &[u8] {
-    data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data)
+// ---- Databases ----
+
+/// Rows are read in pieces of this many, by all processors.
+const PIECE: i64 = 8192;
+
+fn database(path: &Path) -> Result<Connection> {
+    // Immutable: the file is not locked, journaled or touched in any way.
+    let address = format!("file:{}?mode=ro&immutable=1", percent_encoding::utf8_percent_encode(&path.to_string_lossy().replace('\\', "/"), PATH));
+    let db = Connection::open_with_flags(address, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    db.execute_batch("PRAGMA cache_size = -8192; PRAGMA mmap_size = 8589934592;")?;
+    Ok(db)
+}
+
+const PATH: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS.add(b' ').add(b'%').add(b'?').add(b'#');
+
+/// Goes through a table on several processors, each with a connection of its own. `read` gets the numbers of its rows.
+fn pieces<T: Send>(path: &Path, table: &str, read: impl Fn(&Connection, i64, i64) -> Result<T> + Sync, take: impl FnMut(Result<T>) -> Result<()>) -> Result<()> {
+    let last: i64 = database(path)?.query_row(&format!("SELECT ifnull(max(rowid), 0) FROM {table}"), [], |r| r.get(0))?;
+    let work = |i: usize| {
+        let from = i as i64 * PIECE;
+        read(&database(path)?, from + 1, from + PIECE)
+    };
+    each_in_order(usize::MAX, (last as usize).div_ceil(PIECE as usize), work, take)
+}
+
+/// What a file of versions before 0.6 says about itself.
+pub fn older_info(path: &Path) -> Result<Info> {
+    let info: String = database(path)?.query_row("SELECT value FROM info WHERE key = 'info'", [], |r| r.get(0))?;
+    Ok(serde_json::from_str(&info)?)
+}
+
+/// Turns such a file into one of now. It stays as it is.
+pub fn older(path: &Path, folder: &Path) -> Result<()> {
+    let before = older_info(path)?;
+    let db = database(path)?;
+    let info = Info { terms: 0, forms: 0, meta: 0, kanji: 0, ..before.clone() };
+    let packing: Option<Vec<u8>> = db.query_row("SELECT value FROM info WHERE key = 'packing'", [], |r| r.get(0)).optional()?;
+    let packing = packing.map(|p| zstd::dict::DecoderDictionary::copy(&p));
+    let mut writer = Writer::new(&store::file_for(folder, &info.title), info)?;
+    let terms = |db: &Connection, from: i64, to: i64| -> Result<Bank> {
+        use std::io::Read;
+        let mut bank = Bank::default();
+        let mut text = Vec::new();
+        let mut statement = db.prepare("SELECT expression, reading, tags, rules, score, glossary, term_tags FROM term WHERE id BETWEEN ? AND ? ORDER BY id")?;
+        let mut rows = statement.query([from, to])?;
+        while let Some(r) = rows.next()? {
+            let packed = r.get_ref(5)?.as_blob()?;
+            text.clear();
+            match &packing {
+                Some(own) => zstd::stream::read::Decoder::with_prepared_dictionary(packed, own)?.read_to_end(&mut text)?,
+                None => zstd::stream::read::Decoder::new(packed)?.read_to_end(&mut text)?,
+            };
+            let word = |i| r.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or_default();
+            bank.term(&NewTerm { expression: word(0), reading: word(1), tags: word(2), rules: word(3), score: r.get(4)?, glossary: &text, term_tags: word(6) })?;
+        }
+        Ok(bank)
+    };
+    pieces(path, "term", terms, |bank| writer.add(bank?))?;
+    for (table, column, kind) in [("term_meta", "expression", Kind::Meta), ("kanji_meta", "character", Kind::KanjiMeta)] {
+        let meta = |db: &Connection, from: i64, to: i64| -> Result<Bank> {
+            let mut bank = Bank::default();
+            let mut statement = db.prepare(&format!("SELECT {column}, mode, data FROM {table} WHERE id BETWEEN ? AND ? ORDER BY id"))?;
+            let mut rows = statement.query([from, to])?;
+            while let Some(r) = rows.next()? {
+                bank.meta(kind, r.get_ref(0)?.as_str()?, r.get_ref(1)?.as_str()?, r.get_ref(2)?.as_str()?.as_bytes());
+            }
+            Ok(bank)
+        };
+        pieces(path, table, meta, |bank| writer.add(bank?))?;
+    }
+    let mut bank = Bank::default();
+    let mut statement = db.prepare("SELECT character, onyomi, kunyomi, tags, meanings, stats FROM kanji ORDER BY id")?;
+    let mut rows = statement.query([])?;
+    while let Some(r) = rows.next()? {
+        let text = |i| r.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or_default();
+        bank.kanji(std::array::from_fn(text));
+    }
+    let mut statement = db.prepare("SELECT name, category, ord, notes FROM tag")?;
+    bank.tags = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
+    writer.add(bank)?;
+    let mut statement = db.prepare("SELECT path, data FROM media ORDER BY rowid")?;
+    let mut rows = statement.query([])?;
+    while let Some(r) = rows.next()? {
+        let data = r.get_ref(1)?.as_blob()?;
+        writer.picture(r.get_ref(0)?.as_str()?, data, false, data.len())?;
+    }
+    // The old file is deleted after this, so nothing may be missing.
+    let now = writer.info();
+    if (now.terms, now.meta, now.kanji) != (before.terms, before.meta, before.kanji) {
+        bail!("{} of {} words, {} of {} frequencies and accents, {} of {} kanji", now.terms, before.terms, now.meta, before.meta, now.kanji, before.kanji);
+    }
+    writer.finish()?;
+    Ok(())
 }
 
 // ---- Memento ----
@@ -396,16 +318,13 @@ pub struct MementoDictionary {
 }
 
 /// The dictionaries of a Memento database in the order the user gave them. Only reads.
-pub fn memento(database: &Path, folder: &Path, progress: Progress) -> Result<Vec<MementoDictionary>> {
-    // Immutable: Memento's file is not locked, journaled or touched in any way.
-    let address = format!("file:{}?mode=ro&immutable=1", percent_encoding::utf8_percent_encode(&database.to_string_lossy().replace('\\', "/"), PATH));
-    let db = Connection::open_with_flags(address, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)?;
-    db.execute_batch("PRAGMA cache_size = -65536; PRAGMA mmap_size = 8589934592;")?;
+pub fn memento(path: &Path, folder: &Path, progress: Progress) -> Result<Vec<MementoDictionary>> {
+    let db = database(path)?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version != 4 {
         bail!("this Memento database has format {version}, only 4 is known. Add the original .zip files instead");
     }
-    let resources = database.parent().unwrap_or(Path::new(".")).join("res");
+    let resources = path.parent().unwrap_or(Path::new(".")).join("res");
     let disabled: Vec<i64> = db.prepare("SELECT dic_id FROM dict_disabled")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let list: Vec<(i64, String, String)> = db
         .prepare("SELECT dic_id, title, revision FROM directory ORDER BY dic_id")?
@@ -413,84 +332,83 @@ pub fn memento(database: &Path, folder: &Path, progress: Progress) -> Result<Vec
         .collect::<Result<_, _>>()?;
     let start = now().saturating_sub(list.len() as u64);
 
-    let mut writers: Vec<(i64, Writer, Vec<Term>)> = Vec::new();
+    let mut writers: Vec<(i64, Writer)> = Vec::new();
     for (i, (id, title, revision)) in list.iter().enumerate() {
         let styles = std::fs::read_to_string(resources.join(title).join("styles.css")).unwrap_or_default();
         let info = Info { title: title.clone(), revision: revision.clone(), styles, added: start + i as u64, ..Info::default() };
-        writers.push((*id, Writer::new(folder, info)?, Vec::new()));
+        writers.push((*id, Writer::new(&store::file_for(folder, title), info)?));
     }
 
-    // One pass over each table: dictionaries were added one after another, so their rows are together.
-    let total: i64 = db.query_row("SELECT ifnull(max(rowid), 1) FROM term_bank", [], |r| r.get(0))?;
-    let mut statement = db.prepare("SELECT dic_id, expression, reading, def_tags, rules, score, glossary, term_tags FROM term_bank ORDER BY rowid")?;
-    let mut rows = statement.query([])?;
-    let mut done = 0i64;
-    while let Some(r) = rows.next()? {
-        done += 1;
-        if done % 50_000 == 0 {
-            progress(&format!("words {} %", done * 100 / total.max(1)));
+    // Dictionaries were added one after another, so a piece of a table is about one of them, or two.
+    type Banks = Vec<(i64, Bank)>;
+    fn of(banks: &mut Banks, id: i64) -> &mut Bank {
+        if banks.last().is_none_or(|b| b.0 != id) {
+            banks.push((id, Bank::default()));
         }
-        let id: i64 = r.get(0)?;
-        let Some((_, writer, pending)) = writers.iter_mut().find(|w| w.0 == id) else { continue };
-        let text = |i| -> rusqlite::Result<String> { Ok(r.get::<_, Option<String>>(i)?.unwrap_or_default()) };
-        let glossary = text(6)?;
-        let glossary = RawValue::from_string(glossary).or_else(|_| serde_json::value::to_raw_value(&Vec::<Value>::new()))?;
-        pending.push(Term {
-            expression: text(1)?,
-            reading: text(2)?,
-            tags: text(3)?,
-            rules: text(4)?,
-            score: r.get::<_, Option<f64>>(5)?.unwrap_or_default(),
-            glossary,
-            term_tags: text(7)?,
-        });
-        if pending.len() >= 16_384 {
-            writer.terms(std::mem::take(pending))?;
+        &mut banks.last_mut().expect("just added").1
+    }
+    let text = |r: &rusqlite::Row, i| -> String { r.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or_default().into() };
+    let mut done = 0;
+    let mut take = |banks: Result<Banks>| -> Result<()> {
+        for (id, bank) in banks? {
+            if let Some((_, writer)) = writers.iter_mut().find(|w| w.0 == id) {
+                writer.add(bank)?;
+            }
         }
-    }
-    drop(rows);
-    drop(statement);
-    for (_, writer, pending) in &mut writers {
-        writer.terms(std::mem::take(pending))?;
-    }
-
-    for (source, table) in [("term_meta_bank", "term_meta"), ("kanji_meta_bank", "kanji_meta")] {
-        progress("frequencies and accents");
-        let mut statement = db.prepare(&format!("SELECT dic_id, expression, mode, type, data FROM {source} ORDER BY rowid"))?;
-        let mut rows = statement.query([])?;
+        done += PIECE;
+        if done % (PIECE * 16) == 0 {
+            progress(&format!("{done} entries"));
+        }
+        Ok(())
+    };
+    let terms = |db: &Connection, from: i64, to: i64| -> Result<Banks> {
+        let mut banks = Banks::new();
+        let mut statement =
+            db.prepare("SELECT dic_id, expression, reading, def_tags, rules, score, glossary, term_tags FROM term_bank WHERE rowid BETWEEN ? AND ? ORDER BY rowid")?;
+        let mut rows = statement.query([from, to])?;
         while let Some(r) = rows.next()? {
-            let id: i64 = r.get(0)?;
-            let Some((_, writer, _)) = writers.iter_mut().find(|w| w.0 == id) else { continue };
-            let data = memento_value(r.get(3)?, r.get_ref(4)?)?;
-            writer.meta(table, &r.get::<_, String>(1)?, &r.get::<_, String>(2)?, &data)?;
+            let [expression, reading, tags, rules, glossary, term_tags] = [1, 2, 3, 4, 6, 7].map(|i| text(r, i));
+            let glossary = if serde_json::from_str::<&RawValue>(&glossary).is_ok() { &glossary } else { "[]" };
+            let score = r.get::<_, Option<f64>>(5)?.unwrap_or_default();
+            let term = NewTerm { expression: &expression, reading: &reading, tags: &tags, rules: &rules, score, glossary: glossary.trim().as_bytes(), term_tags: &term_tags };
+            add_term(of(&mut banks, r.get(0)?), term)?;
         }
+        Ok(banks)
+    };
+    pieces(path, "term_bank", terms, &mut take)?;
+    for (table, kind) in [("term_meta_bank", Kind::Meta), ("kanji_meta_bank", Kind::KanjiMeta)] {
+        let meta = |db: &Connection, from: i64, to: i64| -> Result<Banks> {
+            let mut banks = Banks::new();
+            let mut statement = db.prepare(&format!("SELECT dic_id, expression, mode, type, data FROM {table} WHERE rowid BETWEEN ? AND ? ORDER BY rowid"))?;
+            let mut rows = statement.query([from, to])?;
+            while let Some(r) = rows.next()? {
+                let data = memento_value(r.get(3)?, r.get_ref(4)?)?;
+                of(&mut banks, r.get(0)?).meta(kind, &text(r, 1), &text(r, 2), data.as_bytes());
+            }
+            Ok(banks)
+        };
+        pieces(path, table, meta, &mut take)?;
     }
 
     progress("kanji and tags");
-    let mut statement = db.prepare("SELECT dic_id, char, onyomi, kunyomi, tags, meanings, stats FROM kanji_bank ORDER BY rowid")?;
+    let mut banks = Banks::new();
+    let mut statement = db.prepare("SELECT dic_id, char, onyomi, kunyomi, tags, meanings, stats FROM kanji_bank ORDER BY dic_id, rowid")?;
     let mut rows = statement.query([])?;
     while let Some(r) = rows.next()? {
-        let id: i64 = r.get(0)?;
-        let Some((_, writer, _)) = writers.iter_mut().find(|w| w.0 == id) else { continue };
-        let mut fields: [String; 6] = Default::default();
-        for (i, field) in fields.iter_mut().enumerate() {
-            *field = r.get::<_, Option<String>>(i + 1)?.unwrap_or_default();
-        }
-        writer.kanji(std::array::from_fn(|i| fields[i].as_str()))?;
+        let texts: [String; 6] = std::array::from_fn(|i| text(r, i + 1));
+        of(&mut banks, r.get(0)?).kanji(std::array::from_fn(|i| texts[i].as_str()));
     }
-    let mut statement = db.prepare("SELECT dic_id, name, category, ord, notes, score FROM tag_bank")?;
+    let mut statement = db.prepare("SELECT dic_id, name, category, ord, notes FROM tag_bank ORDER BY dic_id")?;
     let mut rows = statement.query([])?;
     while let Some(r) = rows.next()? {
-        let id: i64 = r.get(0)?;
-        let Some((_, writer, _)) = writers.iter_mut().find(|w| w.0 == id) else { continue };
-        let text = |i| -> rusqlite::Result<String> { Ok(r.get::<_, Option<String>>(i)?.unwrap_or_default()) };
-        let number = |i| -> rusqlite::Result<f64> { Ok(r.get::<_, Option<f64>>(i)?.unwrap_or_default()) };
-        writer.tag(&text(1)?, &text(2)?, number(3)?, &text(4)?, number(5)?)?;
+        let order = r.get::<_, Option<f64>>(3)?.unwrap_or_default();
+        of(&mut banks, r.get(0)?).tags.push((text(r, 1), text(r, 2), order, text(r, 4)));
     }
+    take(Ok(banks))?;
 
     let mut out = Vec::new();
-    for (id, mut writer, _) in writers {
-        let title = writer.info.title.clone();
+    for (id, mut writer) in writers {
+        let title = writer.title().to_string();
         progress(&format!("{title}: pictures and sorting"));
         let base = resources.join(&title);
         add_folder(&mut writer, &base, &base)?;
@@ -502,8 +420,6 @@ pub fn memento(database: &Path, folder: &Path, progress: Progress) -> Result<Vec
     Ok(out)
 }
 
-const PATH: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS.add(b' ').add(b'%').add(b'?').add(b'#');
-
 fn add_folder(writer: &mut Writer, base: &Path, folder: &Path) -> Result<()> {
     let Ok(entries) = std::fs::read_dir(folder) else { return Ok(()) };
     for entry in entries.flatten() {
@@ -512,7 +428,8 @@ fn add_folder(writer: &mut Writer, base: &Path, folder: &Path) -> Result<()> {
             add_folder(writer, base, &path)?;
         } else if path.extension().is_none_or(|e| e != "css" && e != "json") {
             let name = path.strip_prefix(base)?.to_string_lossy().replace('\\', "/");
-            writer.media(&name, &std::fs::read(&path)?)?;
+            let data = std::fs::read(&path)?;
+            writer.picture(&name, &data, false, data.len())?;
         }
     }
     Ok(())
@@ -552,13 +469,10 @@ mod tests {
     fn forms_that_have_an_entry() {
         let read = |text: &str| {
             let item = serde_json::json!([{"tag": "ol", "content": [{"tag": "li", "content": [text]}]}]);
-            let glossary = serde_json::value::to_raw_value(&item).unwrap();
-            let mut term = Term { expression: "x".into(), reading: String::new(), tags: "v".into(), rules: "v".into(), score: 0.0, glossary, term_tags: String::new() };
-            only_a_form(&mut term);
-            (term.tags, term.glossary.get().to_string())
+            only_a_form(item.to_string().as_bytes()).map(|g| String::from_utf8(g).unwrap())
         };
-        assert_eq!(read("gerund of dar combined with lo"), ("non-lemma".into(), r#"[["dar",["gerund + lo"]]]"#.into()));
-        assert_eq!(read("The plural form of walk; more than one walk."), ("non-lemma".into(), r#"[["walk",["plural form"]]]"#.into()));
-        assert_eq!(read("The front of a ship.").0, "v");
+        assert_eq!(read("gerund of dar combined with lo").unwrap(), r#"[["dar",["gerund + lo"]]]"#);
+        assert_eq!(read("The plural form of walk; more than one walk.").unwrap(), r#"[["walk",["plural form"]]]"#);
+        assert_eq!(read("The front of a ship."), None);
     }
 }

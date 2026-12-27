@@ -7,7 +7,7 @@ use crate::dict::search::{Found, Library};
 use crate::dict::{import, store};
 use crate::nuvio::{Nuvio, State};
 use crate::paths::Paths;
-use crate::player::Player;
+use crate::player::{Line, Player};
 use crate::settings;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -47,17 +47,42 @@ pub enum Second {
     Language(String),
 }
 
-/// A search and the moment it was made, kept so a card can be made from it later.
+/// A search and the moment it was made, kept so a card can be made from it later. The page gets what was found.
+#[derive(Serialize)]
 pub struct Lookup {
+    #[serde(rename = "lookup")]
     pub id: u64,
+    #[serde(flatten)]
     pub found: Found,
-    pub moment: Moment,
+    #[serde(skip)]
+    moment: Mutex<Moment>,
+}
+
+impl Lookup {
+    pub fn moment(&self) -> Moment {
+        self.moment.lock().unwrap().clone()
+    }
+
+    /// When its line is said, once that is known.
+    pub fn say_when(&self, line: &Line) {
+        let mut moment = self.moment.lock().unwrap();
+        if line.time.is_some() && moment.sentence == line.text {
+            moment.time = line.time;
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Playing {
     pub show: String,
     pub episode: String,
+}
+
+/// What was found lately. The page asks for every word that the pointer passes, and most of those are never shown.
+#[derive(Default)]
+struct Lookups {
+    asked: VecDeque<Arc<Lookup>>,
+    shown: VecDeque<Arc<Lookup>>,
 }
 
 /// A message for the user: "info", "warning" or "error", and the words.
@@ -71,6 +96,8 @@ pub struct App {
     pub base: String,
     pub http: reqwest::Client,
     pub library: Library,
+    /// Dictionaries of an older version are being made ready.
+    renewing: AtomicBool,
     pub audio: Audio,
     config: RwLock<Arc<Config>>,
     /// The text of the config file that is in use, and the mistakes in the file.
@@ -95,7 +122,7 @@ pub struct App {
     /// Subtitles switched off with a key, first and second.
     pub hidden: Mutex<[bool; 2]>,
     pub playing: Mutex<Playing>,
-    lookups: Mutex<VecDeque<Arc<Lookup>>>,
+    lookups: Mutex<Lookups>,
     next_lookup: AtomicU64,
     clipboard: Mutex<Option<arboard::Clipboard>>,
     /// Our page was loaded, and our connection to a player worked.
@@ -134,9 +161,10 @@ impl App {
             second: Mutex::new(Second::default()),
             hidden: Mutex::new([false; 2]),
             playing: Mutex::new(Playing::default()),
-            lookups: Mutex::new(VecDeque::new()),
+            lookups: Mutex::default(),
             next_lookup: AtomicU64::new(1),
             clipboard: Mutex::new(None),
+            renewing: AtomicBool::new(false),
             page_worked: AtomicBool::new(false),
             player_worked: AtomicBool::new(false),
             closing: Notify::new(),
@@ -206,17 +234,25 @@ impl App {
     }
 
     pub fn remember(&self, found: Found, moment: Moment) -> Arc<Lookup> {
-        let lookup = Arc::new(Lookup { id: self.next_lookup.fetch_add(1, Ordering::Relaxed), found, moment });
-        let mut all = self.lookups.lock().unwrap();
-        all.push_back(lookup.clone());
-        while all.len() > 40 {
-            all.pop_front();
+        let lookup = Arc::new(Lookup { id: self.next_lookup.fetch_add(1, Ordering::Relaxed), found, moment: Mutex::new(moment) });
+        let asked = &mut self.lookups.lock().unwrap().asked;
+        asked.push_back(lookup.clone());
+        while asked.len() > 8 {
+            asked.pop_front();
         }
         lookup
     }
 
+    /// One that the page shows. It can become a card for as long as it may be open.
     pub fn lookup(&self, id: u64) -> Option<Arc<Lookup>> {
-        self.lookups.lock().unwrap().iter().find(|l| l.id == id).cloned()
+        let Lookups { asked, shown } = &mut *self.lookups.lock().unwrap();
+        if let Some(at) = asked.iter().position(|l| l.id == id) {
+            shown.extend(asked.remove(at));
+            while shown.len() > 40 {
+                shown.pop_front();
+            }
+        }
+        shown.iter().find(|l| l.id == id).cloned()
     }
 
     /// The clipboard stays open: on Linux its content belongs to the program that set it.
@@ -257,7 +293,7 @@ impl App {
             "ocr": !config.ocr.command.is_empty(),
             "custom-css": css.unwrap_or_default(),
             "styles": self.dictionary_styles(),
-            "dictionaries": self.library.all().iter().filter(|d| d.is_for(config.search.language)).count(),
+            "dictionaries": self.library.all().iter().filter(|d| d.is_for(config.search.language)).count().max(self.renewing.load(Ordering::Relaxed) as usize),
             "free": {"title": free.title, "about": free.about},
             "spaced": config.search.language.spaced(),
             "repair": config.develops().then(|| State::load(&self.paths).to_repair()),
@@ -274,7 +310,28 @@ impl App {
     }
 
     pub fn reload_dictionaries(&self) {
+        // The list of the one that began first would not have what the other one added.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         self.library.replace(store::open_all(&self.paths.dictionaries()));
+    }
+
+    /// Opens the dictionaries at the start. Those of older versions follow one after the other.
+    pub fn open_dictionaries(&self) {
+        let folder = self.paths.dictionaries();
+        let show = || {
+            self.reload_dictionaries();
+            self.send_config();
+        };
+        self.renewing.store(store::has_older(&folder), Ordering::Relaxed);
+        show();
+        for title in store::renew(&folder, show) {
+            self.tell("warning", format!("{title} is damaged. Add it again"));
+        }
+        if self.renewing.swap(false, Ordering::Relaxed) {
+            self.send_config();
+        }
+        self.library.warm();
     }
 
     /// Only one at a time reads and changes the config file.

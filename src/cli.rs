@@ -265,6 +265,17 @@ async fn get_nuvio(paths: &Paths, say: update::Say<'_>) -> Result<()> {
     }
 }
 
+/// All dictionaries. Those of older versions are made ready for this one first.
+fn installed(paths: &Paths) -> Vec<dict::store::Dictionary> {
+    let folder = paths.dictionaries();
+    if dict::store::has_older(&folder) {
+        progress("Preparing your dictionaries for this version");
+        dict::store::renew(&folder, || ());
+        progress("");
+    }
+    dict::store::open_all(&folder)
+}
+
 fn set_up(paths: &Paths) -> Result<()> {
     config::ensure(&paths.config_file())?;
     let next = install::install(paths)?;
@@ -278,7 +289,7 @@ fn set_up(paths: &Paths) -> Result<()> {
     desktop::done(&format!("Installed. {next}."));
     println!("Settings:     {}", paths.config_file().display());
     println!("Dictionaries: {}", paths.inbox().display());
-    if dict::store::open_all(&paths.dictionaries()).is_empty() {
+    if installed(paths).is_empty() {
         println!("\nPoint at a word in the subtitles, and the player offers JMdict and KANJIDIC.");
         println!("Your own Yomitan dictionaries go into the folder above, as .zip files.");
         if memento::find(None).is_some() {
@@ -380,7 +391,7 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
         }
         DictTask::List => {
             let settings = load(paths);
-            let all = dict::store::open_all(&paths.dictionaries());
+            let all = installed(paths);
             if all.is_empty() {
                 println!("There are none yet. `nuvigo dict get` downloads free ones.");
             }
@@ -391,7 +402,7 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
         }
         DictTask::Remove { names } => {
             // Only names and places: Windows does not remove a file that is open.
-            let all: Vec<_> = dict::store::open_all(&paths.dictionaries()).into_iter().map(|d| (d.info.title.clone(), d.path.clone())).collect();
+            let all: Vec<_> = installed(paths).into_iter().map(|d| (d.info.title.clone(), d.path.clone())).collect();
             for name in names {
                 let found: Vec<_> = all.iter().filter(|(title, _)| dict::store::matches(title, &name)).collect();
                 match found.as_slice() {
@@ -509,7 +520,7 @@ fn doctor(paths: &Paths) -> Result<()> {
     }
     row("Updates", format!("Nuvio: {:?}, itself: {:?}", settings.updates.nuvio, settings.updates.app).to_lowercase());
 
-    let all = dict::store::open_all(&paths.dictionaries());
+    let all = installed(paths);
     row(
         "Dictionaries",
         if all.is_empty() {

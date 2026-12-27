@@ -1,34 +1,14 @@
-//! Dictionaries on disk. Each one is its own SQLite file, so adding one cannot damage another,
-//! removing one is deleting a file, and several can be searched at the same time.
+//! The dictionaries of a computer. Each one is a file of its own, so adding one cannot damage another, and removing one is
+//! deleting a file.
 
+use super::file::{EXTENSION, Place, Reader};
+use super::import;
 use super::language::Language;
-use anyhow::{Context, Result};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use super::search::Tag;
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-
-pub const SCHEMA: &str = "
-CREATE TABLE info(key TEXT PRIMARY KEY, value) WITHOUT ROWID;
-CREATE TABLE term(
-    id INTEGER PRIMARY KEY, expression TEXT NOT NULL, reading TEXT NOT NULL, tags TEXT NOT NULL,
-    rules TEXT NOT NULL, score REAL NOT NULL, glossary BLOB NOT NULL, term_tags TEXT NOT NULL);
-CREATE TABLE term_meta(id INTEGER PRIMARY KEY, expression TEXT NOT NULL, mode TEXT NOT NULL, data TEXT NOT NULL);
-CREATE TABLE kanji(
-    id INTEGER PRIMARY KEY, character TEXT NOT NULL, onyomi TEXT NOT NULL, kunyomi TEXT NOT NULL,
-    tags TEXT NOT NULL, meanings TEXT NOT NULL, stats TEXT NOT NULL);
-CREATE TABLE kanji_meta(id INTEGER PRIMARY KEY, character TEXT NOT NULL, mode TEXT NOT NULL, data TEXT NOT NULL);
-CREATE TABLE tag(name TEXT PRIMARY KEY, category TEXT NOT NULL, ord REAL NOT NULL, notes TEXT NOT NULL, score REAL NOT NULL);
-CREATE TABLE media(path TEXT PRIMARY KEY, data BLOB NOT NULL);
-";
-
-pub const INDEXES: &str = "
-CREATE INDEX term_expression ON term(expression);
-CREATE INDEX term_reading ON term(reading) WHERE reading != '';
-CREATE INDEX term_meta_expression ON term_meta(expression);
-CREATE INDEX kanji_character ON kanji(character);
-CREATE INDEX kanji_meta_character ON kanji_meta(character);
-";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,23 +58,23 @@ fn thousands(n: u64) -> String {
 pub struct Dictionary {
     pub path: PathBuf,
     pub info: Info,
-    packing: Option<zstd::dict::DecoderDictionary<'static>>,
-    connections: Mutex<Vec<Connection>>,
+    pub file: Reader,
+    tags: HashMap<String, Tag>,
+    first: String,
     language: Option<Language>,
 }
 
 impl Dictionary {
     pub fn open(path: &Path) -> Result<Self> {
-        let connection = connect(path)?;
-        let text: String = connection.query_row("SELECT value FROM info WHERE key = 'info'", [], |r| r.get(0))?;
-        let packing: Option<Vec<u8>> = connection.query_row("SELECT value FROM info WHERE key = 'packing'", [], |r| r.get(0)).optional()?;
-        let info: Info = serde_json::from_str(&text)?;
+        let (file, about) = Reader::open(path)?;
+        let tags = about.tags.into_iter().map(|(name, category, order, notes)| (name.clone(), Tag { name, category, notes, value: None, order }));
         Ok(Self {
             path: path.into(),
-            language: Language::of(&info.language).or_else(|| guess(&connection)),
-            info,
-            packing: packing.map(|p| zstd::dict::DecoderDictionary::copy(&p)),
-            connections: Mutex::new(vec![connection]),
+            language: Language::of(&about.info.language).or_else(|| Language::of(&about.looks_like)),
+            tags: tags.collect(),
+            first: about.first,
+            info: about.info,
+            file,
         })
     }
 
@@ -114,8 +94,7 @@ impl Dictionary {
 
     /// It says how common words are. What is counted with that are accents.
     pub fn has_frequencies(&self) -> bool {
-        let first = || self.with(|c| Ok(c.query_row("SELECT mode FROM term_meta LIMIT 1", [], |r| r.get::<_, String>(0)).optional()?));
-        self.info.meta > 0 && (!self.info.frequency_mode.is_empty() || first().is_ok_and(|mode| mode.as_deref() == Some("freq")))
+        self.info.meta > 0 && (!self.info.frequency_mode.is_empty() || self.first == "freq")
     }
 
     /// Stable short name for addresses: the file name.
@@ -123,72 +102,42 @@ impl Dictionary {
         self.path.file_stem().and_then(|s| s.to_str()).unwrap_or_default()
     }
 
-    pub fn with<T>(&self, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let connection = self.connections.lock().unwrap().pop();
-        let connection = match connection {
-            Some(c) => c,
-            None => connect(&self.path)?,
-        };
-        let result = work(&connection);
-        self.connections.lock().unwrap().push(connection);
-        result
+    /// What the dictionary says about one of its tags.
+    pub fn tag(&self, name: &str) -> Tag {
+        self.tags.get(name).cloned().unwrap_or_else(|| Tag::named(name))
     }
 
-    pub fn unpack(&self, data: &[u8]) -> Result<serde_json::Value> {
-        use std::io::Read;
-        let mut text = Vec::with_capacity(data.len() * 6);
-        match &self.packing {
-            Some(dictionary) => {
-                zstd::stream::read::Decoder::with_prepared_dictionary(data, dictionary)?.read_to_end(&mut text)?;
-            }
-            None => {
-                zstd::stream::read::Decoder::new(data)?.read_to_end(&mut text)?;
-            }
-        }
-        Ok(serde_json::from_slice(&text)?)
+    /// Definitions as JSON, or nothing when the file is damaged.
+    pub fn glossary(&self, place: Place) -> String {
+        self.file.text(place).map_or(String::new(), |text| String::from_utf8(text.to_vec()).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
     }
 
-    pub fn media(&self, path: &str) -> Result<Option<Vec<u8>>> {
-        self.with(|c| Ok(c.prepare_cached("SELECT data FROM media WHERE path = ?")?.query_row([path], |r| r.get(0)).optional()?))
+    pub fn media(&self, path: &str) -> Option<Vec<u8>> {
+        self.file.picture(path)
     }
 }
 
 /// Most dictionaries for Japanese do not say that they are. Kana tells, and pinyin does it for Chinese.
-fn guess(connection: &Connection) -> Option<Language> {
+pub fn guess(some: &[String]) -> Option<Language> {
     let mut chinese = false;
-    for sql in [
-        "SELECT expression || ' ' || reading FROM term LIMIT 400",
-        "SELECT expression || ' ' || data FROM term_meta LIMIT 400",
-        "SELECT character || ' ' || onyomi || ' ' || kunyomi FROM kanji LIMIT 100",
-    ] {
-        let mut statement = connection.prepare(sql).ok()?;
-        let texts = statement.query_map([], |r| r.get::<_, String>(0)).ok()?;
-        for text in texts.flatten() {
-            if text.chars().any(super::text::is_kana) {
-                return Some(Language::Japanese);
-            }
-            chinese |= text.chars().next().is_some_and(super::text::is_kanji) && text.chars().any(|c| "āáǎàēéěèīíǐìōóǒòūúǔùǚǜ".contains(c));
+    for text in some {
+        if text.chars().any(super::text::is_kana) {
+            return Some(Language::Japanese);
         }
+        chinese |= text.chars().next().is_some_and(super::text::is_kanji) && text.chars().any(|c| "āáǎàēéěèīíǐìōóǒòūúǔùǚǜ".contains(c));
     }
     chinese.then_some(Language::Chinese)
 }
 
-fn connect(path: &Path) -> Result<Connection> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-        .with_context(|| format!("could not open {}", path.display()))?;
-    connection.execute_batch("PRAGMA mmap_size = 1073741824; PRAGMA query_only = 1; PRAGMA cache_size = -4096;")?;
-    connection.set_prepared_statement_cache_capacity(32);
-    Ok(connection)
+fn files(folder: &Path, extension: &str) -> Vec<PathBuf> {
+    let all = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
+    all.filter(|p| p.extension().is_some_and(|e| e == extension)).collect()
 }
 
 /// Every dictionary in the folder, oldest first.
 pub fn open_all(folder: &Path) -> Vec<Dictionary> {
-    let mut out: Vec<Dictionary> = std::fs::read_dir(folder)
+    let mut out: Vec<Dictionary> = files(folder, EXTENSION)
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "db"))
         .filter_map(|p| match Dictionary::open(&p) {
             Ok(d) => Some(d),
             Err(e) => {
@@ -210,11 +159,46 @@ pub fn open_all(folder: &Path) -> Vec<Dictionary> {
     kept
 }
 
+/// Versions before 0.6 had databases. They are turned into files of now, which takes less than a second for a large one, and
+/// deleted. `ready` runs after each. A damaged one stays as it is, and its title is returned.
+pub fn renew(folder: &Path, ready: impl Fn()) -> Vec<String> {
+    let mut lost = Vec::new();
+    for path in files(folder, "db") {
+        let info = match import::older_info(&path) {
+            Ok(info) => info,
+            // Another Nuvigo was faster.
+            Err(_) if !path.exists() => continue,
+            Err(e) => {
+                crate::log!("a dictionary of an older version cannot be read, {}: {e:#}", path.display());
+                continue;
+            }
+        };
+        // It is there already when Windows did not let the old file go, or when it was added again.
+        let newer = Dictionary::open(&file_for(folder, &info.title)).is_ok_and(|d| d.info.added >= info.added);
+        match if newer { Ok(()) } else { import::older(&path, folder) } {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&path);
+                ready();
+            }
+            Err(e) => {
+                crate::log!("{} could not be taken over: {e:#}", info.title);
+                lost.push(info.title);
+            }
+        }
+    }
+    lost
+}
+
+/// Whether some wait for that.
+pub fn has_older(folder: &Path) -> bool {
+    !files(folder, "db").is_empty()
+}
+
 /// Where a dictionary with this title is kept.
 pub fn file_for(folder: &Path, title: &str) -> PathBuf {
     use sha2::Digest;
     let hash = sha2::Sha256::digest(title.as_bytes());
-    folder.join(format!("{}.db", hex::encode(&hash[..8])))
+    folder.join(format!("{}.{EXTENSION}", hex::encode(&hash[..8])))
 }
 
 /// Whether a name from the config file means this dictionary. A name without the date or
@@ -254,19 +238,103 @@ mod tests {
             import::yomitan(&archive, &folder, &|_| ()).unwrap();
         };
         let meaning = |d: &Dictionary| {
-            let packed: Vec<u8> = d.with(|c| Ok(c.query_row("SELECT glossary FROM term", [], |r| r.get(0))?)).unwrap();
-            d.unpack(&packed).unwrap()[0].as_str().unwrap().to_string()
+            let word = d.file.terms("猫", nuvigo_dict::hash("猫".as_bytes())).next().unwrap();
+            d.glossary(word.glossary)
         };
         add("cat");
         let open = open_all(&folder);
-        assert_eq!(open.iter().map(meaning).collect::<Vec<_>>(), ["cat"]);
+        assert_eq!(open.iter().map(meaning).collect::<Vec<_>>(), [r#"["cat"]"#]);
         // The order is by the second in which they were added.
         std::thread::sleep(std::time::Duration::from_millis(1100));
         add("a cat");
-        assert_eq!(open_all(&folder).iter().map(meaning).collect::<Vec<_>>(), ["a cat"]);
+        assert_eq!(open_all(&folder).iter().map(meaning).collect::<Vec<_>>(), [r#"["a cat"]"#]);
         drop(open);
-        assert_eq!(open_all(&folder).iter().map(meaning).collect::<Vec<_>>(), ["a cat"]);
+        assert_eq!(open_all(&folder).iter().map(meaning).collect::<Vec<_>>(), [r#"["a cat"]"#]);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "the archive and one dictionary");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// What versions before 0.6 wrote.
+    fn older(folder: &Path, title: &str, words: usize, packed: bool) -> PathBuf {
+        use rusqlite::params;
+        let path = file_for(folder, title).with_extension("db");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE info(key TEXT PRIMARY KEY, value) WITHOUT ROWID;
+             CREATE TABLE term(
+                id INTEGER PRIMARY KEY, expression TEXT NOT NULL, reading TEXT NOT NULL, tags TEXT NOT NULL,
+                rules TEXT NOT NULL, score REAL NOT NULL, glossary BLOB NOT NULL, term_tags TEXT NOT NULL);
+             CREATE TABLE term_meta(id INTEGER PRIMARY KEY, expression TEXT NOT NULL, mode TEXT NOT NULL, data TEXT NOT NULL);
+             CREATE TABLE kanji(
+                id INTEGER PRIMARY KEY, character TEXT NOT NULL, onyomi TEXT NOT NULL, kunyomi TEXT NOT NULL,
+                tags TEXT NOT NULL, meanings TEXT NOT NULL, stats TEXT NOT NULL);
+             CREATE TABLE kanji_meta(id INTEGER PRIMARY KEY, character TEXT NOT NULL, mode TEXT NOT NULL, data TEXT NOT NULL);
+             CREATE TABLE tag(name TEXT PRIMARY KEY, category TEXT NOT NULL, ord REAL NOT NULL, notes TEXT NOT NULL, score REAL NOT NULL);
+             CREATE TABLE media(path TEXT PRIMARY KEY, data BLOB NOT NULL);
+             BEGIN;",
+        )
+        .unwrap();
+        let texts: Vec<String> = (0..words).map(|i| format!(r#"["the meaning of word number {i}"]"#)).collect();
+        let packing = packed.then(|| zstd::dict::from_samples(&texts, 4096).unwrap());
+        let mut packer = packing.as_deref().map_or_else(|| zstd::bulk::Compressor::new(9), |d| zstd::bulk::Compressor::with_dictionary(9, d)).unwrap();
+        for (i, text) in texts.iter().enumerate() {
+            let (word, reading) = (format!("word {i}"), if i % 2 == 0 { "" } else { "read" });
+            let glossary = packer.compress(text.as_bytes()).unwrap();
+            db.execute("INSERT INTO term VALUES(NULL, ?, ?, 'n', 'v1', ?, ?, 'P')", params![word, reading, i as f64 / 2.0, glossary]).unwrap();
+        }
+        db.execute_batch(
+            r#"INSERT INTO term_meta VALUES(NULL, 'word 3', 'freq', '{"value": 7}');
+               INSERT INTO kanji_meta VALUES(NULL, '猫', 'freq', '900');
+               INSERT INTO kanji VALUES(NULL, '猫', 'ビョウ', 'ねこ', 'jouyou', '["cat"]', '{"strokes": "11"}');
+               INSERT INTO tag VALUES('n', 'partOfSpeech', -3, 'noun', 0);
+               INSERT INTO media VALUES('a/b.png', x'010203');"#,
+        )
+        .unwrap();
+        // The accents and frequencies of kanji were counted, too.
+        let info = Info { title: title.into(), terms: words as u64, meta: 2, kanji: 1, added: 5, ..Info::default() };
+        db.execute("INSERT INTO info VALUES('info', ?)", [serde_json::to_string(&info).unwrap()]).unwrap();
+        if let Some(packing) = packing {
+            db.execute("INSERT INTO info VALUES('packing', ?)", [packing]).unwrap();
+        }
+        db.execute_batch("COMMIT").unwrap();
+        path
+    }
+
+    #[test]
+    fn those_of_older_versions_are_taken_over() {
+        let folder = std::env::temp_dir().join(format!("nuvigo-older-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (large, small) = (older(&folder, "Large", 20_000, true), older(&folder, "Small", 3, false));
+        // Something is missing in this one, and the other is not even a database.
+        let lost = older(&folder, "Lost", 3, false);
+        rusqlite::Connection::open(&lost).unwrap().execute("DELETE FROM term WHERE id = 2", []).unwrap();
+        let broken = folder.join("0123456789abcdef.db");
+        std::fs::write(&broken, "nothing").unwrap();
+        assert!(has_older(&folder) && open_all(&folder).is_empty());
+        let ready = std::cell::Cell::new(0);
+        assert_eq!((renew(&folder, || ready.set(ready.get() + 1)), ready.get()), (vec!["Lost".to_string()], 2));
+        assert!(!large.exists() && !small.exists() && lost.exists() && broken.exists(), "only what was taken over is gone");
+        let all = open_all(&folder);
+        assert_eq!(all.iter().map(|d| (d.title(), d.info.terms, d.info.meta, d.info.kanji, d.info.added)).collect::<Vec<_>>(), [("Large", 20_000, 2, 1, 5), ("Small", 3, 2, 1, 5)]);
+        let word = |d: &Dictionary, text: &str| {
+            let found = d.file.terms(text, nuvigo_dict::hash(text.as_bytes())).next().map(|t| (t.reading.to_string(), t.tags.to_string(), t.rules.to_string(), t.score, t.term_tags.to_string(), d.glossary(t.glossary)));
+            found.map(|f| format!("{f:?}")).unwrap_or_default()
+        };
+        assert_eq!(word(&all[0], "word 19999"), r#"("read", "n", "v1", 9999.5, "P", "[\"the meaning of word number 19999\"]")"#);
+        assert_eq!(word(&all[1], "word 2"), r#"("", "n", "v1", 1.0, "P", "[\"the meaning of word number 2\"]")"#);
+        for d in &all {
+            use super::super::file::Kind;
+            assert_eq!(d.file.meta(Kind::Meta, "word 3").collect::<Vec<_>>(), [("freq", r#"{"value": 7}"#)]);
+            assert_eq!(d.file.meta(Kind::KanjiMeta, "猫").collect::<Vec<_>>(), [("freq", "900")]);
+            assert_eq!(d.file.kanji("猫").collect::<Vec<_>>(), [["ビョウ", "ねこ", "jouyou", r#"["cat"]"#, r#"{"strokes": "11"}"#]]);
+            assert_eq!((d.media("a/b.png"), d.tag("n").notes.as_str()), (Some(vec![1, 2, 3]), "noun"));
+        }
+        // The next start leaves everything as it is, until the one that was lost is added again.
+        assert_eq!(renew(&folder, || panic!("nothing is left to do")), ["Lost"]);
+        assert_eq!(open_all(&folder).len(), 2);
+        drop(all);
+        std::fs::copy(file_for(&folder, "Small"), file_for(&folder, "Lost")).unwrap();
+        assert!(renew(&folder, || ()).is_empty() && !lost.exists());
         std::fs::remove_dir_all(folder).unwrap();
     }
 

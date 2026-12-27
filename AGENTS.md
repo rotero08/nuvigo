@@ -65,6 +65,15 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 - `NUVIGO_DICTIONARIES=FOLDER NUVIGO_LOOK="de|Er ging gestern aus.|ging" cargo test look_around -- --nocapture --ignored` shows what is found in a real sentence, one for each line of `NUVIGO_LOOK`. Judge a change by many of them, in all languages.
 - French explained in French and German in German are too large to be made on a TV. A computer does it on the page of *Add dictionaries*.
 
+## Dictionaries
+
+`dict/` is a crate of its own that reads Yomitan archives, and `src/dict/` makes the dictionaries of a computer from them and searches in them.
+
+- An archive becomes one file, `HASH.dict`, whose parts are described at the top of `src/dict/file.rs`. It is mapped into memory and read where it is needed. A change of its form needs another `MARK` and a way for files that are there already, as `renew` in `store.rs` is one for the databases of versions before 0.6.
+- Speed was asked for: adding and answering have to be at least as fast as in Hachidori, a fork of Yomitan. All processors work on an archive, and a large dictionary takes a fifth of a second. A search takes one or two milliseconds with 25 dictionaries. After the start of the computer everything is still on the disk, and then it only stays quick because the disk is asked for all that a word needs at once (`expect_…`).
+- `NUVIGO_DICTIONARIES=FOLDER NUVIGO_SENTENCES=FILE cargo test --release how_fast -- --nocapture --ignored` measures it, with a line `ja|昨日は何も食べなかった。` in the file for each sentence. With `NUVIGO_DUMP=FILE` it writes down all that was found, so that a faster way can be compared with the one before.
+- The page asks 12 ms after the pointer has reached a word, and draws the first screenful first. Whether it shows the popup is another matter: without a key the pointer has to rest for `search.delay`, 200 ms, because its owner does not want anything to open when a hand only passes over a subtitle. With the key held it opens at once.
+
 ## Tracking
 
 `src/tracking/` logs in NihongoTracker and AniList, and `tv/app/tracking.js` does the same with the same rules on the TVs, so a change belongs into both.

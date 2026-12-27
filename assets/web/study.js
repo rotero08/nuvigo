@@ -575,31 +575,47 @@ const allowed = spot => {
   return c.method === "hover" || modifierHeld();
 };
 
-const rest = { key: null, timer: 0, spot: null };
-/** Starts a lookup once the pointer has rested on the same character. */
+/** Other lines can be between a word and its popup. The pointer only crosses them on its way. */
+const crosses = spot => {
+  const { open, origin } = popup;
+  const place = open && origin?.line && spot.slot && subs[spot.slot].chars[spot.index]?.getBoundingClientRect();
+  return place && (origin.over ? place.bottom <= origin.line.top + 2 : place.top >= origin.line.bottom - 2);
+};
+/** How long the pointer has to rest. Whoever holds the key has said already that this word is meant. */
+const patience = spot => (crosses(spot) ? Math.max(200, config.search.delay) : modifierHeld() ? 0 : config.search.delay);
+
+const EARLY = 12;
+const rest = { key: null, timer: 0, early: 0, spot: null };
+/** Opens the popup once the pointer has rested on the same character. */
 const consider = (spot, now = false) => {
   const key = spot && allowed(spot) ? spot.key : null;
   rest.spot = spot;
   if (key === rest.key) return;
   rest.key = key;
   window.clearTimeout(rest.timer);
-  if (key) rest.timer = window.setTimeout(() => lookUp(spot), now ? 0 : config.search.delay);
+  window.clearTimeout(rest.early);
+  if (!key) return;
+  const wait = now ? 0 : patience(spot);
+  let found;
+  // Asked before that, so that the answer is there by then.
+  if (wait > EARLY) rest.early = window.setTimeout(() => { found = find(spot); }, EARLY);
+  rest.timer = window.setTimeout(() => lookUp(spot, found), wait);
 };
 
-let latest = 0;
-const lookUp = async spot => {
-  const ticket = ++latest;
+/** What the dictionaries say about a place: { text, data } or { text, error }. */
+const find = spot => {
   const request = spot.query !== undefined ? { query: spot.query }
     : spot.source ? { text: popup.source.text, index: spot.index }
     : { text: subs[spot.slot].text, index: spot.index, slot: spot.slot };
-  let data;
-  try {
-    data = await ask("search", request);
-  } catch (error) {
-    toast(error.message, "error");
-    return;
-  }
-  if (ticket !== latest || (spot.slot && request.text !== subs[spot.slot].text)) return;
+  return ask("search", request).then(data => ({ text: request.text, data }), error => ({ text: request.text, error }));
+};
+
+let latest = 0;
+const lookUp = async (spot, found = find(spot)) => {
+  const ticket = ++latest;
+  const { text, data, error } = await found;
+  if (ticket !== latest || (spot.slot && text !== subs[spot.slot].text)) return;
+  if (error) return toast(error.message, "error");
   if (!data.terms.length && !data.kanji) {
     if (!config.dictionaries && !spot.query) openHelp(spot);
     return;
@@ -637,7 +653,7 @@ const openPopup = (data, spot) => {
   const s = subs[spot.slot];
   start();
   mark(s, covered(s.chars, data.terms[0]?.start ?? spot.index, data.terms[0]?.length || 1));
-  popup.origin = { slot: spot.slot, x: pointer.x, anchor: s.node.getBoundingClientRect() };
+  popup.origin = { slot: spot.slot, x: pointer.x, anchor: s.node.getBoundingClientRect(), line: s.chars[spot.index]?.getBoundingClientRect() };
   replaceView(data);
 };
 const start = () => {
@@ -718,10 +734,29 @@ const goBack = () => {
 const showView = () => {
   const view = popup.views.at(-1);
   popup.body.replaceChildren(...(view ? [view.node] : []));
-  popup.body.scrollTop = view?.scroll || 0;
   drawBar();
   placePopup();
+  if (view?.scroll) drawParts(view);
+  else if (view) drawScreen(view);
+  popup.body.scrollTop = view?.scroll || 0;
   layout();
+};
+
+/** Draws the parts of a view that are still missing, as long as `more` says yes. */
+const drawParts = (view, more = () => true) => {
+  while (view.later?.length && more()) view.later.shift()();
+};
+/** With many dictionaries most of a view is below the edge. What can be seen comes first, and the rest in small steps. */
+const drawScreen = view => {
+  let since = 0;
+  drawParts(view, () => since++ % 4 || popup.body.scrollHeight <= config.popup.height * 1.2);
+  const step = () => {
+    if (popup.views.at(-1) !== view) return;
+    const end = performance.now() + 6;
+    drawParts(view, () => performance.now() < end);
+    if (view.later.length) window.setTimeout(step, 12);
+  };
+  if (view.later?.length) window.setTimeout(step, 40);
 };
 
 const drawBar = () => {
@@ -752,7 +787,7 @@ const placePopup = () => {
   }
   const { x, anchor } = popup.origin;
   const room = { over: anchor.top - gap * 2, under: height() - anchor.bottom - gap * 2 };
-  const over = room.over >= config.popup.height || room.over >= room.under;
+  const over = popup.origin.over = room.over >= config.popup.height || room.over >= room.under;
   const h = Math.min(config.popup.height, over ? room.over : room.under);
   Object.assign(style, {
     left: `${clamp(x - w / 2, originX() + gap, originX() + width() - w - gap)}px`,
@@ -788,21 +823,36 @@ const makeView = (data, kanjiFirst, again) => {
     data, kanjiFirst, scroll: 0, current: 0, can: null, kana: new Set(),
     name: data.terms[0]?.expression || data.kanji?.character || "",
     entries: [],
+    // Functions that draw one part after the other, from top to bottom.
+    later: [],
   };
   const { terms, kanji } = data;
-  view.entries = terms.map((term, i) => makeEntry(view, term, i));
-  if (kanji) view.entries.push(makeKanji(view, kanji));
+  if (kanji && kanjiFirst) view.entries.push(makeKanji(view, kanji));
+  view.entries.unshift(...terms.map((term, i) => makeEntry(view, term, i)));
+  if (kanji && !kanjiFirst) view.entries.push(makeKanji(view, kanji));
   view.notice = el("p", { className: "notice" });
   const kanjiAt = kanji ? view.entries.length - 1 : -1;
   view.node = el("div", { className: "view" }, view.notice, kanjiFirst && kanji ? [view.entries[kanjiAt], view.entries.slice(0, -1)] : view.entries);
   select(view, kanjiFirst && kanji ? kanjiAt : 0, false);
   if (again || popup.sample) return view;
+  tell("shown", { lookup: data.lookup }); // so that it can become a card for as long as it is open
   if (config.anki.enabled) checkCards(view);
   if (config.popup["auto-play-audio"] && terms.length) play(view, 0, true);
   return view;
 };
 
-const makeEntry = (view, term, i) => {
+const makeEntry = (view, term, i) => drawnLater(view, el("article", { className: "entry", data: { entry: i } }), i,
+  () => makeHead(term), ...term.definitions.map((d, n) => () => makeDefinition(term, d, n)));
+
+/** An entry that is filled when its turn comes. The first part has the buttons. */
+const drawnLater = (view, entry, i, ...parts) => {
+  const add = make => entry.append(...[make()].flat().filter(Boolean));
+  view.later.push(...parts.map((make, n) => (n ? () => add(make) : () => { add(make); drawButtons(view, i); })));
+  return entry;
+};
+
+/** The word with its buttons and labels. */
+const makeHead = term => {
   const p = config.popup;
   const same = !term.reading || term.reading === term.expression;
   const chips = [];
@@ -817,7 +867,7 @@ const makeEntry = (view, term, i) => {
       chips.push(chip("pitch", null, pitch.title, pitch.accents.map(a => [" ", accent(pitch.mora, a)])));
     }
   }
-  return el("article", { className: "entry", data: { entry: i } },
+  return [
     el("header", {},
       el("div", { className: "word", lang: learned() },
         !same && el("div", { className: "reading", textContent: term.reading }),
@@ -828,7 +878,7 @@ const makeEntry = (view, term, i) => {
         tool("audio", "audio", "Play. Right click for all recordings"))),
     p["show-conjugation"] && term.conjugation.length > 0 && el("div", { className: "conjugation", textContent: term.conjugation.map(c => `‹ ${c}`).join(" ") }),
     chips.length > 0 && el("div", { className: "chips" }, chips),
-    term.definitions.map((d, n) => makeDefinition(term, d, n)));
+  ];
 };
 
 /** Kana with a line over the high part, and the number of the one after which the voice falls. */
@@ -855,7 +905,7 @@ const makeDefinition = (term, d, n) => {
     el("div", { className: "gloss yomitan-glossary" }, el("div", { data: { dictionary: d.title }, html })));
 };
 
-const makeKanji = (view, kanji) => el("article", { className: "entry kanji", data: { entry: "kanji" } },
+const makeKanji = (view, kanji) => drawnLater(view, el("article", { className: "entry kanji", data: { entry: "kanji" } }), view.data.terms.length, () => [
   el("header", {},
     el("div", { className: "character", lang: learned(), textContent: kanji.character }),
     el("div", { className: "tools" }, tool("add", "add", "Add to Anki", { hidden: true }))),
@@ -865,13 +915,15 @@ const makeKanji = (view, kanji) => el("article", { className: "entry kanji", dat
     e.onyomi.length > 0 && el("div", { className: "readings", lang: learned() }, el("b", { textContent: "On " }), e.onyomi.join("、")),
     e.kunyomi.length > 0 && el("div", { className: "readings", lang: learned() }, el("b", { textContent: "Kun " }), e.kunyomi.join("、")),
     e.meanings.length > 0 && el("ol", { className: "meanings" }, e.meanings.map(m => el("li", { textContent: m }))),
-    e.stats.length > 0 && el("div", { className: "stats" }, e.stats.filter(s => s.value).map(s => chip("tag", s.notes, `${s.notes || s.name} `, el("b", { textContent: s.value })))))));
+    e.stats.length > 0 && el("div", { className: "stats" }, e.stats.filter(s => s.value).map(s => chip("tag", s.notes, `${s.notes || s.name} `, el("b", { textContent: s.value }))))))]);
 
 const select = (view, index, scroll = true) => {
   if (!view.entries.length) return;
   view.current = clamp(index, 0, view.entries.length - 1);
   view.entries.forEach((e, i) => e.classList.toggle("current", i === view.current));
-  if (scroll) view.entries[view.current].scrollIntoView({ block: "start" });
+  if (!scroll) return;
+  drawParts(view);
+  view.entries[view.current].scrollIntoView({ block: "start" });
 };
 
 // ---- Cards and audio ----
@@ -893,6 +945,7 @@ const drawButtons = (view, i) => {
   const entry = view.entries[i];
   const add = entry.querySelector("[data-do=add]");
   const kana = entry.querySelector("[data-do=kana]");
+  if (!add) return; // It is drawn later, with this.
   const known = canAdd(view, i);
   add.hidden = typeof known !== "boolean";
   add.classList.toggle("known", known === false);
@@ -913,6 +966,7 @@ const addCard = async (view, i, recording) => {
   if (!config.anki.enabled) return toast("Cards are off. Set enabled = true under [anki] in the settings file", "error");
   const known = canAdd(view, i);
   if (known === false) return tell("browse", { lookup: view.data.lookup, term: termOf(view, i) ? i : null });
+  drawParts(view);
   const button = view.entries[i].querySelector("[data-do=add]");
   if (button.classList.contains("busy")) return;
   const term = termOf(view, i);

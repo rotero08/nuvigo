@@ -1,4 +1,5 @@
 pub mod deinflect;
+pub mod file;
 pub mod free;
 pub mod glossary;
 pub mod import;

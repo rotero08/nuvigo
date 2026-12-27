@@ -1,0 +1,15 @@
+[package]
+name = "nuvigo-dict"
+description = "Reads Yomitan dictionaries fast, on computers and inside the pages for TVs and phones"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+anyhow = "1"
+memchr = "2"
+miniz_oxide = "0.8"

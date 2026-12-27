@@ -28,8 +28,7 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
     let worker = app.clone();
     tokio::task::spawn_blocking(move || {
         clean(&worker.paths);
-        worker.reload_dictionaries();
-        worker.send_config();
+        worker.open_dictionaries();
     });
     tokio::spawn(app.clone().watch());
     tokio::spawn(app.clone().watch_folder());
