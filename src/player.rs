@@ -334,9 +334,9 @@ impl Player {
     }
 
     /// Asks for the line of a track that was just chosen. During a pause mpv may read it only after it has told that
-    /// the text changed, and then it says nothing until the video goes on.
+    /// the text changed, and then it says nothing until the video goes on. From a slow server that takes a while.
     async fn ask_line(self: &Arc<Self>, app: &Arc<App>, slot: Slot, track: i64) {
-        for wait in [300, 1000, 3000] {
+        for wait in [300, 1000, 2000, 3000, 5000, 10000] {
             tokio::time::sleep(Duration::from_millis(wait)).await;
             let Some(text) = self.mpv.get(&format!("{}sub-text", slot.prefix())).await else { continue };
             {

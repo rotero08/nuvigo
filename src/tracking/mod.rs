@@ -294,6 +294,7 @@ struct Look {
     player: u32,
     path: String,
     position: f64,
+    speed: f64,
     at: Instant,
 }
 
@@ -347,7 +348,7 @@ async fn look(app: &Arc<App>, config: &Config, last: &mut Option<Look>) {
     let (Some(position), Some(length), Some(path)) = (mpv.get_f64("time-pos").await, mpv.get_f64("duration").await, mpv.get_string("path").await) else { return };
     let speed = mpv.get_f64("speed").await.unwrap_or(1.0).max(0.01);
     let sound = mpv.get_string("current-tracks/audio/lang").await.unwrap_or_default();
-    let before = last.replace(Look { player: player.id, path: path.clone(), position, at: Instant::now() });
+    let before = last.replace(Look { player: player.id, path: path.clone(), position, speed, at: Instant::now() });
     if length <= 0.0 {
         return;
     }
@@ -357,8 +358,9 @@ async fn look(app: &Arc<App>, config: &Config, last: &mut Option<Look>) {
         Some(before) if before.player == player.id && before.path == path => {
             let (moved, time) = (position - before.position, before.at.elapsed().as_secs_f64());
             // More than that is a jump. A pause does not move, and what was watched right before one counts.
-            if moved > 0.0 && moved <= time * speed + 1.5 {
-                went = ((moved / speed).min(time), moved);
+            let fastest = speed.max(before.speed);
+            if moved > 0.0 && moved <= time * fastest + 1.5 {
+                went = ((moved / fastest).min(time), moved);
             }
         }
         // Another file. It is another episode only if Nuvio says so.

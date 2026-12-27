@@ -93,13 +93,14 @@
     const viewing = (kept.viewings[video.id] ??= fresh());
     const now = performance.now() / 1000;
     const before = last;
-    last = { position: video.position, at: now };
+    last = { position: video.position, speed: video.speed, at: now };
     if (before) {
       const moved = video.position - before.position;
       const time = now - before.at;
       // More than that is a jump. A pause does not move.
-      if (moved > 0 && moved <= time * video.speed + 1.5) {
-        const watched = Math.min(moved / video.speed, time);
+      const fastest = Math.max(video.speed, before.speed);
+      if (moved > 0 && moved <= time * fastest + 1.5) {
+        const watched = Math.min(moved / fastest, time);
         on.since += watched;
         viewing.watched += watched;
         viewing.seen += moved;
