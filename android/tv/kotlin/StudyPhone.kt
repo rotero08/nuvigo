@@ -77,8 +77,8 @@ internal class StudyPhone(private val context: Context) {
                 addHeader("X-Content-Type-Options", "nosniff")
                 addHeader(
                     "Content-Security-Policy",
-                    "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'nonce-$token'; " +
-                        "connect-src 'self'; form-action 'none'; frame-ancestors 'none'"
+                    "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'nonce-$token' 'wasm-unsafe-eval'; " +
+                        "worker-src blob:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'"
                 )
             }
         }

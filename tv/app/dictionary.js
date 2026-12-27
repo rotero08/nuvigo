@@ -193,10 +193,9 @@
         whole = this.ask(name);
         this.recent.set(name, whole);
         whole.catch(() => this.recent.delete(name));
-        if (this.recent.size > 10) this.recent.delete(this.recent.keys().next().value);
+        if (this.recent.size > 30) this.recent.delete(this.recent.keys().next().value);
       }
-      const packed = new Uint8Array(await whole, at, size);
-      return globalThis.NuvigoConvert.inflate(new Blob([packed]));
+      return globalThis.NuvigoConvert.inflate(new Uint8Array(await whole, at, size));
     }
   }
 

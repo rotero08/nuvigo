@@ -111,7 +111,7 @@
       rows.push({ group: "Free, from the internet" }, EXPLAINED);
       if (missing.length) {
         for (const item of missing) {
-          const about = item.problem || (item.share !== undefined ? "This takes a minute or two. You can go on watching." : item.about);
+          const about = item.problem || (item.share !== undefined ? "You can go on watching while it comes." : item.about);
           rows.push({ id: `free:${item.id}`, title: item.id, about, value: item.share === undefined ? "Download" : `${Math.round(item.share * 100)} %`, act: () => void study.download(item) });
         }
       }

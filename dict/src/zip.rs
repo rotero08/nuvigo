@@ -1,6 +1,10 @@
 //! The files of a zip archive. Only the pieces that are needed are read, as archives with pictures can be larger than the
 //! memory of a phone.
 
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 use anyhow::{Context, Result, bail};
 
 /// Where an archive is: a file, or something that a page has.
@@ -145,15 +149,38 @@ impl<S: Source> Archive<S> {
 /// Unpacks what is `size` long then.
 pub fn inflate(packed: &[u8], size: usize, out: &mut Vec<u8>) -> Result<()> {
     // Nothing grows by more than this.
-    if size > packed.len().saturating_mul(1032) + 64 {
+    if size > packed.len().saturating_mul(1032).saturating_add(64) {
         bail!("it cannot be that large");
     }
-    out.resize(size, 0);
-    match miniz_oxide::inflate::decompress_slice_iter_to_slice(out, std::iter::once(packed), false, true) {
-        Ok(length) => out.truncate(length),
-        Err(_) => bail!("it cannot be unpacked"),
+    if unpack(packed, size, out).is_none_or(|length| length > size) {
+        bail!("it cannot be unpacked");
     }
     Ok(())
+}
+
+/// Returns how long it is.
+#[cfg(not(target_family = "wasm"))]
+fn unpack(packed: &[u8], size: usize, out: &mut Vec<u8>) -> Option<usize> {
+    out.resize(size, 0);
+    let length = miniz_oxide::inflate::decompress_slice_iter_to_slice(out, core::iter::once(packed), false, true).ok()?;
+    out.truncate(length);
+    Some(length)
+}
+
+/// Unpacks a block of a small dictionary, of which nobody knows how long it is.
+#[cfg(target_family = "wasm")]
+pub fn inflate_block(packed: &[u8]) -> Result<Vec<u8>> {
+    let options = zune_inflate::DeflateOptions::default().set_limit(1 << 24).set_size_hint(packed.len() * 6);
+    zune_inflate::DeflateDecoder::new_with_options(packed, options).decode_deflate().map_err(|_| anyhow::anyhow!("a block cannot be unpacked"))
+}
+
+/// This one is a third faster in WebAssembly. On a computer it is not, as it cannot use the same memory again.
+#[cfg(target_family = "wasm")]
+fn unpack(packed: &[u8], size: usize, out: &mut Vec<u8>) -> Option<usize> {
+    // With more room than it needs it never has to look whether there is enough.
+    let options = zune_inflate::DeflateOptions::default().set_limit(size).set_size_hint(size + 1024);
+    *out = zune_inflate::DeflateDecoder::new_with_options(packed, options).decode_deflate().ok()?;
+    Some(out.len())
 }
 
 /// A file from the list and where the next one is. Folders are left out.

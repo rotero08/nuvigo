@@ -55,49 +55,43 @@
 
   // ---- The TV downloads one ----
 
-  /** Downloads and converts next to the page, so that the picture does not stop. */
+  /** The file behind an address. `say(share)` hears how much of it is there. It has about `bytes`, if the server does not say it. */
+  async function load(address, bytes, say) {
+    const answer = await fetch(address);
+    if (!answer.ok) throw new Error(`the download failed: ${answer.status}`);
+    const size = Number(answer.headers.get("Content-Length")) || bytes;
+    const reader = answer.body.getReader();
+    const parts = [];
+    let have = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return new Blob(parts);
+      parts.push(value);
+      have += value.length;
+      say(Math.min(1, have / size));
+    }
+  }
+
+  /** Downloads and converts one. Workers have the hard part of it, so the picture does not stop. */
   study.download = async (item) => {
     if (item.share !== undefined) return;
     Object.assign(item, { share: 0, problem: "" });
+    const say = (share) => {
+      const seen = Math.round(share * 100) !== Math.round(item.share * 100);
+      item.share = share;
+      if (seen) study.redraw?.();
+    };
     let own;
-    let worker;
     try {
       own = await study.store.receive(item.bytes);
-      const work = `${study.older ?? ""}${study.converter}
-        onmessage = async ({ data }) => {
-          try {
-            const answer = await fetch(data);
-            if (!answer.ok) throw new Error("the download failed: " + answer.status);
-            postMessage({ share: 0.05 });
-            const index = await NuvigoConvert.convert(await answer.blob(), (name, bytes) => postMessage({ name, bytes }), (share) => postMessage({ share: 0.05 + share * 0.9 }));
-            postMessage({ index });
-          } catch (error) {
-            postMessage({ problem: String((error && error.message) || error) }); // no newer words here: tv/older does not see them
-          }
-        };`;
-      const address = URL.createObjectURL(new Blob([work], { type: "text/javascript" }));
-      worker = new Worker(address);
-      URL.revokeObjectURL(address);
-      let saving = Promise.resolve();
-      const index = await new Promise((done, fail) => {
-        worker.onerror = (event) => fail(new Error(event.message || "the TV stopped it"));
-        worker.onmessage = ({ data }) => {
-          if (data.problem) fail(new Error(data.problem));
-          else if (data.index) saving.then(() => done(data.index), fail);
-          else if (data.name) (saving = saving.then(() => own.put(data.name, data.bytes))).catch(fail);
-          else if (Math.round(data.share * 100) !== Math.round(item.share * 100)) {
-            item.share = data.share;
-            study.redraw?.();
-          }
-        };
-        worker.postMessage(item.url);
-      });
+      const far = item.url.startsWith("blob:") ? 0 : 0.6; // the download takes longer than the rest
+      const file = await load(item.url, item.bytes, (share) => say(share * far));
+      const index = await NuvigoConvert.convert(file, (name, bytes) => own.put(name, bytes), (share) => say(far + share * (0.99 - far)));
       await own.finish(index);
     } catch (error) {
       item.problem = String(error?.message ?? error);
       await own?.cancel().catch(() => {});
     }
-    worker?.terminate();
     item.share = undefined;
     await study.readDictionaries().catch((error) => study.report("dictionaries", error));
   };
@@ -106,8 +100,6 @@
 
   const coming = new Map(); // what is being sent, by its key
   let last = 0;
-  const decode = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-
   const known = () => study.dictionaries.map(({ id, kind, language }) => ({ id, kind, language }));
 
   async function answer(body, say) {
@@ -130,11 +122,11 @@
       for (const [name, at, size, text] of body.files) {
         if (own.saved.has(name)) continue; // sent twice, as the answer was lost
         const parts = own.parts.get(name) ?? own.parts.set(name, new Map()).get(name);
-        parts.set(at, decode(text));
+        parts.set(at, NuvigoConvert.decode(text));
         if ([...parts.values()].reduce((sum, part) => sum + part.length, 0) < size) continue;
         const whole = new Uint8Array(size);
         for (const [from, part] of parts) whole.set(part, from);
-        await own.made.put(name, whole);
+        own.made.put(name, whole);
         own.saved.set(name, size);
         own.parts.delete(name);
       }
@@ -166,7 +158,7 @@
         "Choose the .zip files on that page. They are made smaller there and sent to the TV.",
       ],
       small: `${study.learned() === "ja" ? "Useful are one that explains words, one for frequency and one for pitch accent." : `Useful are one that explains the words of ${study.language().name}, and one for frequency.`} Press OK when you are done.`,
-      html: study.addPage,
+      html: study.addPage.replace("/* convert.js */", () => NuvigoConvert.script()),
       answer,
       // What is on its way still arrives when this is closed.
       busy: () => coming.size > 0 && Date.now() - last < 30000,

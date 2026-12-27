@@ -336,11 +336,14 @@ internal class Study(private val context: Context) {
                 val link = URL(address).openConnection() as HttpURLConnection
                 link.connectTimeout = 15_000
                 link.readTimeout = 30_000
-                val status = link.responseCode
-                val body = if (status in 200..299) link.inputStream else ByteArrayInputStream(ByteArray(0))
+                val found = link.responseCode in 200..299
+                val headers = buildMap {
+                    put("Access-Control-Allow-Origin", HOME)
+                    if (found && link.contentLengthLong > 0) put("Content-Length", link.contentLengthLong.toString())
+                }
                 WebResourceResponse(
-                    "application/octet-stream", null, if (status in 200..299) 200 else 502, "answer",
-                    mapOf("Access-Control-Allow-Origin" to HOME), body
+                    "application/octet-stream", null, if (found) 200 else 502, "answer",
+                    headers, if (found) link.inputStream else ByteArrayInputStream(ByteArray(0))
                 )
             }.getOrElse { response(502, "text/plain", ByteArray(0)) }
         }

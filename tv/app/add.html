@@ -38,6 +38,7 @@ h2 { margin: 26px 0 8px; font-size: 17px; }
 <script>
 const $ = (id) => document.getElementById(id);
 const PIECE = 480000; // the TV's service takes messages of up to 1 MB
+const ONCE = 3; // so many are on their way together, and the TV never waits for the next one
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function ask(message, tries = 4) {
@@ -83,13 +84,19 @@ async function send(file) {
     note.textContent = "Sending it to the TV…";
     ({ key } = await ask({ do: "begin", title: index.id, bytes: index.bytes }));
     let waiting = [], size = 0, sent = 0;
+    const going = new Set();
     const flush = async () => {
       if (!waiting.length) return;
-      await ask({ do: "files", key, files: waiting });
-      sent += size;
-      bar.value = 0.5 + sent / index.bytes / 2;
+      const own = size;
+      const work = ask({ do: "files", key, files: waiting }).then(() => {
+        going.delete(work);
+        sent += own;
+        bar.value = 0.5 + sent / index.bytes / 2;
+      });
+      going.add(work);
       waiting = [];
       size = 0;
+      if (going.size >= ONCE) await Promise.race(going);
     };
     for (const [name, bytes] of files) {
       for (let at = 0; at < bytes.length; at += PIECE) {
@@ -100,6 +107,7 @@ async function send(file) {
       }
     }
     await flush();
+    await Promise.all(going);
     const { list } = await ask({ do: "finish", key, index });
     show(list);
     note.textContent = `${index.id} is on the TV`;
@@ -107,7 +115,7 @@ async function send(file) {
   } catch (error) {
     if (key) ask({ do: "cancel", key }, 1).catch(() => {});
     row.className = "wrong";
-    note.textContent = typeof DecompressionStream === "undefined" ? "This browser is too old for it. Try another one." : error.message;
+    note.textContent = error.message;
     bar.remove();
   }
 }

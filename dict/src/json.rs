@@ -1,8 +1,11 @@
 //! Cuts the rows of a bank into their fields without reading what is inside of them, and reads single values.
 
+use crate::units;
+use alloc::borrow::Cow;
+use alloc::string::String;
+use alloc::vec::Vec;
 use anyhow::{Result, bail};
 use memchr::{memchr, memchr2};
-use std::borrow::Cow;
 
 /// The rows of an array of arrays, one after the other. A field is JSON as it stands there.
 pub struct Rows<'a> {
@@ -34,6 +37,13 @@ impl<'a> Rows<'a> {
 
     /// The fields of the next row, or false when there is none any more.
     pub fn next(&mut self, fields: &mut Vec<&'a [u8]>) -> Result<bool> {
+        self.next_with(fields, |_, text, at| end_of_nested(text, at))
+    }
+
+    /// The same, but a field that is a list or an object is read by `nested`, which returns where it ends. It gets the
+    /// fields before it. So nobody has to look for that end first.
+    #[inline]
+    pub fn next_with(&mut self, fields: &mut Vec<&'a [u8]>, mut nested: impl FnMut(&[&'a [u8]], &'a [u8], usize) -> Option<usize>) -> Result<bool> {
         fields.clear();
         match self.symbol() {
             b']' => return Ok(false),
@@ -44,8 +54,11 @@ impl<'a> Rows<'a> {
             self.at += 1;
         } else {
             loop {
-                self.symbol();
-                let Some(end) = end_of(self.text, self.at) else { bail!("it ends in the middle") };
+                let end = match self.symbol() {
+                    b'[' | b'{' => nested(fields, self.text, self.at),
+                    _ => end_of(self.text, self.at),
+                };
+                let Some(end) = end else { bail!("it ends in the middle") };
                 fields.push(&self.text[self.at..end]);
                 self.at = end;
                 match self.symbol() {
@@ -61,6 +74,36 @@ impl<'a> Rows<'a> {
             _ => bail!("a comma is missing at {}", self.at),
         }
         Ok(true)
+    }
+}
+
+/// Finds values that came just before. The rows of a word often repeat an entry for each of its spellings.
+pub struct Recent<'a, T> {
+    last: [(&'a [u8], T); 8],
+    next: usize,
+}
+
+impl<T: Copy + Default> Default for Recent<'_, T> {
+    fn default() -> Self {
+        Self { last: [(b"", T::default()); 8], next: 0 }
+    }
+}
+
+impl<'a, T: Copy> Recent<'a, T> {
+    /// What was kept for the same value, when it stands here again, and where that ends. Something that ends with its
+    /// bracket cannot be the beginning of anything longer.
+    #[inline]
+    pub fn find(&self, text: &[u8], at: usize) -> Option<(usize, T)> {
+        self.last.iter().find_map(|(own, kept)| {
+            // They all begin the same way, and another one is hardly ever as long. So the end is looked at first.
+            let end = own.last_chunk::<8>().zip(text.get(at..at + own.len()));
+            end.filter(|(end, here)| here.ends_with(*end) && here == own).map(|_| (at + own.len(), *kept))
+        })
+    }
+
+    pub fn keep(&mut self, value: &'a [u8], kept: T) {
+        self.last[self.next] = (value, kept);
+        self.next = (self.next + 1) % self.last.len();
     }
 }
 
@@ -98,7 +141,7 @@ type Marks = (u64, u64, u64, u64);
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn marks(block: &[u8; STEP]) -> Marks {
-    use std::arch::x86_64::*;
+    use core::arch::x86_64::*;
     let mut out = (0, 0, 0, 0);
     // SAFETY: every x86_64 has SSE2, and each load is inside of the block.
     unsafe {
@@ -119,7 +162,7 @@ fn marks(block: &[u8; STEP]) -> Marks {
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
 fn marks(block: &[u8; STEP]) -> Marks {
-    use std::arch::aarch64::*;
+    use core::arch::aarch64::*;
     const PLACES: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
     // SAFETY: every aarch64 has NEON, and each load is inside of the block.
     unsafe {
@@ -162,32 +205,29 @@ fn portable(block: &[u8; STEP]) -> Marks {
     out
 }
 
-/// Counts brackets, but not those in strings, 64 characters at a time.
-fn end_of_nested(text: &[u8], start: usize) -> Option<usize> {
-    let mut depth = 0u32;
-    let mut inside = 0u64; // all bits when a string goes on from the part before
-    let mut escaped = false; // the first character has a backslash before it
-    let mut at = start;
-    let mut last = [b' '; STEP];
-    loop {
-        let rest = text.get(at..).filter(|r| !r.is_empty())?;
-        let block: &[u8; STEP] = match rest.first_chunk() {
-            Some(block) => block,
-            None => {
-                last[..rest.len()].copy_from_slice(rest);
-                &last
-            }
-        };
-        let (mut quotes, slashes, mut opens, mut closes) = marks(block);
-        if slashes != 0 || escaped {
+/// Goes through a text 64 characters at a time, and knows what is in its strings.
+#[derive(Default)]
+struct Strings {
+    /// All bits when a string goes on from the block before.
+    inside: u64,
+    /// The first character has a backslash before it.
+    escaped: bool,
+}
+
+impl Strings {
+    /// For the next block: the quotes that begin or end a string, all backslashes, and the brackets outside of strings.
+    #[inline(always)]
+    fn next(&mut self, block: &[u8; STEP]) -> Marks {
+        let (mut quotes, slashes, opens, closes) = marks(block);
+        if slashes != 0 || self.escaped {
             // Backslashes are rare, so this takes one after the other.
-            let mut taken = escaped as u64;
+            let mut taken = self.escaped as u64;
             let mut left = slashes & !taken;
-            escaped = false;
+            self.escaped = false;
             while left != 0 {
                 let place = left.trailing_zeros();
                 if place == 63 {
-                    escaped = true;
+                    self.escaped = true;
                     break;
                 }
                 taken |= 2 << place;
@@ -200,10 +240,33 @@ fn end_of_nested(text: &[u8], start: usize) -> Option<usize> {
         for by in [1, 2, 4, 8, 16, 32] {
             strings ^= strings << by;
         }
-        strings ^= inside;
-        inside = ((strings as i64) >> 63) as u64;
-        opens &= !strings;
-        closes &= !strings;
+        strings ^= self.inside;
+        self.inside = ((strings as i64) >> 63) as u64;
+        (quotes, slashes, opens & !strings, closes & !strings)
+    }
+}
+
+/// The 64 characters from here on. After the end of the text come spaces, in memory that the caller has.
+#[inline(always)]
+fn block<'a>(text: &'a [u8], at: usize, last: &'a mut [u8; STEP]) -> Option<&'a [u8; STEP]> {
+    let rest = text.get(at..).filter(|r| !r.is_empty())?;
+    Some(match rest.first_chunk() {
+        Some(block) => block,
+        None => {
+            *last = [b' '; STEP];
+            last[..rest.len()].copy_from_slice(rest);
+            last
+        }
+    })
+}
+
+/// Counts brackets, but not those in strings.
+fn end_of_nested(text: &[u8], start: usize) -> Option<usize> {
+    let (mut strings, mut last) = (Strings::default(), [0; STEP]);
+    let mut depth = 0u32;
+    let mut at = start;
+    loop {
+        let (_, _, opens, closes) = strings.next(block(text, at, &mut last)?);
         let closing = closes.count_ones();
         if closing < depth {
             depth = depth - closing + opens.count_ones();
@@ -216,7 +279,7 @@ fn end_of_nested(text: &[u8], start: usize) -> Option<usize> {
                 } else {
                     depth -= 1;
                     if depth == 0 {
-                        return Some(at + place as usize + 1).filter(|&end| end <= text.len());
+                        return Some(at + place as usize + 1);
                     }
                 }
                 both &= both - 1;
@@ -246,7 +309,7 @@ pub fn anything(field: &[u8]) -> Cow<'_, str> {
 }
 
 pub fn number(field: &[u8]) -> Option<f64> {
-    std::str::from_utf8(field).ok()?.parse().ok()
+    core::str::from_utf8(field).ok()?.parse().ok()
 }
 
 fn unescape(inner: &[u8], first: usize) -> String {
@@ -264,7 +327,7 @@ fn unescape(inner: &[u8], first: usize) -> String {
             b'b' => out.push(8),
             b'f' => out.push(12),
             b'u' => {
-                let unit = |at: usize| std::str::from_utf8(inner.get(at..at + 4)?).ok().and_then(|h| u32::from_str_radix(h, 16).ok());
+                let unit = |at: usize| core::str::from_utf8(inner.get(at..at + 4)?).ok().and_then(|h| u32::from_str_radix(h, 16).ok());
                 let mut code = unit(at);
                 at = (at + 4).min(inner.len());
                 // Two of them are one character outside of the first 65536.
@@ -351,7 +414,7 @@ impl<'a> Reader<'a> {
             b'{' => b'}',
             _ => {
                 let end = end_of(self.text.as_bytes(), self.at).unwrap_or(self.text.len());
-                let word = &self.text[std::mem::replace(&mut self.at, end)..end];
+                let word = &self.text[core::mem::replace(&mut self.at, end)..end];
                 return match word {
                     "null" => Some(Node::Null),
                     "true" => Some(Node::Bool(true)),
@@ -413,6 +476,8 @@ pub struct Tape(Vec<Piece>);
 #[derive(Clone, Copy)]
 struct Piece {
     shape: Shape,
+    /// When it is a key.
+    key: Key,
     /// Where it is in the text. A string is without its quotes.
     from: u32,
     to: u32,
@@ -431,117 +496,173 @@ enum Shape {
     Object,
 }
 
+/// Keys that are asked for in every part of a page, so each is compared only once.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Key {
+    Other,
+    Tag,
+    Data,
+    Content,
+    Name,
+    Pixiv,
+    Cccedict,
+}
+
+impl Key {
+    #[inline]
+    fn of(text: &[u8]) -> Self {
+        match text {
+            b"tag" => Self::Tag,
+            b"data" => Self::Data,
+            b"content" => Self::Content,
+            b"name" => Self::Name,
+            b"pixiv" => Self::Pixiv,
+            b"cccedict" => Self::Cccedict,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// What can come next while a tape is read.
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    Value,
+    /// A value, or the end of the list.
+    First,
+    Key,
+    /// A key, or the end of the object.
+    FirstKey,
+    Colon,
+    /// A comma, or the end of what is open.
+    Comma,
+}
+
 impl Tape {
-    /// `None` when it is no JSON, or nested too deeply.
+    /// A field with nothing around it. `None` when it is no JSON, or nested too deeply.
     pub fn read<'a>(&'a mut self, text: &'a [u8]) -> Option<Value<'a>> {
+        let end = self.fill(text, 0)?;
+        (end == text.len()).then(|| self.value(text))
+    }
+
+    /// What was read by `fill` from the same text.
+    pub fn value<'a>(&'a self, text: &'a [u8]) -> Value<'a> {
+        Value { text, pieces: &self.0, at: 0 }
+    }
+
+    /// Reads the value that begins here, and returns where it ends. It only looks at quotes and brackets, which are
+    /// found many at a time, and at the few characters between them.
+    pub fn fill(&mut self, text: &[u8], start: usize) -> Option<usize> {
+        const NONE: usize = usize::MAX;
         self.0.clear();
         if text.len() >= u32::MAX as usize {
             return None;
         }
-        let mut open: [u32; 128] = [0; 128];
-        let mut depth = 0usize;
-        let mut at = 0;
-        // What can come next: a value, or a key in an object that has begun or goes on.
-        let mut value = true;
+        if !matches!(text.get(start)?, b'[' | b'{') {
+            if text[start] == b'"' {
+                let end = end_of_string(text, start)?;
+                self.string(text, start + 1, end - 1, Key::Other, true);
+                return Some(end);
+            }
+            let end = end_of(text, start).unwrap_or(text.len());
+            return self.between(text, start, end, Next::Value, false).filter(|_| self.0.len() == 1).map(|_| end);
+        }
+        let (mut strings, mut last) = (Strings::default(), [0; STEP]);
+        let mut open = [0u32; 128];
+        let (mut depth, mut object) = (0, false); // what is open, and whether the innermost one is an object
+        let mut next = Next::Value;
+        let mut from = start; // where the last piece ended
+        let mut quote = NONE; // where the string begins that has not ended yet
+        let mut slash = 0; // the place after the last backslash
+        let mut at = start;
         loop {
-            at = solid(text, at)?;
-            let c = text[at];
-            let inside = depth.checked_sub(1).map(|i| open[i] as usize);
-            if !value {
-                // Between two values.
-                let own = inside?;
-                match c {
-                    b',' => {
-                        at = solid(text, at + 1)?;
-                        if self.0[own].shape == Shape::Object {
-                            at = self.key(text, at)?;
-                        }
-                        value = true;
-                        continue;
-                    }
-                    b']' if self.0[own].shape == Shape::List => {}
-                    b'}' if self.0[own].shape == Shape::Object => {}
-                    _ => return None,
+            let (quotes, slashes, opens, closes) = strings.next(block(text, at, &mut last)?);
+            let mut all = quotes | opens | closes;
+            while all != 0 {
+                let place = at + all.trailing_zeros() as usize;
+                all &= all - 1;
+                if quote != NONE {
+                    let key = matches!(next, Next::Key | Next::FirstKey);
+                    let name = if key { Key::of(&text[quote + 1..place]) } else { Key::Other };
+                    self.string(text, quote + 1, place, name, slashes != 0 || slash > quote);
+                    next = if key { Next::Colon } else { Next::Comma };
+                    (from, quote) = (place + 1, NONE);
+                    continue;
                 }
-                at += 1;
-                depth -= 1;
-                let count = self.0.len() as u32;
-                (self.0[own].to, self.0[own].after) = (at as u32, count);
-            } else {
-                let own = self.0.len() as u32;
-                let mut piece = Piece { shape: Shape::Word, from: at as u32, to: 0, after: own + 1 };
-                match c {
-                    b'"' => {
-                        let (end, escaped) = string(text, at + 1)?;
-                        piece = Piece { shape: if escaped { Shape::Escaped } else { Shape::Text }, from: at as u32 + 1, to: end as u32, after: own + 1 };
-                        at = end + 1;
-                    }
-                    b'[' | b'{' => {
-                        piece.shape = if c == b'[' { Shape::List } else { Shape::Object };
-                        self.0.push(piece);
+                if place != from {
+                    // Nearly always it is one comma or colon, and some write a space after it.
+                    let usual = place == from + 1 || (place == from + 2 && text[from + 1] == b' ');
+                    next = match (text[from], next) {
+                        (b',', Next::Comma) if usual => if object { Next::Key } else { Next::Value },
+                        (b':', Next::Colon) if usual => Next::Value,
+                        _ => self.between(text, from, place, next, object)?,
+                    };
+                }
+                from = place + 1;
+                match text[place] {
+                    b'"' if !matches!(next, Next::Colon | Next::Comma) => quote = place,
+                    c @ (b'[' | b'{') if matches!(next, Next::Value | Next::First) => {
+                        let own = self.0.len() as u32;
                         *open.get_mut(depth)? = own;
                         depth += 1;
-                        at = solid(text, at + 1)?;
-                        if text[at] != c + 2 {
-                            if c == b'{' {
-                                at = self.key(text, at)?;
-                            }
-                        } else {
-                            value = false;
-                        }
-                        continue;
+                        object = c == b'{';
+                        self.0.push(Piece { shape: if object { Shape::Object } else { Shape::List }, key: Key::Other, from: place as u32, to: 0, after: 0 });
+                        next = if object { Next::FirstKey } else { Next::First };
                     }
-                    _ => {
-                        let end = end_of(text, at).unwrap_or(text.len());
-                        if !(matches!(&text[at..end], b"null" | b"true" | b"false") || matches!(c, b'-' | b'0'..=b'9')) {
-                            return None;
+                    c @ (b']' | b'}') if (c == b'}') == object && matches!(next, Next::Comma | Next::First | Next::FirstKey) => {
+                        depth -= 1;
+                        let count = self.0.len() as u32;
+                        let own = &mut self.0[open[depth] as usize];
+                        (own.to, own.after) = (from as u32, count);
+                        if depth == 0 {
+                            return Some(from);
                         }
-                        piece.to = end as u32;
-                        at = end;
+                        object = self.0[open[depth - 1] as usize].shape == Shape::Object;
+                        next = Next::Comma;
                     }
+                    _ => return None,
                 }
-                self.0.push(piece);
-                value = false;
             }
-            if depth == 0 {
-                return solid(text, at).is_none().then_some(Value { text, pieces: &self.0, at: 0 });
+            if slashes != 0 {
+                slash = at + STEP - slashes.leading_zeros() as usize;
             }
+            at += STEP;
         }
     }
 
-    /// The key that begins here. Returns where its value can begin.
-    fn key(&mut self, text: &[u8], at: usize) -> Option<usize> {
-        if text[at] != b'"' {
-            return None;
+    /// A string without its quotes. `slashes` says whether there can be a backslash in it.
+    #[inline(always)]
+    fn string(&mut self, text: &[u8], from: usize, to: usize, mut key: Key, slashes: bool) {
+        let mut shape = Shape::Text;
+        if slashes && let Some(first) = memchr(b'\\', &text[from..to]) {
+            shape = Shape::Escaped;
+            key = Key::of(unescape(&text[from..to], first).as_bytes());
         }
-        let (end, escaped) = string(text, at + 1)?;
         let after = self.0.len() as u32 + 1;
-        self.0.push(Piece { shape: if escaped { Shape::Escaped } else { Shape::Text }, from: at as u32 + 1, to: end as u32, after });
-        let at = solid(text, end + 1)?;
-        (text[at] == b':').then_some(at + 1)
+        self.0.push(Piece { shape, key, from: from as u32, to: to as u32, after });
     }
-}
 
-/// The next character from here on that is not a space.
-#[inline]
-fn solid(text: &[u8], mut at: usize) -> Option<usize> {
-    while matches!(text.get(at)?, b' ' | b'\n' | b'\r' | b'\t') {
-        at += 1;
-    }
-    Some(at)
-}
-
-/// Where the string ends whose first character is here, and whether something in it is escaped.
-#[inline]
-fn string(text: &[u8], from: usize) -> Option<(usize, bool)> {
-    let (mut at, mut escaped) = (from, false);
-    loop {
-        at += memchr2(b'"', b'\\', text.get(at..)?)?;
-        if text[at] == b'"' {
-            return Some((at, escaped));
+    /// Reads what has no quotes and brackets: commas and colons, spaces, numbers, and words like null.
+    fn between(&mut self, text: &[u8], mut at: usize, end: usize, mut next: Next, object: bool) -> Option<Next> {
+        while at < end {
+            let mut to = at + 1;
+            match (text[at], next) {
+                (b' ' | b'\n' | b'\r' | b'\t', _) => {}
+                (b',', Next::Comma) => next = if object { Next::Key } else { Next::Value },
+                (b':', Next::Colon) => next = Next::Value,
+                (c, Next::Value | Next::First) => {
+                    to = at + text[at..end].iter().position(|c| matches!(c, b',' | b':' | b' ' | b'\n' | b'\r' | b'\t')).unwrap_or(end - at);
+                    if !matches!(c, b'-' | b'0'..=b'9') && !matches!(&text[at..to], b"null" | b"true" | b"false") {
+                        return None;
+                    }
+                    let after = self.0.len() as u32 + 1;
+                    self.0.push(Piece { shape: Shape::Word, key: Key::Other, from: at as u32, to: to as u32, after });
+                    next = Next::Comma;
+                }
+                _ => return None,
+            }
+            at = to;
         }
-        escaped = true;
-        at += 2;
+        Some(next)
     }
 }
 
@@ -554,18 +675,22 @@ pub struct Value<'a> {
 }
 
 impl<'a> Value<'a> {
+    #[inline]
     fn piece(self) -> Piece {
         self.pieces[self.at]
     }
 
+    #[inline]
     fn raw(self) -> &'a [u8] {
         &self.text[self.piece().from as usize..self.piece().to as usize]
     }
 
+    #[inline]
     pub fn is_list(self) -> bool {
         self.piece().shape == Shape::List
     }
 
+    #[inline]
     pub fn is_object(self) -> bool {
         self.piece().shape == Shape::Object
     }
@@ -578,7 +703,14 @@ impl<'a> Value<'a> {
         }
     }
 
+    /// Whether there is nothing in its place.
+    #[inline]
+    pub fn is_null(self) -> bool {
+        self.piece().shape == Shape::Word && self.raw() == b"null"
+    }
+
     /// Whether it is this text.
+    #[inline]
     pub fn is(self, text: &str) -> bool {
         match self.piece().shape {
             Shape::Text => self.raw() == text.as_bytes(),
@@ -604,6 +736,42 @@ impl<'a> Value<'a> {
         })
     }
 
+    /// The keys and values of an object. Nothing for everything else.
+    #[inline]
+    pub fn fields(self) -> impl Iterator<Item = (Key, Value<'a>)> {
+        let end = if self.is_object() { self.piece().after as usize } else { 0 };
+        let mut at = self.at + 1;
+        core::iter::from_fn(move || {
+            (at < end).then(|| {
+                let (key, value) = (self.pieces[at].key, Value { at: at + 1, ..self });
+                at = value.piece().after as usize;
+                (key, value)
+            })
+        })
+    }
+
+    /// How long it is when JavaScript writes it, in its own units.
+    pub fn written(self) -> usize {
+        let end = self.piece().after as usize;
+        // Every value but this one has a comma or a colon before it, except for the first ones in their list or object.
+        let mut out = end - self.at - 1;
+        for (at, piece) in (self.at..end).zip(&self.pieces[self.at..end]) {
+            let raw = &self.text[piece.from as usize..piece.to as usize];
+            let escaped = |c| match c {
+                '"' | '\\' | '\u{8}'..='\n' | '\u{c}' | '\r' => 2,
+                '\0'..' ' => 6,
+                c => c.len_utf16(),
+            };
+            out += match piece.shape {
+                Shape::Text => 2 + units(raw),
+                Shape::Escaped => 2 + unescape(raw, memchr(b'\\', raw).unwrap_or(0)).chars().map(escaped).sum::<usize>(),
+                Shape::List | Shape::Object => 2 - (piece.after as usize > at + 1) as usize,
+                Shape::Word => raw.len(),
+            };
+        }
+        out
+    }
+
     /// The last value with this key, as in browsers.
     pub fn get(self, key: &str) -> Option<Self> {
         if !self.is_object() {
@@ -623,6 +791,7 @@ impl<'a> Value<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     #[test]
     fn values() {
@@ -655,11 +824,14 @@ mod tests {
         }
         let mut tape = Tape::default();
         for text in [r#" [null, true, -1.5e2, "a\n\"", {"tag": "li", "content": ["x", {}], "tag": "ol"}, []] "#, "12", " \"x\"", "[[],[[]],{\"a\":{\"b\":[1,2]}}]", "{}"] {
-            assert_eq!(Some(tree(tape.read(text.as_bytes()).unwrap())), Node::read(text), "{text}");
+            assert_eq!(Some(tree(tape.read(text.trim().as_bytes()).unwrap())), Node::read(text), "{text}");
         }
         let value = tape.read(br#"{"tag": "li", "a\tb": [1, [2, 3], 4], "tag": "ol"}"#).unwrap();
         assert!(value.get("tag").unwrap().is("ol") && value.get("content").is_none() && value.get("a\tb").unwrap().is_list());
         assert_eq!(value.get("a\tb").unwrap().items().map(|v| v.items().count()).collect::<Vec<_>>(), [0, 2, 0]);
+        for (text, written) in [("[]", 2), ("[ 1, [], {} ]", 9), (r#"{"a": [null, "x\/y"], "食": "\n\u0041\u0001"}"#, 34)] {
+            assert_eq!(tape.read(text.as_bytes()).unwrap().written(), written, "{text}");
+        }
         for wrong in ["", "[", "[1", "[1,]", "{\"a\"}", "{\"a\":}", "{\"a\":1,}", "{1:2}", "\"a", "nul", "1 2", "[1 2]", "[1}", "{\"a\":1]", "]", ",", "[,1]"] {
             assert!(tape.read(wrong.as_bytes()).is_none(), "{wrong}");
         }
@@ -709,6 +881,16 @@ mod tests {
             let right = (by(|c| c == b'"'), by(|c| c == b'\\'), by(|c| c == b'[' || c == b'{'), by(|c| c == b']' || c == b'}'));
             assert_eq!((marks(block), portable(block)), (right, right));
         }
+    }
+
+    #[test]
+    fn repeated_values() {
+        let text = br#"["a value", 1], ["a value", 1], ["another value"], ["a value", 1, 2], ["a value", 1]"#;
+        let mut recent = Recent::default();
+        assert_eq!(recent.find(text, 0), None);
+        recent.keep(&text[..14], 7);
+        assert_eq!([16, 32, 51, 70].map(|at| recent.find(text, at)), [Some((30, 7)), None, None, Some((84, 7))]);
+        assert_eq!(recent.find(&text[..29], 16), None);
     }
 
     #[test]

@@ -31,7 +31,8 @@
     return opened;
   };
   const files = async (how) => {
-    const transaction = (await open()).transaction("files", how);
+    // The TV may write it when it has time. What is newer is then never there without what is older.
+    const transaction = (await open()).transaction("files", how, { durability: "relaxed" });
     return [transaction.objectStore("files"), transaction];
   };
   const all = (key) => IDBKeyRange.bound(`${key}/`, `${key}/\uffff`);
@@ -62,20 +63,36 @@
       return work;
     },
 
-    /** A new dictionary: `put` for each of its files, and `finish` with its index. */
+    /** A new dictionary: `put` for each of its files, and `finish` with its index, which hears whether all could be saved. */
     async receive(bytes = 0) {
       const { quota = 0, usage = 0 } = (await navigator.storage?.estimate?.().catch(() => null)) ?? {};
       if (quota && usage + bytes > quota - SPARE) throw new Error("there is no room left on the TV. Delete another dictionary first");
       const key = `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
       store.coming.add(key);
+      // A TV needs a moment for each time that it saves, however much it is. So what comes in the meantime goes together.
+      let waiting = [];
+      let saving = null;
+      let problem = null;
+      const save = async () => {
+        while (waiting.length && !problem) {
+          const now = waiting;
+          waiting = [];
+          const [target, transaction] = await files("readwrite");
+          for (const [name, data] of now) target.put(data, `${key}/${name}`);
+          await complete(transaction);
+        }
+      };
       return {
         key,
-        async put(name, data) {
-          const [target, transaction] = await files("readwrite");
-          target.put(data.buffer && data.byteLength !== data.buffer.byteLength ? data.slice().buffer : (data.buffer ?? data), `${key}/${name}`);
-          await complete(transaction);
+        put(name, data) {
+          waiting.push([name, data.buffer && data.byteLength !== data.buffer.byteLength ? data.slice().buffer : (data.buffer ?? data)]);
+          saving ??= save()
+            .catch((error) => (problem = error))
+            .then(() => (saving = null));
         },
         async finish(index) {
+          while (saving) await saving;
+          if (problem) throw problem;
           const [target, transaction] = await files("readwrite");
           target.put(index, `${key}/index`);
           await complete(transaction);
@@ -91,6 +108,8 @@
           return record;
         },
         async cancel() {
+          waiting = [];
+          await saving;
           store.coming.delete(key);
           const [target, transaction] = await files("readwrite");
           target.delete(all(key));

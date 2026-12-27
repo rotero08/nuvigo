@@ -66,6 +66,14 @@ debug = 1
 [profile.dev.package."*"]
 opt-level = 2
 
+# What the pages for TVs and phones have in them.
+[profile.page]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
 # Reading a dictionary takes minutes without it.
 [profile.dev.package.nuvigo-dict]
 opt-level = 2

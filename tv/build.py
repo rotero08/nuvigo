@@ -7,11 +7,12 @@
 
 The packages are in target/tv/out: .wgt for Samsung, .ipk for LG. They are not signed: Samsung's installer does that.
 
-Needs git and the version of Node.js that Nuvio asks for. The keys of Nuvio's services are not part of its
+Needs git, Rust and the version of Node.js that Nuvio asks for. The keys of Nuvio's services are not part of its
 source, so they come from the official package of the same release.
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -131,17 +132,33 @@ def official_keys(tag):
 
 # ---- Our own part ----
 
+BROWSERS = "wasm32v1-none"  # WebAssembly as every browser knows it
+
+
+def program():
+    """What makes dictionaries small (dict/), as WebAssembly for app/convert.js."""
+    cargo = shutil.which("cargo") or Path.home() / ".cargo/bin/cargo"
+    if not Path(cargo).exists():
+        raise Problem("This needs Rust, from https://rustup.rs")
+    out = ROOT / "target/page"
+    build = [cargo, "rustc", "--locked", "--quiet", "--package", "nuvigo-dict", "--lib", "--crate-type", "cdylib", "--profile", "page", "--target", BROWSERS, "--target-dir", out]
+    try:
+        run(*build, cwd=ROOT)
+    except Problem as problem:
+        if "can't find crate for `core`" not in str(problem) or not shutil.which("rustup"):
+            raise
+        run("rustup", "target", "add", BROWSERS, cwd=ROOT)
+        run(*build, cwd=ROOT)
+    return (out / BROWSERS / "page/nuvigo_dict.wasm").read_bytes()
+
 
 def study(folder):
     """The study tools, as the folder `study` of the package."""
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
-    # Dictionaries are made smaller on the page that a phone shows, or by a worker on the TV.
-    converter = (HERE / "app/convert.js").read_text()
-    adding = (HERE / "app/add.html").read_text().replace("/* convert.js */", converter)
     offers = json.loads((ROOT / "assets/dictionaries.json").read_text())
-    texts = {"accountsPage": (HERE / "app/accounts.html").read_text(), "phonePage": (HERE / "app/phone.html").read_text(), "addPage": adding, "converter": converter, "offers": offers}
-    head = f"Object.assign((globalThis.NuvigoTV ??= {{}}), {json.dumps(texts, ensure_ascii=False)});\n"
+    texts = {**{f"{name}Page": (HERE / f"app/{name}.html").read_text() for name in ["accounts", "phone", "add"]}, "offers": offers}
+    head = f"globalThis.NuvigoProgram = {json.dumps(base64.b64encode(program()).decode())};\nObject.assign((globalThis.NuvigoTV ??= {{}}), {json.dumps(texts, ensure_ascii=False)});\n"
     # An own scope and an own try for each part: Nuvio always starts.
     (folder / "study.js").write_text(head + "\n".join((HERE / "app" / part).read_text() for part in PARTS))
     for name in ["study.css", "words.svg", "log.svg", "anilist.svg"]:

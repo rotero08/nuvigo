@@ -7,7 +7,7 @@ name: Phones
 on:
   push:
     branches: [main, try-phones]
-    paths: ["mobile/**", "tests/mobile/**", "tests/android/device.mjs", "tests/android/emulator.sh", "android/app/**", "android/build.py", "android/tv/kotlin/StudyLines.kt", "android/tv/kotlin/StudyAnki.kt", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "assets/anilist-client.txt", ".github/workflows/mobile.yml"]
+    paths: ["mobile/**", "tests/mobile/**", "tests/android/device.mjs", "tests/android/emulator.sh", "android/app/**", "android/build.py", "android/tv/kotlin/StudyLines.kt", "android/tv/kotlin/StudyAnki.kt", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "dict/**", "assets/anilist-client.txt", ".github/workflows/mobile.yml"]
   schedule:
     - cron: "53 7 * * *"
   workflow_dispatch:
@@ -40,7 +40,7 @@ jobs:
       - id: look
         run: |
           nuvio=$(gh api repos/NuvioMedia/NuvioMobile/releases/latest --jq .tag_name)
-          source=$(git rev-parse HEAD:mobile HEAD:android/app HEAD:android/build.py HEAD:android/tv/kotlin HEAD:tv/app HEAD:tv/build.py HEAD:assets/brand HEAD:assets/deinflect HEAD:assets/dictionaries.json HEAD:assets/anilist-client.txt | sha256sum | cut -c1-16)
+          source=$(git rev-parse HEAD:mobile HEAD:android/app HEAD:android/build.py HEAD:android/tv/kotlin HEAD:tv/app HEAD:tv/build.py HEAD:assets/brand HEAD:assets/deinflect HEAD:assets/dictionaries.json HEAD:dict HEAD:assets/anilist-client.txt | sha256sum | cut -c1-16)
           release=$(gh release view phones --json name,body 2>/dev/null || echo '{"name":"","body":""}')
           if jq -e --arg made "Nuvio $nuvio, $source" '.body | contains($made)' <<< "$release" > /dev/null; then made=true; else made=false; fi
           number=$(python3 tv/next.py "$nuvio" "$(jq -r .name <<< "$release")")
