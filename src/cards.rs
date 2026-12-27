@@ -438,7 +438,7 @@ fn frequency_numbers(list: &[Frequency]) -> Vec<f64> {
 fn harmonic(list: &[Frequency]) -> Option<f64> {
     let numbers = frequency_numbers(list);
     let total: f64 = numbers.iter().filter(|n| **n > 0.0).map(|n| 1.0 / n).sum();
-    (total > 0.0).then(|| numbers.len() as f64 / total)
+    (total > 0.0).then_some(numbers.len() as f64 / total)
 }
 
 fn average(list: &[Frequency]) -> Option<f64> {
