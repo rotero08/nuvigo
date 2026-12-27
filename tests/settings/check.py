@@ -190,8 +190,9 @@ class Nuvio:
         time.sleep(0.15)
 
     def scroll(self, text):
-        """Turns the wheel until something is on the screen as a whole."""
-        for _ in range(30):
+        """Turns the wheel until something is on the screen as a whole. A slow computer needs its time for that."""
+        end = time.monotonic() + 40
+        while time.monotonic() < end:
             node = self.find(text, 0.3)
             if node and node["box"][3] < self.size()[1] - 20:
                 return
@@ -478,7 +479,7 @@ def nuvios_tracking():
 def another_tab():
     nuvio.our_page()
     nuvio.tab("Home")
-    until(lambda: not nuvio.shows(ON_PAGE))
+    until(lambda: not nuvio.shows(ON_PAGE), 15)
     # That is for the tab that is open.
     nuvio.hands.key("Escape")
     time.sleep(0.4)

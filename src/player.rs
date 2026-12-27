@@ -73,12 +73,10 @@ struct State {
     paused: bool,
     /// Nuvio's own switch for subtitles, its V key.
     wanted: bool,
-    /// Lines seen so far, for mpv versions that cannot list them.
+    /// The lines that each subtitle has had so far, by its track and when they start. Most versions of mpv cannot list them.
     seen: BTreeMap<(i64, i64), (f64, f64, String)>,
     /// All lines of the subtitle files that were read for the same reason.
     read: HashMap<String, Lines>,
-    /// What both have said so far, for the translation of a line.
-    said: [Lines; 2],
     /// The second subtitle was set for this video, so it is left alone.
     settled: bool,
     tried_addons: Vec<String>,
@@ -95,6 +93,12 @@ struct State {
 impl State {
     fn track(&self, slot: Slot) -> Option<&Track> {
         self.tracks.iter().find(|t| Some(t.id) == self.selected[slot as usize])
+    }
+
+    /// The lines so far of the subtitle that is there now.
+    fn seen(&self, slot: Slot) -> Lines {
+        let (track, delay) = (self.selected[slot as usize], self.delays[slot as usize]);
+        self.seen.iter().filter(|(key, _)| Some(key.0) == track).map(|(_, (start, end, text))| (start + delay, end + delay, text.clone())).collect()
     }
 
     /// Whether a subtitle is in this language, or nothing when its file does not say it.
@@ -393,23 +397,20 @@ impl Player {
             return;
         }
         let p = slot.prefix();
+        let track = self.selected(slot).await;
         let (start, end) = (self.mpv.get_f64(&format!("{p}sub-start")).await, self.mpv.get_f64(&format!("{p}sub-end")).await);
         let (Some(start), Some(end)) = (start, end) else { return };
         let now = self.mpv.get_string(&format!("{p}sub-text")).await.unwrap_or_default();
-        if clean(&now, &config.subtitle) != text {
-            return; // The answers were about the next line, which asks for itself.
+        if clean(&now, &config.subtitle) != text || self.selected(slot).await != track {
+            return; // The answers were about the next line or another subtitle, which asks for itself.
         }
         let mut state = self.state.lock().unwrap();
         let delay = state.delays[slot as usize];
         if state.lines[slot as usize].text == text {
             state.lines[slot as usize].time = Some((start + delay, end + delay));
         }
-        let line = (start + delay, end + delay, text.clone());
-        if !state.said[slot as usize].contains(&line) {
-            state.said[slot as usize].push(line);
-        }
-        if let (Slot::Primary, Some(sid)) = (slot, state.selected[0]) {
-            state.seen.insert((sid, (start * 1000.0) as i64), (start, end, text));
+        if let Some(track) = track {
+            state.seen.insert((track, (start * 1000.0) as i64), (start, end, text));
         }
     }
 
@@ -667,9 +668,7 @@ impl Player {
             _ => self.lines_of_file(app, slot).await,
         };
         if all.is_empty() {
-            let state = self.state.lock().unwrap();
-            let sid = state.selected[slot as usize];
-            return state.seen.iter().filter(|(k, _)| Some(k.0) == sid).map(|(_, (s, e, t))| (s + delay, e + delay, t.clone())).collect();
+            return self.state.lock().unwrap().seen(slot);
         }
         let shown = |(start, end, text): (f64, f64, String)| (start + delay, end + delay, clean(&text, &config.subtitle));
         let mut out: Lines = all.into_iter().map(shown).filter(|l| !l.2.is_empty()).collect();
@@ -707,8 +706,7 @@ impl Player {
 
     /// Lines of a subtitle seen while this part played.
     pub fn context_overlap(&self, slot: Slot, start: f64, end: f64) -> Lines {
-        let state = self.state.lock().unwrap();
-        state.said[slot as usize].iter().filter(|(s, e, _)| *s < end - 0.05 && *e > start + 0.05).cloned().collect()
+        self.state.lock().unwrap().seen(slot).into_iter().filter(|(s, e, _)| *s < end - 0.05 && *e > start + 0.05).collect()
     }
 
     pub async fn replay(&self, config: &Config) -> Result<()> {

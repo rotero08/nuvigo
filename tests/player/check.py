@@ -614,8 +614,11 @@ def words_in_second():
     nuvio.mpv("set_property", "sid", 2)
     try:
         check("next to a translation, the language that is learned is chosen", until(lambda: chosen() == (2, 1)), chosen)
-        # During a pause it is only read after that, and a slow computer takes its time.
-        check("it waits for the pointer", until(lambda: js("subs.secondary.text") == files.LINES[2][2], 12) and not shown(), lambda: js("subs.secondary.text"))
+        # During a pause mpv only reads them after that, which takes a while on a slow computer. Sometimes it leaves one
+        # out until the video goes on or jumps.
+        both = lambda: js("[subs.primary.text, subs.secondary.text]") == [files.LINES[2][3], files.LINES[2][2]]
+        until(both, 5) or seek(14)
+        check("it waits for the pointer", until(both, 12) and not shown(), lambda: js("[subs.primary.text, subs.secondary.text]"))
         nuvio.hands.move(640, 40)
         check("and is there when the pointer is near", until(shown))
         check("its words have the popup", point(11, "secondary") and js("view().name") == "困る", lambda: js("[popup.open, view()?.name]"))
@@ -635,6 +638,7 @@ def words_in_second():
         seek(14)
         key("Ctrl+e")
         check("and so does the list", until(lambda: js("list.slot") == "secondary" and any("食べ" in line[2] for line in js("list.lines"))), lambda: js("[list.slot, list.lines]"))
+        check("which has no lines of the other one", {line[2] for line in js("list.lines")} <= {line[2] for line in files.LINES}, lambda: js("list.lines"))
         key("Ctrl+e")
     finally:
         # All that comes later needs them as they were.
