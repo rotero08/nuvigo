@@ -37,6 +37,7 @@ OUT = ROOT / "target" / "advice-check"
 KEYS = '[tracking.nihongotracker]\nkey = "test-key-0001"\n[jiten]\nkey = "jiten-key-0001"\n'
 ROWS, NUMBERS, TITLES = "[recommendations]\nenabled = true\n", "[stats.home]\nenabled = true\n", "[stats.titles]\nenabled = true\n"
 ROW, THEIRS, SOME = "Recommended for you", "Popular", "Level 45  ·  21 days in a row  ·  5.4 h this week"
+NAMES = ("Continue Watching", ROW, "For me", "At your level", "Like what you have watched", THEIRS, "New")
 nuvio: settings.Nuvio
 site: dict
 path: Path
@@ -57,19 +58,35 @@ def row(name):
     return next((n for n in nuvio.screen() if name == n["text"].split(" - ")[0] and 0 < n["box"][1] and n["box"][3] < nuvio.size()[1]), None)
 
 
+def places():
+    """Where the titles of the rows are, as far as they are on the screen as a whole."""
+    height = nuvio.size()[1]
+    titles = [(node["text"].split(" - ")[0], node["box"]) for node in nuvio.screen()]
+    return {name: box for name, box in titles if name in NAMES and 0 < box[1] and box[3] < height}
+
+
+def moves(turn):
+    """Turns the wheel and waits until the home stands still again. Says whether it has moved, for which a busy computer needs a moment."""
+    before = places()
+    turn()
+    until(lambda: places() != before, 1.5)
+    now, still, end = places(), 0, time.time() + 15
+    while still < 3 and time.time() < end:
+        time.sleep(0.12)
+        still = still + 1 if now == (now := places()) else 0
+    return now != before
+
+
 def top():
-    """Goes to the top of the home."""
+    """Goes to the top of the home, where the wheel moves nothing any more."""
     nuvio.hands.move(700, 400)
-    nuvio.hands.click(4, 40)
-    time.sleep(0.6)
+    while moves(lambda: nuvio.hands.click(4, 10)):
+        pass
 
 
 def onward():
     """Goes down the home, and from its end back to the top, where a new row can have come in the meantime."""
-    places = lambda: [node["box"] for node in nuvio.screen()]
-    before = places()
-    nuvio.wheel()
-    if places() == before:
+    if not moves(nuvio.wheel):
         top()
 
 
@@ -78,11 +95,9 @@ def rows():
     top()
     names = []
     for _ in range(14):
-        shown = [(node["box"][1], name) for name in ("Continue Watching", ROW, "For me", "At your level", "Like what you have watched", THEIRS, "New") if (node := row(name))]
-        names += [name for _, name in sorted(shown) if name not in names]
-        if "New" in names and THEIRS in names:
+        names += [name for name, box in sorted(places().items(), key=lambda place: place[1][1]) if name not in names]
+        if "New" in names and THEIRS in names or not moves(nuvio.wheel):
             break
-        nuvio.wheel()
     return names
 
 

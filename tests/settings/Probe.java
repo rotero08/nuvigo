@@ -207,6 +207,8 @@ public final class Probe {
     }
 
     private static void describe(SemanticsNode node, StringBuilder out) {
+        // A list keeps rows ready that are not on the screen. They have no place, but still say one.
+        if (!node.getLayoutInfo().isPlaced()) return;
         SemanticsConfiguration config = node.getConfig();
         SemanticsProperties known = SemanticsProperties.INSTANCE;
         Rect box = node.getBoundsInWindow();

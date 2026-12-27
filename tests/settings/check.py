@@ -568,10 +568,8 @@ def a_mistake_in_a_row_that_comes_back():
     nuvio.tracking()
     text = "Study tool trackers"
     check("our trackers are on Nuvio's page", until(lambda: nuvio.shows(text) or nuvio.wheel(), 30), seen)
-    until(lambda: nuvio.shows("Connect Trakt") or nuvio.wheel(up=True), 30)
-    for _ in range(5):  # up to the very top, because the rows next to the screen may still be there
-        nuvio.wheel(up=True)
-    check("they can leave the screen", until(lambda: not nuvio.shows(text), 3), seen)
+    # On a Mac a turn of the wheel moves the page much less, so what counts is what is on the screen.
+    check("they can leave the screen", until(lambda: nuvio.shows("Connect Trakt") and not nuvio.shows(text) or nuvio.wheel(up=True), 30), seen)
     a_mistake_in_nuvios_page()
 
 
