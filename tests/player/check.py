@@ -356,7 +356,11 @@ def controls():
     until(lambda: js("nuvio.classList.contains('chrome-hidden')"), 8)
     check("and lower without them", until(lambda: js(f"{low} > {bar}")), lambda: js(f"[{low}, {bar}]"))
     point(0)
-    check("under the pointer it stays, and the controls keep away", js(f"{low} > {bar} && getComputedStyle(document.querySelector('.progress')).opacity < 0.5"), lambda: js(f"[{low}, {bar}, document.documentElement.className]"))
+    # They fade out, and that can take longer than the popup.
+    quiet, seen = lambda: js(f"{low} > {bar} && getComputedStyle(document.querySelector('.progress')).opacity < 0.5"), lambda: js(f"[{low}, {bar}, document.documentElement.className]")
+    check("under the pointer the controls keep away", until(quiet), seen)
+    time.sleep(0.4)
+    check("and the line stays where it is", quiet(), seen)
     key("Escape")
     nuvio.hands.move(640, 100)
     check("afterwards they are back", until(lambda: js(f"{low} <= {bar} && !document.documentElement.classList.contains('study-quiet')")), lambda: js(f"[{low}, {bar}]"))
@@ -1156,6 +1160,8 @@ def tracking():
         nuvio.mpv("set_property", "speed", 1)
 
     logs = lambda: list(trackers.logs.values())
+    # A message goes away again, sometimes before a slow computer comes to look at it.
+    js("window.told = []; new MutationObserver((all) => all.forEach((one) => one.addedNodes.forEach((node) => told.push(node.textContent)))).observe(toasts, { childList: true })")
     seek(0)
     plays(3, end=60)
     watch(0, 17)
@@ -1168,7 +1174,7 @@ def tracking():
     check("with what NihongoTracker wants to know", facts == {"type": "anime", "mediaId": "102", "description": "作品2", "episodes": 1, "time": 1, "private": False} and log["mediaData"]["contentId"] == "102", log)
     check("AniList has the episode of the right season", until(lambda: trackers.list.get(102, {}).get("progress") == 3, 10), trackers.list)
     check("and that it goes on", trackers.list.get(102, {}).get("status") == "CURRENT", trackers.list)
-    check("the player says so", until(lambda: js("toasts.textContent").count("NihongoTracker: 1 min") == 1), lambda: js("toasts.textContent"))
+    check("the player says so", until(lambda: js("told.join()").count("NihongoTracker: 1 min") == 1), lambda: js("told"))
     watch(23, 30)
     time.sleep(2.5)
     check("it is logged once", len(trackers.sent) == 1, trackers.sent)

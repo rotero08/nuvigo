@@ -210,7 +210,7 @@
       at += 46 + name + extra + comment;
     }
     // Somebody has packed the folder, and not what is in it.
-    const [, folder = ""] = [...files.keys()].map((path) => /^([^/]+\/)index\.json$/.exec(path)).find(Boolean) || [];
+    const [, folder = ""] = [...files.keys()].map((path) => /^(.+\/)index\.json$/.exec(path)).find(Boolean) || [];
     if (files.has("index.json") || !folder) return files;
     return new Map([...files].filter(([path]) => path.startsWith(folder)).map(([path, file]) => [path.slice(folder.length), file]));
   }
