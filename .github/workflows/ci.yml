@@ -7,11 +7,11 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    # The versions for TVs and phones have workflows of their own, and share one script with this one. Tags are built
+    # The versions for TVs and phones have workflows of their own, and share a few files with this one. Tags are built
     # whatever has changed.
-    paths: ["**", "!tv/**", "tv/app/advice.js", "!tests/tv/**", "!.github/workflows/tv.yml", "!android/**", "!tests/android/**", "!.github/workflows/android.yml", "!mobile/**", "!tests/mobile/**", "!.github/workflows/mobile.yml", "!.github/report.py", "!.github/assets/**", "!docs/obtainium/**", "!docs/iphone/**", "!tests/*/pictures.py", "!tests/player/demo.py", "!*.md"]
+    paths: ["**", "!tv/**", "tv/app/advice.js", "!tests/tv/**", "!.github/workflows/tv.yml", "!android/**", "android/tv/kotlin/StudyTitles.kt", "!tests/android/**", "!.github/workflows/android.yml", "!mobile/**", "mobile/kotlin/common/StudyOrder.kt", "mobile/kotlin/common/StudyStart.kt", "!tests/mobile/**", "!.github/workflows/mobile.yml", "!titles/**", "!.github/workflows/titles.yml", "!.github/report.py", "!.github/assets/**", "!docs/obtainium/**", "!docs/iphone/**", "!tests/*/pictures.py", "!tests/player/demo.py", "!*.md"]
   pull_request:
-    paths: ["**", "!tv/**", "tv/app/advice.js", "!tests/tv/**", "!.github/workflows/tv.yml", "!android/**", "!tests/android/**", "!.github/workflows/android.yml", "!mobile/**", "!tests/mobile/**", "!.github/workflows/mobile.yml", "!.github/report.py", "!.github/assets/**", "!docs/obtainium/**", "!docs/iphone/**", "!tests/*/pictures.py", "!tests/player/demo.py", "!*.md"]
+    paths: ["**", "!tv/**", "tv/app/advice.js", "!tests/tv/**", "!.github/workflows/tv.yml", "!android/**", "android/tv/kotlin/StudyTitles.kt", "!tests/android/**", "!.github/workflows/android.yml", "!mobile/**", "mobile/kotlin/common/StudyOrder.kt", "mobile/kotlin/common/StudyStart.kt", "!tests/mobile/**", "!.github/workflows/mobile.yml", "!titles/**", "!.github/workflows/titles.yml", "!.github/report.py", "!.github/assets/**", "!docs/obtainium/**", "!docs/iphone/**", "!tests/*/pictures.py", "!tests/player/demo.py", "!*.md"]
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:

@@ -63,6 +63,14 @@
 .nuvigo-hint b { margin: 0 .2em 0 .7em; color: #fff; font-weight: 600; }
 .nuvigo-hint b:first-child { margin-left: 0; }
 
+/* What Jiten says of a title, next to the rating of IMDb, and in the same way. */
+.nuvigo-rating { display: inline-flex; align-items: center; white-space: nowrap; color: #c893ff; }
+.nuvigo-rating b { margin-right: 10px; padding: 0 6px; border-radius: 4px; background: #9333ea; color: #fff; font-size: 16px; font-weight: 800; line-height: 21px; letter-spacing: .2px; }
+.detail-meta-row .nuvigo-rating b { padding: 0 8px; font-size: 19px; line-height: 27px; }
+
+/* Below a poster it is as wide as the poster. */
+.home-poster-subtitle .nuvigo-below { font-size: .92em; letter-spacing: 0; }
+
 /* What advice.js says: at the end of a row's title on the home, and below the genres of a title. */
 .nuvigo-head { display: flex; align-items: center; }
 .nuvigo-numbers { flex: 1; min-width: 0; padding: 0 var(--home-content-end, 96px) 0 24px; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: pre; font-size: 24px; font-weight: 500; line-height: 1.2; color: rgba(255, 255, 255, .6); text-shadow: 0 0 10px rgba(0, 0, 0, .55); }

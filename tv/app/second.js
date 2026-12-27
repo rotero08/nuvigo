@@ -262,8 +262,11 @@
     if (way && Math.abs(way) < innerHeight * 0.3) study.shift(cue, way);
   }
 
-  /** The language of the first subtitle, as far as Nuvio knows it, or nothing without one. */
-  now.main = () => (player ? all() : []).find((o) => o.selected && o.languageKey !== "__off__")?.languageKey;
+  /** The language of the first subtitle as far as Nuvio knows it, "off" when it is switched off, or nothing before there is one. */
+  now.main = () => {
+    const code = (player ? all() : []).find((o) => o.selected)?.languageKey;
+    return code === "__off__" ? "off" : code;
+  };
   /** Words are looked up in the main subtitle. In this one when only it is known to be in the language that is learned. */
   now.hasWords = () => Boolean(now.node?.isConnected && study.inLearned(now.language)) && study.inLearned(now.main()) !== true;
 

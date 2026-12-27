@@ -1,0 +1,53 @@
+# The list of titles with what Jiten says about their Japanese (titles/build.py). Once a week it is made anew and becomes
+# the file of the release "titles", from which every version of Nuvigo loads it. Whatever goes wrong, the old one stays.
+name: Titles
+
+on:
+  push:
+    branches: [main]
+    paths: ["titles/**", ".github/workflows/titles.yml"]
+  schedule:
+    - cron: "23 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: titles
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  titles:
+    name: Make the list
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          gh release download titles --pattern titles.json --output before.json 2>/dev/null || echo "There is none yet."
+          if ! python3 titles/build.py titles.json --before before.json; then
+            # One of the sites may be down for a day. A list that is months old is worth a look.
+            made=$(jq -r '.made // empty' before.json 2>/dev/null || true)
+            [ -n "$made" ] && [ $(( ($(date +%s) - $(date -d "$made" +%s)) / 86400 )) -lt 60 ] || exit 1
+            echo "::warning::There is no new list. The one of $made stays."
+            exit 0
+          fi
+          # It says when it was made, and is otherwise often the same.
+          if [ -f before.json ] && cmp -s <(jq -cS 'del(.made)' before.json) <(jq -cS 'del(.made)' titles.json) && [ $(( ($(date +%s) - $(date -d "$(jq -r .made before.json)" +%s)) / 86400 )) -lt 30 ]; then
+            echo "Nothing has changed."
+            exit 0
+          fi
+          name="$(jq -r .count titles.json) titles, $(jq -r .made titles.json)"
+          if ! gh release view titles > /dev/null 2>&1; then
+            gh release create titles --target "$GITHUB_SHA" --latest=false --title "$name" --notes-file titles/release.md
+          fi
+          # Whoever asks in the moment between the old one and the new one tries again later.
+          gh release upload titles titles.json --clobber
+          gh release edit titles --latest=false --title "$name" --notes-file titles/release.md

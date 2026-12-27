@@ -74,11 +74,11 @@ An episode is logged when its outro starts, or at 90 % if nobody knows where tha
 
 ### Recommends what to watch
 
-If you learn Japanese, the home can have a row of titles that fit your level and what you have watched, from [Jiten](https://jiten.moe) and [NihongoTracker](https://nihongotracker.app). A few numbers can stand next to it, like your level and your streak, and the page of a title can say how hard its Japanese is and how much of it you know.
+If you learn Japanese, the home can have rows of titles that fit your level and what you have watched, and one for each difficulty, from [Jiten](https://jiten.moe) and [NihongoTracker](https://nihongotracker.app). Every title can say how hard its Japanese is and how much of it you know, next to its rating at IMDb. A few numbers can stand next to the first row, like your level and your streak.
 
 All of this is off until you switch it on under *Study tools > Recommendations and stats*, where you also choose what you want to see. It works on TVs and phones, too, and an account is only needed for the parts that are about you.
 
-<img src=".github/assets/recommended.jpg" alt="The home, where a row of recommended titles comes before the others. Next to its title stand a level, the days in a row and the hours of this week, and below each poster how much of the title is known">
+<img src=".github/assets/recommended.jpg" alt="The home, where a row of recommended titles comes before the others. Next to its title stand a level, the days in a row and the hours of this week. The large picture and each poster say how hard the Japanese of a title is, and how much of it is known">
 
 ## Install
 
@@ -193,7 +193,7 @@ Three things are worth a look at the start: your language under *Looking words u
 | **Looking words up** | The language you learn. Whether pointing is enough or a key has to be held, and for how long. Words are looked up while the video is paused, and here you can allow it during playback, or let the video pause when you point at the subtitle. Looking up words inside definitions. |
 | **Popup** | Size, dark, black or light, colors and fonts, and what is in it: conjugation, tags, frequencies, pitch accents. The word can be read aloud when it opens. |
 | **Subtitles** | Cutting out parts like names or sound effects, joining lines, copying each line, and a pause at the end of every line. |
-| **First and second subtitle** | For each one on its own: always there, only when you point at its place, or only when paused, and blurred until you point at it if you like. Place, size, font, colors, outline, and furigana. The second one has a list of languages to pick from by itself, and is in the language you learn when the first one is not. |
+| **First and second subtitle** | For each one on its own: always there, only when you point at its place, or only when paused, and blurred until you point at it if you like. Place, size, font, colors, outline, and furigana. The second one is a translation, in the first of your languages that a video has. Whenever the first one is not in the language you learn, the second one is. |
 | **Dictionaries** | Your Yomitan dictionaries, or a free one for your language. Their order, which are off or folded, and which stay off your cards. |
 | **Cards** | Deck, note type and what goes into each field, with the markers of Yomitan. Tags, duplicates, and several profiles to switch between. |
 | **Pictures and sound for cards** | Formats and quality, some extra time before and after the line, and the same loudness on every card. |
@@ -201,7 +201,7 @@ Three things are worth a look at the start: your language under *Looking words u
 | **Keys** | Every shortcut, and keys for any command of mpv. |
 | **Player** | The list of lines, the buttons in the player, options and scripts for mpv, and the program that reads text in the picture. |
 | **Tracking** | NihongoTracker, when a video counts as watched, and the button for logging by hand. |
-| **Recommendations and stats** | Whether your level, what you have watched, or both decide what is recommended, how hard it may be, and which kinds of titles. Which numbers the home shows, and what the page of a title says about its Japanese. Your account at Jiten, which also knows your words. |
+| **Recommendations and stats** | Which rows the home has: for you, for your level, like what you have watched, and one for each difficulty. Your level, and which kinds of titles. Which numbers the home shows, and what it says about the Japanese of each title. Your account at Jiten, which also knows your words. |
 | **Updates and files** | What updates itself, the settings file, and starting over. |
 
 The versions for TVs and phones have fewer settings, made for a remote and for fingers.

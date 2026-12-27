@@ -5,6 +5,9 @@ import androidx.compose.ui.semantics.SemanticsNode;
 import androidx.compose.ui.semantics.SemanticsOwner;
 import androidx.compose.ui.semantics.SemanticsProperties;
 import androidx.compose.ui.semantics.SemanticsPropertyKey;
+import com.nuvio.app.features.addons.AddonRepository;
+import com.nuvio.app.features.home.HomeCatalogSettingsRepository;
+import com.nuvio.app.features.home.HomeRepository;
 import java.awt.Component;
 import java.awt.Frame;
 import java.awt.Image;
@@ -33,6 +36,7 @@ import java.util.Scanner;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
@@ -90,6 +94,7 @@ public final class Probe {
     private static String answer(String[] words, Instrumentation inst) throws Exception {
         if (words[0].equals("break")) return damage(inst, words[1], words[2]);
         if (words[0].equals("address")) return System.getenv("STUDY_TOOLS_URL");
+        if (words[0].equals("home")) return home();
         for (Window window : Window.getWindows()) {
             if (!window.isShowing() || !(window instanceof ComposeWindow compose)) continue;
             Callable<String> done = switch (words[0]) {
@@ -127,6 +132,24 @@ public final class Probe {
             return done.call();
         }
         return "[]";
+    }
+
+    /**
+     * What Nuvio's home has: whether it still loads, how many large pictures, its rows with their titles, how many addons
+     * have answered, and the order of all rows in the settings.
+     */
+    private static String home() {
+        var home = HomeRepository.INSTANCE.getUiState().getValue();
+        StringBuilder rows = new StringBuilder();
+        for (var row : home.getSections()) {
+            StringBuilder titles = new StringBuilder();
+            for (var item : row.getItems()) titles.append(titles.isEmpty() ? "" : ",").append(quote(item.getName()));
+            rows.append(rows.isEmpty() ? "" : ",").append("{\"name\":").append(quote(row.getTitle())).append(",\"key\":").append(quote(row.getKey())).append(",\"titles\":[").append(titles).append("]}");
+        }
+        var addons = AddonRepository.INSTANCE.getUiState().getValue().getAddons();
+        return "{\"loading\":" + home.isLoading() + ",\"large\":" + home.getHeroItems().size() + ",\"addons\":" + addons.size()
+            + ",\"known\":" + addons.stream().filter(addon -> addon.getManifest() != null).count() + ",\"rows\":[" + rows + "],\"order\":["
+            + HomeCatalogSettingsRepository.INSTANCE.getUiState().getValue().getItems().stream().map(item -> quote(item.getKey())).collect(Collectors.joining(",")) + "]}";
     }
 
     /** Whether the icon of the window has the colours of ours. The system may have asked for another size. */

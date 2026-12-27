@@ -144,8 +144,11 @@ async function home() {
     await sleep(3000); // the web view saves them some moments later
     return js("JSON.stringify({ own: NuvigoTV.adviceOwn(), rows: NuvigoAdvice.rows(NuvigoTV.adviceOwn()) })");
   };
-  const ROW = "Recommended for you";
+  const [ROW, LEVEL] = ["Recommended for you", "For your level"];
   const NUMBERS = /^Level 45 +· +21 days in a row +· +5\.4 h this week$/;
+  // Next to the rating of IMDb, and below a poster in place of the year.
+  const BESIDE = /^\d\.\d (Beginner|Easy|Average|Hard|Expert) · \d+ %$/;
+  const BELOW = /^(Beginner|Easy|Average|Hard|Expert) \d\.\d · \d+ %$/;
   const has = (texts, what) => texts.some((text) => (what.test ? what.test(text) : text === what));
 
   const all = { adviceOn: true, homeStats: true, titleStats: true };
@@ -155,7 +158,7 @@ async function home() {
   await see("home: Nuvio's own rows are there", (texts) => has(texts, /^Popular/), 60);
   await sleep(3000);
   const without = shown();
-  ok("home: with both accounts, but nothing switched on, there is nothing of ours", !has(without, /^Recommended/) && !has(without, /Level 45/), without);
+  ok("home: with both accounts, but nothing switched on, there is nothing of ours", !has(without, /^Recommended/) && !has(without, /Level 45/) && !has(without, "Jiten"), without);
   ok("home: and nobody is asked", !services.asked.some((address) => /^\/(jiten|nihongotracker)/.test(address)), services.asked);
   picture("home-off");
 
@@ -167,26 +170,28 @@ async function home() {
   await sleep(2500);
   picture("home-back");
 
-  // With another setting nothing is kept, as the first time, and somebody with a long history has to wait a little.
+  // With another setting there are the rows from before until there are new ones, and nobody waits for the services.
   await set({ ...all, adviceHarder: 1 });
-  services.slow = 1500;
+  services.slow = 6000;
   for (const layout of ["MODERN", "CLASSIC", "GRID"]) {
     await open(layout);
     const name = `home, ${layout.toLowerCase()}`;
     await see(`${name}: the recommendations are the first row, without a type behind their name`, (texts) => has(texts, ROW) && !(texts.findIndex((t) => /^Popular/.test(t)) < texts.indexOf(ROW) && has(texts, /^Popular/)), 60);
     await see(`${name}: the numbers are next to its title`, (texts) => has(texts, NUMBERS));
+    if (layout === "MODERN") await see(`${name}: and the second one is there, too`, (texts) => texts.indexOf(LEVEL) > texts.indexOf(ROW));
     // The posters of the first layout have no text below them, and those of the last one only their name.
-    if (layout === "CLASSIC") await see(`${name}: below the posters it says how much of them is known`, (texts) => texts.filter((t) => /^\d{4} · \d+ % known$/.test(t)).length > 2, 30);
+    if (layout === "CLASSIC") await see(`${name}: below the posters it says how hard they are, and how much of them is known`, (texts) => texts.filter((t) => BELOW.test(t)).length > 2, 30);
     await sleep(2500);
     picture(`home-${layout.toLowerCase()}`);
     if (layout !== "MODERN") continue;
     services.slow = 0;
     // The large picture is the one of the title with the focus. Winter Swimmers is the first popular one.
     await see(`${name}: the first of them has the focus`, (texts) => has(texts, /^What happens in /) && !has(texts, "Winter Swimmers"), 30);
-    await see(`${name}: the large title says how much of it is known`, (texts) => has(texts, /^\d{4} • \d+ % known$/), 30);
+    await see(`${name}: the large title says so next to the rating of IMDb`, (texts) => texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten"), 30);
     picture("home-focus");
     press("DPAD_CENTER");
-    await see(`${name}: the page of a title says how hard it is, and how much of it is known`, (texts) => has(texts, /^Jiten \d\.\d \w+ • \d+ % known$/), 40);
+    // It can be a film, and nothing here plays anything.
+    await see(`${name}: and so does the page of a title`, (texts) => (has(texts, "Part 1") || has(texts, "Playback unavailable")) && texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten"), 40);
     await sleep(2500);
     picture("home-title");
     press("BACK");
@@ -196,7 +201,7 @@ async function home() {
 
   await set({ adviceOn: false, homeStats: false, titleStats: false });
   await open("MODERN");
-  await see("home: switched off, it is as before", (texts) => has(texts, /^Popular/) && !has(texts, /^Recommended/) && !has(texts, NUMBERS), 60);
+  await see("home: switched off, it is as before", (texts) => has(texts, /^Popular/) && !has(texts, /^Recommended/) && !has(texts, NUMBERS) && !has(texts, "Jiten"), 60);
   services.end();
   source.end();
 }

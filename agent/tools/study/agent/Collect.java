@@ -39,10 +39,12 @@ public final class Collect {
         write(classes, Needs.PAGES, "door", "page");
         write(classes, Needs.STREAMS, "streams");
         write(classes, Needs.ADVICE, "advice");
+        write(classes, Needs.HOME, "home");
         SettingsTransformer.change(SettingsTransformer.read(SettingsTransformer.SCREEN));
         BrandTransformer.check();
         StreamsTransformer.check();
         AdviceTransformer.check();
+        HomeTransformer.check();
         TrackingTransformer.check();
     }
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Opens the complete Nuvio with this build of Nuvigo, and looks at recommendations, numbers and the line about a title.
+"""Opens the complete Nuvio with this build of Nuvigo, and looks at recommendations, numbers and Jiten next to IMDb.
 
     agent/build.sh && cargo build
     python3 tests/advice/check.py                          the newest Nuvio that the player check has downloaded
     python3 tests/advice/check.py --version 0.1.44-beta    another one of those
     python3 tests/advice/check.py --nuvio PATH             your own copy, as an unpacked folder
-    python3 tests/advice/check.py --only off rows          some of the checks: off, rows, account, numbers, title, switches
+    python3 tests/advice/check.py --only off rows          some of the checks: off, rows, moved, account, again, key, numbers, title, switches
 
 Nuvio runs without an account, with a home and a display of its own. Its addon, Jiten and NihongoTracker are made up,
 and served by tests/tv/trackers.mjs, which needs Node. Pictures and logs are in target/advice-check.
@@ -36,8 +36,11 @@ check, seen, picture = settings.check, settings.seen, settings.picture
 OUT = ROOT / "target" / "advice-check"
 KEYS = '[tracking.nihongotracker]\nkey = "test-key-0001"\n[jiten]\nkey = "jiten-key-0001"\n'
 ROWS, NUMBERS, TITLES = "[recommendations]\nenabled = true\n", "[stats.home]\nenabled = true\n", "[stats.titles]\nenabled = true\n"
-ROW, THEIRS, SOME = "Recommended for you", "Popular", "Level 45  ·  21 days in a row  ·  5.4 h this week"
-NAMES = ("Continue Watching", ROW, "For me", "At your level", "Like what you have watched", THEIRS, "New")
+MORE = "[recommendations.rows]\nseen = true\neasy = true\n"
+ROW, LEVEL, LIKE, EASY, THEIRS = "Recommended for you", "For your level", "Like what you have watched", "Easy Japanese", "Popular"
+POPULAR, NEW, *OURS = "test.addon:series:popular", "test.addon:series:new", *(f"server:nuvigo:row:{id}" for id in ("both", "level", "seen", "easy"))
+SOME = "Level 45  ·  21 days in a row  ·  5.4 h this week"
+NAMES = ("Continue Watching", ROW, "For me", LEVEL, LIKE, EASY, THEIRS, "New")
 nuvio: settings.Nuvio
 site: dict
 path: Path
@@ -56,6 +59,15 @@ def start(name, ours="", kept=(), java=""):
 def row(name):
     """The title of a row that is on the screen as a whole."""
     return next((n for n in nuvio.screen() if name == n["text"].split(" - ")[0] and 0 < n["box"][1] and n["box"][3] < nuvio.size()[1]), None)
+
+
+def home():
+    """The rows that Nuvio's home has with the names of their titles, also those that are further down."""
+    try:
+        said = json.loads(nuvio.ask("home"))
+    except (OSError, ValueError):
+        return {}
+    return {row["name"].split(" - ")[0]: row["titles"] for row in said["rows"]}
 
 
 def places():
@@ -94,9 +106,9 @@ def rows():
     """The titles of all rows, from the top to the bottom of the home."""
     top()
     names = []
-    for _ in range(14):
+    for _ in range(20):
         names += [name for name, box in sorted(places().items(), key=lambda place: place[1][1]) if name not in names]
-        if "New" in names and THEIRS in names or not moves(nuvio.wheel):
+        if not moves(nuvio.wheel):
             break
     return names
 
@@ -116,6 +128,33 @@ def home_settings():
     file = next(iter(nuvio.kept.glob("nuvio_home_catalog_settings*.properties")), None)
     line = next((x for x in file.read_text(encoding="utf-8").splitlines() if "heroEnabled" in x), "") if file else ""
     return {item["key"]: item for item in json.loads(line.split("=", 1)[1].replace("\\:", ":").replace("\\=", "=").replace('\\\\"', '\\"'))["items"]} if line else {}
+
+
+def kept_row(id):
+    """What the program keeps of a row."""
+    try:
+        return json.loads((nuvio.mod / f"data/advice/row.{id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def jiten(text=""):
+    """Where the label "Jiten" is on the screen, with what stands next to it and with the rating of IMDb in the same line."""
+    middle = lambda n: (n["box"][1] + n["box"][3]) / 2
+    shown = nuvio.screen()
+    for label in (n for n in shown if n["text"] == "Jiten"):
+        line = sorted((n for n in shown if n["text"] and abs(middle(n) - middle(label)) <= 4), key=lambda n: n["box"][0])
+        after = [n for n in line if n["box"][0] >= label["box"][2]]
+        before = [n for n in line if n["box"][2] <= label["box"][0]]
+        if after and text in after[0]["text"]:
+            return {"box": label["box"], "says": after[0]["text"], "before": before[-1]["text"] if before else "", "gap": label["box"][0] - before[-1]["box"][2] if before else None}
+    return None
+
+
+def ordered(*keys, **names):
+    """Settings of Nuvio for its home, with the rows in this order."""
+    items = [{"key": key, "customTitle": names.get(key.split(":")[-1], ""), "enabled": True, "heroSourceEnabled": "nuvigo" not in key, "order": order} for order, key in enumerate(keys)]
+    return {"nuvio_home_catalog_settings": "home_catalog_settings_1=" + json.dumps({"heroEnabled": True, "items": items})}
 
 
 def watched(*titles):
@@ -149,23 +188,23 @@ def off():
     start("off", KEYS, watched(("tt0000001", "Test series")))
     check("the home has the rows of the addon and nothing else", has("Continue Watching", THEIRS, "New"), rows)
     check("no numbers", not any("Level 45" in text for text in seen()), seen)
+    check("nothing about the Japanese of a title", not any("Jiten" in text or re.search(r"\d{4} · ", text) for text in seen()), seen)
     check("no service was asked for anything", not asked(), asked)
 
 
 def recommended():
     """Rows with recommendations, where somebody wants them."""
     history = watched(("tt0000001", "Test series"), ("tt0001005", "Rooftop Radio"))
-    start("rows", KEYS + ROWS, history)
-    check("the recommendations are there", until(lambda: row(ROW) or onward(), 20), seen)
-    check("before the rows of the addon", has("Continue Watching", ROW, THEIRS, "New"), rows)
-    check("their row is the first one in Nuvio's settings for the home", until(lambda: home_settings().get("server:nuvigo:row:both", {}).get("order") == 0, 5), home_settings)
+    start("rows", KEYS + ROWS + MORE, history)
+    check("the recommendations are there", until(lambda: list(home())[:4] == [ROW, LEVEL, LIKE, EASY], 20), home)
+    check("before the rows of the addon", has("Continue Watching", ROW, LEVEL, LIKE, EASY, THEIRS, "New"), rows)
+    check("they are the first ones in Nuvio's settings for the home", until(lambda: [home_settings().get(key, {}).get("order") for key in OURS] == [0, 1, 2, 3], 5), home_settings)
     pictures = lambda: [key for key, row in home_settings().items() if row["heroSourceEnabled"]]
-    check("and leaves the large pictures to two others", until(lambda: pictures() == ["test.addon:series:popular", "test.addon:series:new"], 3), home_settings)
-    kept = home_settings()
+    check("and leave the large pictures to two others", until(lambda: pictures() == [POPULAR, NEW], 3), home_settings)
     told = lambda: json.loads((nuvio.mod / "data/advice/seen.json").read_text()) if (nuvio.mod / "data/advice/seen.json").exists() else []
     check("the program knows what was watched", until(lambda: [t["id"] for t in told()] == ["tt0000001", "tt0001005"], 10), told)
-    first_list = nuvio.mod / "data/advice/row.both.json"
-    check("and has waited for it with the very first list", json.loads(first_list.read_text())["value"].get("blind") is False, first_list.read_text()[:300])
+    check("so the rows are made with it", until(lambda: all(kept_row(id).get("at") and "blind" not in kept_row(id) for id in ("both", "level", "seen", "easy")), 10), lambda: kept_row("both"))
+    check("and nothing of that is recommended", until(lambda: not {"Test series", "Test series 2", "Rooftop Radio"} & {title for name in (ROW, LEVEL, LIKE, EASY) for title in home()[name]}, 5), home)
     top()
     until(lambda: row(ROW) or onward(), 8)
     time.sleep(1)
@@ -176,31 +215,63 @@ def recommended():
     time.sleep(1)
     picture("all")
     check("Nuvio ends well", nuvio.quit(), nuvio.said_in)
-    nuvio.close()
-    # Somebody moves the row behind the others and gives it a name.
-    kept["server:nuvigo:row:both"] |= {"order": 9, "customTitle": "For me"}
-    own = {"heroEnabled": True, "items": list(kept.values())}
-    file = next(nuvio.kept.glob("nuvio_home_catalog_settings*.properties"))
-    name = next(line.split("=")[0] for line in file.read_text(encoding="utf-8").splitlines() if "heroEnabled" in line)
-    start("rows", KEYS + ROWS, history | {file.stem: f"{name}=" + json.dumps(own)})
-    check("without it the home has the others", has("Continue Watching", THEIRS, "New"), rows)
-    check("and it is where it was put, with its name", until(lambda: row("For me") or onward(), 8), seen)
+
+
+def moved():
+    """Somebody has put one of the rows behind all others and given it a name."""
+    start("moved", KEYS + ROWS + MORE, watched(("tt0000001", "Test series")) | ordered(*OURS[1:], POPULAR, NEW, OURS[0], both="For me"))
+    check("it is there, with its name", has("Continue Watching", LEVEL, LIKE, EASY, THEIRS, "New", "For me"), rows)
+    check("and the others are where they were", [key for key, _ in sorted(home_settings().items(), key=lambda row: row[1]["order"])] == [*OURS[1:], POPULAR, NEW, OURS[0]], home_settings)
 
 
 def account():
     """The order of the rows also comes from the account, which knows nothing of ours."""
-    def home(*keys):
-        items = [{"key": key, "customTitle": "", "enabled": True, "heroSourceEnabled": "nuvigo" not in key, "order": order} for order, key in enumerate(keys)]
-        return {"nuvio_home_catalog_settings": "home_catalog_settings_1=" + json.dumps({"heroEnabled": True, "items": items})}
     order = lambda: sorted(home_settings(), key=lambda key: home_settings()[key]["order"])
-    popular, new, ours = "test.addon:series:popular", "test.addon:series:new", "server:nuvigo:row:both"
-    for name, before, after in (("first", [popular, new], [ours, popular, new]), ("moved", [popular, ours, new], [popular, ours, new])):
-        start(f"account-{name}", KEYS + ROWS, home(*before), java='"-Dprobe.account=4"')
+    for name, before, after in (("first", [POPULAR, NEW], [*OURS[:2], POPULAR, NEW]), ("moved", [POPULAR, OURS[0], NEW], [POPULAR, *OURS[:2], NEW])):
+        start(f"account-{name}", KEYS + ROWS, ordered(*before), java='"-Dprobe.account=4"')
         check(f"the account has an order as well ({name})", until(lambda: nuvio.said("the account has given its order"), 20), nuvio.said_in)
-        check("our row is where it belongs", until(lambda: order() == after, 5), order)
+        check("our rows are where they belong", until(lambda: order() == after, 5), order)
         time.sleep(2)
-        check("and it stays there", order() == after, order)
+        check("and they stay there", order() == after, order)
         nuvio.close()
+
+
+def again():
+    """From the second start on, the home of the last time is there at once. Nobody waits for an addon that does not answer."""
+    start("again", KEYS + ROWS)
+    check("the first start has all rows", until(lambda: list(home()) == [ROW, LEVEL, THEIRS, "New"] and all(home().values()), 20), home)
+    before = home()
+    time.sleep(1)
+    nuvio.quit()
+    nuvio.close()
+    urllib.request.urlopen(f"{site['addon']}/silence/popular", timeout=5)
+    start("again", KEYS + ROWS)
+    check("the second one has them as well, also that of the row that says nothing", until(lambda: home() == before, 3), home)
+    nuvio.quit()
+    nuvio.close()
+    # The large pictures are from the addon, and this copy of its answers is not there any more.
+    shutil.rmtree(nuvio.mod / "cache/home", ignore_errors=True)
+    start("again", KEYS + ROWS)
+    check("without a copy the others are there", until(lambda: list(home()) == [ROW, LEVEL, "New"], 6), home)
+
+
+def key():
+    """Somebody enters a key of Jiten while Nuvio runs."""
+    start("key", ROWS + TITLES)
+    check("without a key there are rows as well", until(lambda: list(home()) == [ROW, LEVEL, THEIRS, "New"] and home()[ROW], 20), home)
+    until(lambda: kept_row("both").get("at"), 10)
+    time.sleep(1.5)
+    before = home()
+    text = read(nuvio.config)
+    nuvio.config.write_text(text + '[jiten]\nkey = "jiten-key-0001"\n', encoding="utf-8")
+    since = time.time()
+    check("a moment later they are others, without a new start", until(lambda: home()[ROW] != before[ROW] and home()[LEVEL] != before[LEVEL], 10), home)
+    print(f"      after {time.time() - since:.1f} s", flush=True)
+    check("and they stay as rows above those of the addon", list(home()) == [ROW, LEVEL, THEIRS, "New"], home)
+    percents = lambda: any(re.search(r"\d{4} · \w+ \d\.\d · \d+ %$", text) for text in seen())
+    check("posters say how much somebody knows", until(lambda: percents() or onward(), 15), seen)
+    nuvio.config.write_text(text, encoding="utf-8")
+    check("without the key they do not say it any more", until(lambda: not percents() and any(re.search(r"\d{4} · \w+ \d\.\d$", text) for text in seen()), 10), seen)
 
 
 def numbers():
@@ -220,14 +291,18 @@ def numbers():
 
 
 def title():
-    """The line on the page of a title, in both layouts."""
-    start("title", KEYS + ROWS + TITLES)
-    until(lambda: row(ROW), 15)
-    check("posters say how much of a title somebody knows", until(lambda: any("% known" in text for text in seen()) or onward(), 8), seen)
+    """What Jiten says about a title, wherever Nuvio shows what IMDb says."""
+    start("title", KEYS + ROWS + TITLES + "words = true\ntime = true\n")
+    # Nuvio joins all texts there into one.
+    check("it is in the large picture at the top, after IMDb", until(lambda: any(re.search(r"\n\d\.\d\nJiten\n\d\.\d \w+ · \d+ %\n", text) for text in seen()), 10), seen)
+    time.sleep(1)
+    picture("top")
+    posters = lambda: [text for text in seen() if re.search(r"^\d{4} · \w+ \d\.\d · \d+ %$", text)]
+    check("it is below posters", until(lambda: posters() and row(ROW) or onward(), 15), seen)
     time.sleep(1)
     picture("posters")
     nuvio.press(*row(ROW)["box"])
-    check("on the page with all of them, too", until(lambda: nuvio.shows("Back") and sum("% known" in text for text in seen()) > 4, 8), seen)
+    check("on the page with all of them, too", until(lambda: nuvio.shows("Back") and len(posters()) > 4, 8), seen)
     time.sleep(1)
     picture("all")
     nuvio.click("Back")
@@ -237,27 +312,28 @@ def title():
         nuvio.hands.move(700, 60)
         time.sleep(0.5)
         first(click=False)
-    check("Nuvio's preview says it, too", until(lambda: any(re.search(r"\d{4} · \d+ % known\n", text) for text in seen()), 8), seen)
+    check("Nuvio's preview says it, too", until(lambda: any(re.search(r"\d{4}.* • Jiten \d\.\d \w+ • \d+ %", text) for text in seen()), 8), seen)
     time.sleep(0.6)
     picture("preview")
     # Nuvio saves the year with a title, also in the account. Nothing of ours may go with it.
     nuvio.click("Add to library")
     library = lambda: "".join(read(file) for file in nuvio.kept.glob("nuvio_library*") if file.is_file())
     check("a title gets into the library", until(lambda: "releaseInfo" in library(), 8), library)
-    check("with its year and nothing else", re.search(r'"releaseInfo"\\?:"\d{4}"', library()) and "known" not in library(), library)
+    check("with its year and nothing else", re.search(r'"releaseInfo"\\?:"\d{4}"', library()) and "%" not in library() and "Jiten" not in library(), library)
     nuvio.hands.move(700, 60)
     until(lambda: not nuvio.shows("Add to library"), 5)
     first()
-    line = lambda: next((n for n in nuvio.screen() if n["text"].startswith("Jiten ")), None)
-    check("the page of a title has a line about its Japanese", until(line, 10), seen)
+    check("on the page of a title it is right after IMDb", until(lambda: jiten(" · ") and re.fullmatch(r"\d\.\d", jiten()["before"]) and 0 < jiten()["gap"] < 40, 10), lambda: (jiten(), seen()))
+    more = lambda: next((n["text"] for n in nuvio.screen() if "words" in n["text"] and "•" not in n["text"][:1]), None)
+    check("the rest is in a line of its own", until(more, 10), seen)
     time.sleep(1)
     picture("title")
-    print(f"      {line() and line()['text']}", flush=True)
+    print(f"      {jiten()} {more()}", flush=True)
     opened = nuvio.out / "opened.txt"
-    nuvio.press(*line()["box"])
+    nuvio.press(*jiten()["box"])
     check("a click opens it at Jiten", until(lambda: opened.exists() and opened.read_text().startswith("https://jiten.moe/decks/media/"), 5), lambda: opened.exists() and opened.read_text())
     nuvio.resize(settings.NARROW)
-    check("it is there in a small window, too", until(line, 5), seen)
+    check("it is there in a small window, too", until(lambda: jiten(" · ") and more(), 5), seen)
     time.sleep(1)
     picture("title-small")
 
@@ -272,20 +348,25 @@ def switches():
     until(lambda: nuvio.shows("Recommend what to watch"))
     time.sleep(0.6)
     picture("page-off")
-    check("the page is short while everything is off", not nuvio.shows("Based on") and not nuvio.shows("Level"), seen)
+    check("the page is short while everything is off", not nuvio.shows(ROW) and not nuvio.shows("Level"), seen)
     nuvio.click("Recommend what to watch")
-    check("then it has what can be chosen", until(lambda: nuvio.shows("Based on"), 5), seen)
+    check("then it has what can be chosen", until(lambda: nuvio.shows("Your level"), 5), seen)
+    nuvio.scroll(EASY)
+    time.sleep(0.6)
+    picture("page-rows")
+    nuvio.click(EASY)
     nuvio.scroll("Show a few numbers")
     nuvio.click("Show a few numbers")
     until(lambda: nuvio.shows("Days in a row"), 5)
     time.sleep(0.6)
     picture("page-on")
     nuvio.tab("Home")
-    check("the home has the recommendations without a new start", until(lambda: row(ROW), 20), seen)
+    check("the home has the recommendations without a new start", until(lambda: list(home()) == [ROW, LEVEL, EASY, THEIRS, "New"] and all(home().values()), 20), home)
+    until(lambda: row(ROW) or onward(), 8)
     check("and the numbers", until(lambda: nuvio.shows(SOME), 10), seen)
     picture("switched-on")
     text = read(nuvio.config)
-    check("the file has both switches", text.count("enabled = true") == 2, text)
+    check("the file has the switches", text.count("enabled = true") == 2 and "easy = true" in text, text)
     nuvio.config.write_text(text.replace('"test-key-0001"', '""'), encoding="utf-8")
     check("with Jiten alone, the number is that of the words", until(lambda: nuvio.shows("6,120 words") and not nuvio.shows(SOME), 15), seen)
     nuvio.config.write_text(text.replace("enabled = true", "enabled = false"), encoding="utf-8")
@@ -293,7 +374,7 @@ def switches():
     check("and the rows of the addon are as before", has(THEIRS, "New"), rows)
 
 
-ALL = {"off": off, "rows": recommended, "account": account, "numbers": numbers, "title": title, "switches": switches}
+ALL = {"off": off, "rows": recommended, "moved": moved, "account": account, "again": again, "key": key, "numbers": numbers, "title": title, "switches": switches}
 
 
 def main():

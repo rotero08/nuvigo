@@ -41,7 +41,7 @@ def main():
         time.sleep(2)
         check.picture("recommended")
         check.first()
-        assert until(lambda: any(text.startswith("Jiten ") for text in check.seen()), 15), "the page has no line"
+        assert until(lambda: any("Season" in text for text in check.seen()) and check.jiten(" · "), 15), "the page does not say it"
         nuvio.hands.move(700, 8)
         time.sleep(2)
         check.picture("title")

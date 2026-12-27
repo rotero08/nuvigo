@@ -378,18 +378,22 @@ private fun InputStream.readAtMost(most: Int): ByteArray {
 
 private val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip", "api.jiten.moe")
 
+/** Where Nuvigo's list of titles is (titles/build.py). GitHub sends whoever asks for it on to another address, and it takes no key along. */
+private const val LISTS = "https://github.com/delfostdev/nuvigo/releases/download/"
+
 /** How the addresses of the check begin, which plays all of these. */
 internal var standIn: String? = null
 
 /** The status and the text that one of the services answers. */
 internal suspend fun askService(address: String, method: String, headers: Map<String, String>, body: String): Pair<Int, String> = withContext(Dispatchers.IO) {
     val url = URL(address)
-    require(url.protocol == "https" && url.host in SERVICES || standIn?.let(address::startsWith) == true)
+    val list = address.startsWith(LISTS) && headers.keys.all { it == "Accept" }
+    require(list || url.protocol == "https" && url.host in SERVICES || standIn?.let(address::startsWith) == true)
     val link = url.openConnection() as HttpURLConnection
     try {
         link.connectTimeout = 15_000
         link.readTimeout = 25_000
-        link.instanceFollowRedirects = false // a key goes nowhere else
+        link.instanceFollowRedirects = list // a key goes nowhere else
         link.requestMethod = method
         headers.forEach(link::setRequestProperty)
         if (method != "GET") {

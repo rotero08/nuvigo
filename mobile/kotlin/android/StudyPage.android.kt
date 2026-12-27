@@ -32,6 +32,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 
@@ -54,14 +56,28 @@ private fun file(name: String) = File(StudyStore.context?.filesDir, "nuvigo/$nam
 
 internal actual fun adviceKept(name: String): String = runCatching { file(name).readText() }.getOrDefault("")
 
-internal actual fun adviceKeep(name: String, text: String) {
+internal actual fun adviceKeep(name: String, text: String) = write(file(name)) { it.writeText(text) }
+
+/** The app can end at any moment, and half a text is of no use. */
+private fun write(file: File, how: (File) -> Unit) {
     runCatching {
-        // The app can end at any moment, and half a text is of no use.
-        val new = File(file(name).apply { parentFile?.mkdirs() }.path + ".new")
-        new.writeText(text)
-        new.renameTo(file(name))
+        file.parentFile?.mkdirs()
+        val new = File.createTempFile("new", null, file.parentFile)
+        how(new)
+        new.renameTo(file)
     }
 }
+
+/** What addons said. Nothing of it is a month old, so that no rows stay whose addon is gone. */
+private val answers by lazy {
+    File(StudyStore.context?.cacheDir, "nuvigo").also { folder -> folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 30 * 86_400_000L }?.forEach { it.delete() } }
+}
+
+internal actual fun startKept(name: String): String? = runCatching {
+    File(answers, name).takeIf { it.exists() }?.let { GZIPInputStream(it.inputStream()).use { file -> file.readBytes().decodeToString() } }
+}.getOrNull()
+
+internal actual fun startKeep(name: String, text: String) = write(File(answers, name)) { file -> GZIPOutputStream(file.outputStream()).use { it.write(text.encodeToByteArray()) } }
 
 private var player: MediaPlayer? = null
 

@@ -67,6 +67,7 @@ def kotlin(folder):
 
     theirs("StudyAnki.kt", ANDROID)
     theirs("StudyAdvice.kt", SHARED)
+    theirs("StudyTitles.kt", SHARED)
     # Nuvio has the engine for its plugins only in the folder that both systems share.
     theirs("StudyScript.kt", BOTH, (r"internal suspend fun studyScript", "internal actual suspend fun studyScript"))
     theirs(

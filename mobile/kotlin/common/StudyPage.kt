@@ -25,6 +25,11 @@ internal expect fun adviceKept(name: String): String
 
 internal expect fun adviceKeep(name: String, text: String)
 
+/** What addons have said the last time (StudyStart.kt). The system may throw it away when it needs the room. */
+internal expect fun startKept(name: String): String?
+
+internal expect fun startKeep(name: String, text: String)
+
 private var advice: String? = null
 internal suspend fun adviceCode(): String = advice ?: Res.readBytes("files/nuvigo/advice.js").decodeToString().also { advice = it }
 

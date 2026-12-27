@@ -29,6 +29,11 @@ public final class Agent {
                 inst.addTransformer(settings, false);
                 settings.start();
             }
+            if (Backend.HOME) {
+                HomeTransformer home = new HomeTransformer();
+                inst.addTransformer(home, false);
+                home.start();
+            }
             if (Backend.ADVICE) {
                 AdviceTransformer advice = new AdviceTransformer();
                 inst.addTransformer(advice, false);

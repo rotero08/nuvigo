@@ -1,0 +1,222 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:07:10 -0500
+Subject: [PATCH 7/8] What Jiten says of a title next to the rating of IMDb
+
+The study tools have it for the large title of the home, a poster with the focus, the page of a title, and below posters.
+It is apart from the year, because Nuvio saves that with a title, in the library and in the account.
+---
+ ...talogSeeAllScreenMethods-02-handle-grid-dpad.js |  2 +-
+ .../folderDetailScreenMethods-03-render.js         |  2 +-
+ ...taDetailsScreenMethods-07-merge-stream-items.js |  3 ++-
+ js/ui/screens/home/classicExpandedPosterCopy.js    |  4 +++-
+ ...omeScreenHelpers-11-build-hero-display-model.js | 14 +++++++++++---
+ ...meScreenHelpers-15-create-poster-card-markup.js |  7 ++++---
+ ...creenMethods-14-activate-focused-poster-flow.js |  4 ++++
+ js/ui/screens/home/modernHomeLayout.js             |  5 +++--
+ ...iscoverScreenMethods-01-clear-closing-picker.js |  2 +-
+ .../searchScreenMethods-02-load-discover-rows.js   |  2 +-
+ 10 files changed, 31 insertions(+), 14 deletions(-)
+
+diff --git a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
+index 618fbee..b6ff902 100644
+--- a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
++++ b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
+@@ -270,7 +270,7 @@ export function createCatalogSeeAllScreenMethods02() {
+                   this.layoutPrefs?.posterLabelsEnabled !== false
+                     ? `
+                   <div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>
+-                  <div class="seeall-card-year" dir="ltr">${escapeHtml(extractReleaseYear(item))}</div>
++                  <div class="seeall-card-year" dir="ltr">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(extractReleaseYear(item))}</div>
+                 `
+                     : ""
+                 }
+diff --git a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
+index 035814e..ff366bb 100644
+--- a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
++++ b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
+@@ -100,7 +100,7 @@ export function createFolderDetailScreenMethods03() {
+             ${renderTitleStatusBadge(item, this.watchedTitleIds)}
+           </div>
+           <div class="seeall-card-title" dir="auto">${escapeHtml(item.name || "Untitled")}</div>
+-          ${item.releaseInfo ? `<div class="seeall-card-year" dir="auto">${escapeHtml(item.releaseInfo)}</div>` : ""}
++          ${item.releaseInfo ? `<div class="seeall-card-year" dir="auto">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(item.releaseInfo)}</div>` : ""}
+         </article>
+       `;
+     },
+diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
+index 3711d64..dc508b6 100644
+--- a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
++++ b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
+@@ -332,7 +332,8 @@ export function createMetaDetailsScreenMethods07() {
+         yearText ? `<span>${escapeHtml(yearText)}</span>` : "",
+         imdbText && showStandardDetailRatings(LayoutPreferences.get().homeImdbRatingsVisibility, hasExternalRatings)
+           ? renderImdbBadge(imdbText)
+-          : ""
++          : "",
++        globalThis.NuvigoTV?.rating?.(meta) ?? ""
+       ].filter(Boolean);
+       const secondaryParts = [];
+       if (ageRating && status) {
+diff --git a/js/ui/screens/home/classicExpandedPosterCopy.js b/js/ui/screens/home/classicExpandedPosterCopy.js
+index af8b349..4fe1abd 100644
+--- a/js/ui/screens/home/classicExpandedPosterCopy.js
++++ b/js/ui/screens/home/classicExpandedPosterCopy.js
+@@ -37,6 +37,7 @@ export function buildClassicExpandedPosterCopy(item = {}, { showImdbRatings = tr
+   ].filter(Boolean);
+   const ageRating = String(item?.ageRating || item?.age_rating || "").trim();
+   const description = String(item?.description || "").trim();
++  const jiten = globalThis.NuvigoTV?.rating?.(item) ?? "";
+   return {
+     tokens,
+     ageRating,
+@@ -45,7 +46,8 @@ export function buildClassicExpandedPosterCopy(item = {}, { showImdbRatings = tr
+       <div class="home-poster-expanded-copy">
+         <div class="home-poster-expanded-meta">
+           ${tokens.length ? `<span class="home-poster-expanded-meta-text">${escapeHtml(tokens.join("  •  "))}</span>` : ""}
+-          ${ageRating ? `${tokens.length ? '<span class="home-poster-expanded-meta-dot">  •  </span>' : ""}<span class="home-poster-expanded-age">${escapeHtml(ageRating)}</span>` : ""}
++          ${jiten ? `${tokens.length ? '<span class="home-poster-expanded-meta-dot">  •  </span>' : ""}${jiten}` : ""}
++          ${ageRating ? `${tokens.length || jiten ? '<span class="home-poster-expanded-meta-dot">  •  </span>' : ""}<span class="home-poster-expanded-age">${escapeHtml(ageRating)}</span>` : ""}
+         </div>
+         ${description ? `<p class="home-poster-expanded-description" dir="auto">${escapeHtml(description)}</p>` : ""}
+       </div>
+diff --git a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
+index 4f392b3..69f8d3b 100644
+--- a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
++++ b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
+@@ -87,6 +87,9 @@ export function buildHeroDisplayModel(hero, layoutMode, layoutPrefs = null) {
+     if (mdbListMarkup) {
+       metaSecondary.push({ html: mdbListMarkup });
+     }
++    // The first row has no room for more.
++    const jiten = globalThis.NuvigoTV?.rating?.(hero);
++    if (jiten) metaSecondary.push({ html: jiten });
+     return {
+       mdbListMarkup: "",
+       title: hero?.name || "Untitled",
+@@ -182,9 +185,13 @@ export function buildModernHeroPresentation(hero, layoutPrefs = null) {
+   const badges = isContinueWatchingHero ? [] : [ageRatingBadge, statusBadge].filter(Boolean);
+   const showImdbPrimary = Boolean(imdbText) && !isSeries && !badges.length && !secondaryHighlightText;
+   const showImdbSecondary = Boolean(imdbText) && !showImdbPrimary;
++  // Jiten's difficulty stands in the same row as the rating of IMDb, at its end.
++  const jiten = globalThis.NuvigoTV?.rating?.(normalized) ?? "";
++  const hasSecondary = Boolean(secondaryHighlightText || badges.length || showImdbSecondary || languageText || mdbListMarkup);
+ 
+   return {
+-    mdbListMarkup,
++    mdbListMarkup: hasSecondary ? [mdbListMarkup, jiten].filter(Boolean).join('<span class="home-hero-dot"></span>') : mdbListMarkup,
++    jitenPrimary: hasSecondary ? "" : jiten,
+     title: normalized.name || "Untitled",
+     logo: firstNonEmpty(normalized.logo),
+     description: firstNonEmpty(isContinueWatchingHero ? normalized.episodeDescription : null, normalized.description) || "",
+@@ -220,11 +227,12 @@ export function renderModernHeroPrimary(display) {
+       </span>
+     `
+     : "";
+-  const hasRight = rightTokens.length > 0 || Boolean(imdb);
++  const jiten = display.jitenPrimary || "";
++  const hasRight = rightTokens.length > 0 || Boolean(imdb || jiten);
+   return `
+     <div class="home-modern-hero-meta-group home-modern-hero-meta-group-leading">${left}</div>
+     ${left && hasRight ? '<span class="home-hero-dot"></span>' : ""}
+-    <div class="home-modern-hero-meta-group home-modern-hero-meta-group-trailing">${rightTokens.join('<span class="home-hero-dot"></span>')}${imdb}</div>
++    <div class="home-modern-hero-meta-group home-modern-hero-meta-group-trailing">${rightTokens.join('<span class="home-hero-dot"></span>')}${imdb}${jiten}</div>
+   `;
+ }
+ 
+diff --git a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
+index 290ef56..d8a00a3 100644
+--- a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
++++ b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
+@@ -123,7 +123,8 @@ export function createPosterCardMarkup(
+     preferLandscapePoster ? "landscape" : "poster",
+     cardSettings
+   );
+-  const subtitle = buildPosterSubtitle(normalized, layoutMode);
++  // What Jiten says of a title stands here instead of the year. It is no part of the title, because Nuvio saves that.
++  const subtitle = globalThis.NuvigoTV?.below?.(normalized) || escapeHtml(buildPosterSubtitle(normalized, layoutMode));
+   // Android's "always backdrop with logo" ignores supplied landscape artwork and
+   // draws the backdrop with the clearlogo/title overlay instead.
+   const ignoreLandscapePoster = (layoutMode === "modern" || preferLandscapePoster) && Boolean(cardSettings.alwaysShowLandscapeClearlogo);
+@@ -266,7 +267,7 @@ export function createPosterCardMarkup(
+                 ? `<img class="home-poster-landscape-logo" ${buildLazyImageAttributes(normalized.logo, { defer: deferPosterImages })} alt="" />`
+                 : `<div class="home-poster-landscape-title">${escapeHtml(normalized.name || "Untitled")}</div>`
+             }
+-            ${subtitle && layoutMode === "modern" ? `<div class="home-poster-landscape-subtitle">${escapeHtml(subtitle)}</div>` : ""}
++            ${subtitle && layoutMode === "modern" ? `<div class="home-poster-landscape-subtitle">${subtitle}</div>` : ""}
+           </div>
+         `
+             : ""
+@@ -277,7 +278,7 @@ export function createPosterCardMarkup(
+           ? `
+         <div class="home-poster-copy">
+           <div class="home-poster-title" dir="auto">${escapeHtml(normalized.name || "Untitled")}</div>
+-          ${subtitle ? `<div class="home-poster-subtitle" dir="auto">${escapeHtml(subtitle)}</div>` : ""}
++          ${subtitle ? `<div class="home-poster-subtitle" dir="auto">${subtitle}</div>` : ""}
+         </div>
+       `
+           : isLoading
+diff --git a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
+index 1c87f81..34a52d2 100644
+--- a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
++++ b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
+@@ -217,6 +217,10 @@ export function createHomeScreenMethods14() {
+         if (node.classList.contains("hero-description-autoscroll") || this.heroDescriptionAutoScrollFrame) {
+           return;
+         }
++        // What Jiten says of a title is an element of its own, in letters that fit.
++        if (node.querySelector?.(".nuvigo-below")) {
++          return;
++        }
+         const currentText = node.textContent ?? "";
+         const storedText = node.dataset.fullText || "";
+         const shouldRefresh = !storedText || (currentText && currentText !== storedText && !currentText.trim().endsWith("..."));
+diff --git a/js/ui/screens/home/modernHomeLayout.js b/js/ui/screens/home/modernHomeLayout.js
+index 67ddd5c..7f7d922 100644
+--- a/js/ui/screens/home/modernHomeLayout.js
++++ b/js/ui/screens/home/modernHomeLayout.js
+@@ -311,7 +311,8 @@ function renderModernHeroMarkup({
+       </span>
+     `
+     : "";
+-  const hasPrimaryRight = primaryRightParts.length > 0 || Boolean(primaryImdb);
++  const primaryJiten = display.jitenPrimary || "";
++  const hasPrimaryRight = primaryRightParts.length > 0 || Boolean(primaryImdb || primaryJiten);
+   const secondaryParts = [];
+   if (display.secondaryHighlightText) {
+     secondaryParts.push(
+@@ -365,7 +366,7 @@ function renderModernHeroMarkup({
+             </div>
+             ${primaryLeft && hasPrimaryRight ? '<span class="home-hero-dot"></span>' : ""}
+             <div class="home-modern-hero-meta-group home-modern-hero-meta-group-trailing">
+-              ${primaryRightParts.join('<span class="home-hero-dot"></span>')}${primaryImdb}
++              ${primaryRightParts.join('<span class="home-hero-dot"></span>')}${primaryImdb}${primaryJiten}
+             </div>
+           </div>
+           <div class="home-modern-hero-secondary${display.secondaryHighlightText || display.badges.length || display.showImdbSecondary || display.languageText || display.mdbListMarkup ? "" : " is-empty"}">
+diff --git a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
+index 8cfd68d..f7abef6 100644
+--- a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
++++ b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
+@@ -387,7 +387,7 @@ export function createDiscoverScreenMethods01() {
+                        this.layoutPrefs?.posterLabelsEnabled !== false
+                          ? `
+                        <div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>
+-                       <div class="seeall-card-year" dir="ltr">${escapeHtml(extractReleaseYear(item))}</div>
++                       <div class="seeall-card-year" dir="ltr">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(extractReleaseYear(item))}</div>
+                      `
+                          : ""
+                      }
+diff --git a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
+index 20a7212..a0b4b9a 100644
+--- a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
++++ b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
+@@ -339,7 +339,7 @@ export function createSearchScreenMethods02() {
+                     }
+                   </div>
+                   <div class="search-result-name" dir="${contentTextDirection(item.name || "Untitled")}">${escapeHtml(item.name || "Untitled")}</div>
+-                  <div class="search-result-date">${escapeHtml(formatReleaseYear(item))}</div>
++                  <div class="search-result-date">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(formatReleaseYear(item))}</div>
+                 </article>
+               `
+                 )

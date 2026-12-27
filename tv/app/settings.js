@@ -13,6 +13,7 @@
   // What left and right pass over, to show what is meant.
   const SMALL = { ja: "は, を, に", zh: "的, 了, 吗", en: "the, of, to", fr: "le, de, à", de: "der, zu, mit", es: "el, de, a" };
   const LEARN = { key: "language", title: "Language you learn", about: "The words of its subtitles are looked up", values: Object.entries(study.languages).map(([code, { name }]) => [code, name]) };
+  const TRANSLATIONS = [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]];
   const EXPLAINED = { key: "explainedIn", title: "Explained in", about: "The language of the dictionaries below", get values() { return study.explainedIn(); } };
   const OPTIONS = [
     { group: "Choosing words" },
@@ -26,7 +27,7 @@
     { group: "Subtitles" },
     { key: "showMain", title: "Show the main subtitle", about: `When it is hidden, ${phone ? "a tap where it belongs" : "the button for words"} brings it up, with the popup`, values: study.whenShown },
     { key: "second", title: "Second subtitle", about: "The same line in another language, at the other end of the picture", values: yes },
-    { key: "secondLanguage", title: "Its language", about: () => `When the main one is not in ${study.language().name}, the second one is`, values: [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]], when: () => study.settings.second },
+    { key: "secondLanguage", title: "Translation", about: () => `Next to a main one in ${study.language().name}. Otherwise the second one is in ${study.language().name}`, get values() { return TRANSLATIONS.filter(([code]) => code !== study.learned()); }, when: () => study.settings.second },
     { key: "showSecond", title: "Show it", about: "When it is hidden, it comes up together with the words", values: study.whenShown, when: () => study.settings.second },
     { key: "original", title: "Place of the main one", about: "The second one takes the other place", values: [["bottom", "At the bottom"], ["top", "At the top"]], when: () => study.settings.second },
     { id: "track", title: "Another version", about: () => study.second.title || "There is none in this language for this video", act: () => study.nextSecond(), when: () => study.settings.second && study.inPlayer() && (study.second.hasVideo?.() ?? true) },
@@ -35,7 +36,7 @@
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
   const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "",
-    adviceOn: false, adviceBy: "both", adviceLevel: "auto", adviceHarder: 0, adviceFrom: "jiten", adviceAnime: true, adviceDramas: true, adviceFilms: true, homeStats: false, statsLevel: true, statsStreak: true, statsWeek: true, statsTotal: false, statsWords: false,
+    adviceOn: false, adviceBoth: true, adviceLikely: true, adviceSeen: false, adviceBeginner: false, adviceEasy: false, adviceAverage: false, adviceHard: false, adviceExpert: false, adviceLevel: "auto", adviceHarder: 0, adviceFrom: "jiten", adviceAnime: true, adviceDramas: true, adviceFilms: true, homeStats: false, statsLevel: true, statsStreak: true, statsWeek: true, statsTotal: false, statsWords: false,
     titleStats: false, titleDifficulty: true, titleKnown: true, titleWords: false, titleSpeed: false, titleTime: false, titlePosters: true, jitenKey: "" };
 
   let saved = {};
@@ -54,8 +55,7 @@
     if (/^(advice|stats|homeStats|title|track|jiten|language)/.test(key)) study.adviceChanged?.();
     if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.(key);
     if (key === "language" && value !== before) {
-      // The same language twice helps nobody.
-      if (study.settings.secondLanguage === value) study.set("secondLanguage", study.settings.explainedIn !== value ? study.settings.explainedIn : before);
+      study.secondChanged?.("secondLanguage");
       careful(study.languageChanged?.());
       careful(study.preferSubtitles?.(before, value));
     }
@@ -158,11 +158,11 @@
   pages.log = () => study.logRows();
   // Those of stats.js.
   pages.advice = () => study.adviceRows();
-  const LISTS = { adviceKinds: "Kinds of titles", homeNumbers: "Numbers on the home", titleNumbers: "Numbers of a title" };
+  const LISTS = { homeRows: "Rows on the home", adviceKinds: "Kinds of titles", homeNumbers: "Numbers on the home", titleNumbers: "What it says of a title" };
   for (const list of Object.keys(LISTS)) pages[list] = () => study.adviceList(list);
   const above = { dictionaries: "main", one: "dictionaries", tracking: "main", advice: "main", ...Object.fromEntries(Object.keys(LISTS).map((list) => [list, "advice"])) };
   const titles = { main: "Study tools", dictionaries: "Dictionaries", one: "Dictionary", tracking: "Tracking", anilist: "AniList", log: "Log this video", advice: "Recommendations and stats", ...LISTS };
-  const texts = { tracking: "What you have watched, in NihongoTracker", advice: "From Jiten and NihongoTracker. Everything here is off until you switch it on", adviceKinds: "What is recommended", homeNumbers: "Next to the title of the first row", titleNumbers: "On its page, as far as Jiten has it" };
+  const texts = { tracking: "What you have watched, in NihongoTracker", advice: "From Jiten and NihongoTracker. Everything here is off until you switch it on", homeRows: "Nuvio's settings for the home can move and hide them, too", adviceKinds: "What is recommended", homeNumbers: "Next to the title of the first row", titleNumbers: "For everything that Jiten knows" };
 
   /** Opens a page. Returns the row to go to, which is the one that was opened when it goes back. */
   function go(page, dictionary = view.dictionary) {
@@ -178,9 +178,11 @@
   const idOf = (option) => option.key ?? option.id ?? option.action;
   const rows = () => pages[view.page]();
 
-  const named = (option) => option.values.find(([value]) => value === study.settings[option.key])?.[1] ?? (option.key === "secondLanguage" ? nameOf(study.settings.secondLanguage) : option.key === "explainedIn" ? "English" : "");
+  /** What is chosen of its values. */
+  study.chosen = (option) => (option.key === "secondLanguage" ? study.translation() : study.settings[option.key]);
+  const named = (option) => option.values.find(([value]) => value === study.chosen(option))?.[1] ?? (option.key === "secondLanguage" ? nameOf(study.chosen(option)) : option.key === "explainedIn" ? "English" : "");
   const next = (option, step = 1) => {
-    const at = option.values.findIndex(([value]) => value === study.settings[option.key]);
+    const at = option.values.findIndex(([value]) => value === study.chosen(option));
     const count = option.values.length;
     study.set(option.key, option.values[(at + step + count) % count][0]);
     if (option.key === "pointer" && study.settings.pointer === "phone") study.showPhone?.();
@@ -233,7 +235,7 @@
           screen.openOptionDialog({
             title: option.title,
             options: option.values.map(([value, label]) => ({ id: String(value), label })),
-            selectedId: String(study.settings[option.key]),
+            selectedId: String(study.chosen(option)),
             returnFocusKey: focusKey,
             onSelect: async (chosen) => {
               const id = String(chosen?.id ?? chosen);

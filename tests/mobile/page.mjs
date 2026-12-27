@@ -188,9 +188,9 @@ const parts = {
       await tv.picture("advice-off");
       await tap(tv, row("Recommend what to watch"));
       await tap(tv, row("On the home"));
-      await tap(tv, row("On the page of a title"));
+      await tap(tv, row("For each title"));
       const wished = (await tv.until(`advice.own?.title.on && advice`, 3, "that Kotlin hears of it").catch(() => null)) ?? {};
-      ok("switched on, Kotlin hears the names of the rows and what is wanted", JSON.stringify(wished.rows) === '[{"id":"both","name":"Recommended for you"}]' && wished.own.numbers.on && wished.own.keys.nihongotracker === "made-up-key-1234", wished);
+      ok("switched on, Kotlin hears the names of the rows and what is wanted", JSON.stringify(wished.rows) === '[{"id":"both","name":"Recommended for you"},{"id":"level","name":"For your level"}]' && wished.own.numbers.on && wished.own.title.posters && wished.own.keys.nihongotracker === "made-up-key-1234", wished);
       ok("nothing there is about a remote or a TV either", !/remote|\bTV\b|\bOK\b/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
       await tap(tv, row("Connect Jiten"));
       ok("the key of Jiten comes from its own page", (await tv.js(`document.querySelector(".nuvigo-form a").href`)) === "https://jiten.moe/settings", await text(tv, ".nuvigo-form"));
@@ -201,6 +201,12 @@ const parts = {
       ok("and connects it", (await tv.js("NuvigoTV.settings.jitenKey")) === "made-up-key-5678" && /Jiten: Connected\n/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
       await tv.js(`document.querySelector(".nuvigo-panel").scrollTop = 0; 0`);
       await tv.picture("advice-on");
+      await tap(tv, row("Rows on the home"));
+      const listed = await text(tv, ".nuvigo-panel");
+      ok("there is a row for each difficulty", ["For your level", "Beginner Japanese", "Easy Japanese", "Average Japanese", "Hard Japanese", "Expert Japanese"].every((name) => listed.includes(name)), listed);
+      await tv.picture("advice-rows");
+      await tv.js(`Nuvigo.key(10009, true, false); 0`);
+      await sleep(150);
       await tap(tv, row("Kinds"));
       ok("the kinds of titles have a page", /Anime/.test(await text(tv, ".nuvigo-panel")) && /Dramas/.test(await text(tv, ".nuvigo-panel")), await text(tv, ".nuvigo-panel"));
       await tv.js(`for (const key of ["adviceOn", "homeStats", "titleStats"]) NuvigoTV.set(key, false); 0`);

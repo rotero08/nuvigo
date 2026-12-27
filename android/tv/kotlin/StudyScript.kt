@@ -19,6 +19,7 @@ internal suspend fun studyScript(code: String, question: String, ask: suspend (S
         function("kept") { name -> adviceKept(name[0].toString()) }
         function("keep") { (name, text) ->
             adviceKeep(name.toString(), text.toString())
+            StudyAdvice.kept(name.toString())
             null
         }
         function("said") { answer ->

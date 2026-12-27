@@ -68,6 +68,8 @@ pub fn place(service: &str) -> String {
         "anilist" => "https://graphql.anilist.co",
         "arm" => "https://arm.haglund.dev/api/v2",
         "jiten" => "https://api.jiten.moe/api",
+        // A list of all titles that Jiten has, which GitHub makes anew every few days (titles/build.py).
+        "titles" => "https://github.com/delfostdev/nuvigo/releases/download/titles/titles.json",
         _ => "https://api.ani.zip",
     }
     .into()

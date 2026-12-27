@@ -28,6 +28,7 @@ import platform.AVFAudio.AVAudioPlayer
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGRectZero
 import platform.Foundation.NSData
+import platform.Foundation.NSDataCompressionAlgorithmLZ4
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSHomeDirectory
@@ -38,8 +39,12 @@ import platform.Foundation.NSURLRequest
 import platform.Foundation.NSURLSession
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDefaults
+import platform.Foundation.compressedDataUsingAlgorithm
 import platform.Foundation.create
 import platform.Foundation.dataTaskWithURL
+import platform.Foundation.dataUsingEncoding
+import platform.Foundation.dataWithContentsOfFile
+import platform.Foundation.decompressedDataUsingAlgorithm
 import platform.Foundation.stringByRemovingPercentEncoding
 import platform.Foundation.stringWithContentsOfFile
 import platform.Foundation.writeToFile
@@ -85,6 +90,17 @@ internal actual fun adviceKept(name: String): String = NSString.stringWithConten
 internal actual fun adviceKeep(name: String, text: String) {
     NSFileManager.defaultManager.createDirectoryAtPath(ADVICE, true, null, null)
     NSString.create(string = text).writeToFile("$ADVICE/$name.json", true, NSUTF8StringEncoding, null)
+}
+
+/** iOS empties this folder by itself when it needs the room. */
+private val ANSWERS = "${NSHomeDirectory()}/Library/Caches/Nuvigo"
+
+internal actual fun startKept(name: String): String? =
+    NSData.dataWithContentsOfFile("$ANSWERS/$name")?.decompressedDataUsingAlgorithm(NSDataCompressionAlgorithmLZ4, null)?.let { NSString.create(it, NSUTF8StringEncoding)?.toString() }
+
+internal actual fun startKeep(name: String, text: String) {
+    NSFileManager.defaultManager.createDirectoryAtPath(ANSWERS, true, null, null)
+    NSString.create(string = text).dataUsingEncoding(NSUTF8StringEncoding)?.compressedDataUsingAlgorithm(NSDataCompressionAlgorithmLZ4, null)?.writeToFile("$ANSWERS/$name", true)
 }
 
 internal actual fun studyKept(name: String): String = NSUserDefaults.standardUserDefaults.stringForKey("nuvigo.$name").orEmpty()

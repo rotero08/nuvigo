@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { addon } from "./addon.mjs";
-import { ACCOUNT, advised, cover, jiten, same, sameByImdb } from "./jiten.mjs";
+import { ACCOUNT, advised, cover, jiten, same, sameByImdb, titles } from "./jiten.mjs";
 
 export const KEY = "test-key-0001";
 export const TOKEN = "test-token-0001";
@@ -25,6 +25,7 @@ export async function trackers() {
     if (pathname === "/asked") return say(200, own.asked);
     own.asked.push(request.url);
     if (pathname.startsWith("/cover/")) return response.writeHead(200, { "Content-Type": "image/png" }).end(cover(pathname.slice(7, -4)));
+    if (pathname === "/titles") return own.listDown ? say(503, {}) : say(200, titles(base));
     if (pathname.startsWith("/jiten/")) {
       if (own.slow) await new Promise((done) => setTimeout(done, own.slow));
       const answer = own.jitenDown ? [503, {}] : jiten(pathname.slice(6), searchParams, request.headers["x-api-key"], base);
@@ -67,7 +68,7 @@ export async function trackers() {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;
-  own.places = Object.fromEntries(["nihongotracker", "anilist", "arm", "anizip", "jiten"].map((name) => [name, `${base}/${name}`]));
+  own.places = Object.fromEntries(["nihongotracker", "anilist", "arm", "anizip", "jiten", "titles"].map((name) => [name, `${base}/${name}`]));
   own.end = () => (server.closeAllConnections(), server.close());
   return own;
 }

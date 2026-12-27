@@ -45,7 +45,7 @@
   const order = (t) => (t.source === "addon" ? 2 : 0) + (LATER.test(t.title) ? 1 : 0);
   function fitting() {
     const ready = all.filter((t) => !t.selected && !t.forced && !now.failed.has(t.id));
-    const code = study.secondLanguages(main()?.language).find((code) => ready.some((t) => study.isIn(t.language, code)));
+    const code = study.secondLanguages(now.main()).find((code) => ready.some((t) => study.isIn(t.language, code)));
     return ready
       .filter((t) => code && study.isIn(t.language, code))
       .map((t, i) => [t, i])
@@ -111,8 +111,9 @@
   /** Whether the first subtitle is drawn by us, at the top. */
   now.drawsFirst = () => classList.contains("nuvigo-original-top");
   /** Words are looked up in the main subtitle. In this one when only it is known to be in the language that is learned. */
-  now.hasWords = () => Boolean(now.id && study.inLearned(now.language)) && study.inLearned(main()?.language) !== true;
-  now.main = () => main()?.language;
+  now.hasWords = () => Boolean(now.id && study.inLearned(now.language)) && study.inLearned(now.main()) !== true;
+  /** The language of the first subtitle, "off" when it is switched off, or nothing before there are any. */
+  now.main = () => (main() ? main().language : all.length ? "off" : undefined);
   study.preferSubtitles = (before, now) => globalThis.NuvigoApp?.tell("language", JSON.stringify({ before, now }));
   now.hasVideo = () => all.length > 0;
   now.setDelay = (ms) => {

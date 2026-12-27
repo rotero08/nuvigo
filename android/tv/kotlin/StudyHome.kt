@@ -1,20 +1,31 @@
 package com.nuvio.tv.nuvigo
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
@@ -34,7 +45,13 @@ import com.nuvio.tv.domain.model.stableKey
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.ui.screens.home.HomeRow
 import com.nuvio.tv.ui.screens.home.HomeUiState
+import com.nuvio.tv.ui.screens.home.HomeViewModel
 import com.nuvio.tv.ui.screens.home.ModernHomePresentationState
+import com.nuvio.tv.ui.screens.home.hasCatalogOrderEntries
+import com.nuvio.tv.ui.screens.home.onCatalogRowItemsChanged
+import com.nuvio.tv.ui.screens.home.rebuildCatalogOrder
+import com.nuvio.tv.ui.screens.home.replaceCatalogRow
+import com.nuvio.tv.ui.screens.home.snapshotCatalogState
 import com.nuvio.tv.ui.theme.NuvioTheme
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -44,15 +61,18 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlin.time.Duration.Companion.seconds
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -61,82 +81,51 @@ internal interface StudyHomeParts {
     fun layout(): LayoutPreferenceDataStore
 }
 
+private val parts by lazy { EntryPointAccessors.fromApplication(adviceApp, StudyHomeParts::class.java) }
+
 /**
  * The recommendations of StudyAdvice.kt as rows of Nuvio's home. For Nuvio they belong to a media server at home, so its
  * settings for the home can move, rename and hide them, and nothing of them gets into the account. ServerCatalog has the
- * only one of these. Below are the numbers and the line that go with them.
+ * only one of these.
+ *
+ * Its home gets the rows as they are (`followStudyRows`), so it loads nothing again when one of them changes, and they
+ * wait for no addon. Below are what Jiten says of a title, next to the rating of IMDb, and the numbers.
  */
 internal class StudyHome(context: Context) {
     init {
         adviceApp = context.applicationContext
     }
 
-    private val parts by lazy { EntryPointAccessors.fromApplication(adviceApp, StudyHomeParts::class.java) }
-
-    /** Ours, which go before those of Nuvio. When somebody has just switched one on, `added` leads to the top of the home, where it is. */
-    fun addons(added: () -> Unit = {}): Flow<List<Addon>> = flow {
-        var known: List<String>? = null
-        StudyAdvice.rows.collect { rows ->
-            emit(rows.map(::addon).also { quietly { place(it) } })
-            val ids = rows.map { it.id }
-            if (known?.containsAll(ids) == false) added()
-            known = ids
-        }
-    }.distinctUntilChanged()
+    /** Ours, which go before those of Nuvio. */
+    val addons: Flow<List<Addon>> = flow {
+        // At a start they are the first on the home, so they have to be there when the others come.
+        withTimeoutOrNull(1_000) { StudyAdvice.ready.first { it } }
+        emitAll(StudyAdvice.rows.map { rows -> rows.map(::addon) }.distinctUntilChanged().onEach { quietly { place(it) } })
+    }
 
     private fun addon(row: StudyAdvice.Row) = Addon(
-        id = ServerCatalog.addonId(OURS + row.id), name = NAME, version = row.mark, description = null, logo = null,
+        id = ServerCatalog.addonId(OURS + row.id), name = NAME, version = "1", description = null, logo = null,
         baseUrl = ServerCatalog.baseUrl(OURS + row.id), types = listOf(ContentType.SERIES),
         catalogs = listOf(CatalogDescriptor(type = ContentType.SERIES, id = CATALOG, name = row.name, showInHome = true, hasExplicitShowInHome = true)),
         resources = listOf(AddonResource(name = "catalog", types = emptyList(), idPrefixes = null)),
     )
 
-    /** Where somebody has moved rows, Nuvio adds a new one at the end. Ours starts at the top, until it is moved. */
+    /** Where somebody has moved rows, Nuvio adds a new one at the end. Ours start at the top, below those of ours that are there, until they are moved. */
     private suspend fun place(addons: List<Addon>) {
-        if (addons.isEmpty()) return
         val order = parts.layout().homeCatalogOrderKeys.first()
         val new = addons.map { catalogRowLegacyKey(it.id, it.catalogs[0].apiType, CATALOG) } - order.toSet()
-        if (order.isNotEmpty() && new.isNotEmpty()) parts.layout().setHomeCatalogOrderKeys(new + order)
+        if (order.isEmpty() || new.isEmpty()) return
+        val at = order.take(addons.size + 2).indexOfLast(::isOurs) + 1
+        parts.layout().setHomeCatalogOrderKeys(order.take(at) + new + order.drop(at))
     }
 
-    /** A row with its titles, or null for one that is not ours. */
-    suspend fun row(baseUrl: String, name: String? = null): CatalogRow? {
+    /** A row for Nuvio's other pages, or null for one that is not ours. */
+    fun row(baseUrl: String, name: String? = null): CatalogRow? {
         val start = ServerCatalog.baseUrl(OURS)
         if (!baseUrl.startsWith(start)) return null
         val id = baseUrl.removePrefix(start)
-        val addon = StudyAdvice.rows.value.firstOrNull { it.id == id }?.let(::addon)
-        // Until a row has its titles, Nuvio draws it without them. With that the first row is ours from the start, and has the focus.
-        val titles = if (addon == null) emptyList() else (StudyAdvice.titles(id, seen(), 30.seconds)["metas"] as JsonArray).map { preview(it as JsonObject) }
-        return CatalogRow(
-            addonId = ServerCatalog.addonId(OURS + id), addonName = NAME, addonBaseUrl = baseUrl, catalogId = CATALOG,
-            catalogName = name ?: addon?.catalogs?.first()?.name.orEmpty(), type = ContentType.SERIES, items = titles, hasMore = false,
-        )
-    }
-
-    private fun preview(meta: JsonObject): MetaPreview {
-        fun text(name: String) = (meta[name] as? JsonPrimitive)?.contentOrNull
-        val type = text("type").orEmpty()
-        return MetaPreview(
-            id = text("id").orEmpty(), type = ContentType.fromString(type), rawType = type, name = text("name").orEmpty(), poster = text("poster"),
-            posterShape = PosterShape.POSTER, background = null, logo = null, description = text("description"), releaseInfo = text("releaseInfo"),
-            imdbRating = null, genres = emptyList(), nuvigo = text("status")?.removePrefix("· "),
-        )
-    }
-
-    /** Everything that was watched, the newest first. Nothing of it is recommended. */
-    private suspend fun seen(): JsonArray {
-        val all = quietly {
-            withTimeoutOrNull(5_000) {
-                parts.progress().allProgress.first().map { Triple(it.contentId, it.contentType, it.name) to it.lastWatched } +
-                    parts.progress().watchedItems.first().map { Triple(it.contentId, it.contentType, it.title) to it.watchedAt }
-            }
-        }.orEmpty()
-        return JsonArray(
-            all.sortedByDescending { it.second }.distinctBy { it.first.first }.take(5_000).map { (title, at) ->
-                val (id, type, name) = title
-                StudyAdvice.title(id, emptyList(), type == "movie", name, null, at)
-            }
-        )
+        val row = row(StudyAdvice.rows.value.find { it.id == id } ?: StudyAdvice.Row(id, "", emptyList()))
+        return if (name == null) row else row.copy(catalogName = name)
     }
 
     companion object {
@@ -144,10 +133,123 @@ internal class StudyHome(context: Context) {
         private const val OURS = "nuvigo-"
         private const val CATALOG = "advice"
 
-        /** Nuvio writes "Series" or "Movie" behind the name of a row. Ours have both. */
-        fun mixed(addonId: String) = addonId.startsWith(ServerCatalog.addonId(OURS))
+        /** Whether an addon or a row is one of ours. Nuvio writes "Series" or "Movie" behind the name of others, and ours have both. */
+        fun isOurs(addonId: String) = addonId.startsWith(ServerCatalog.addonId(OURS))
+
+        fun key(row: StudyAdvice.Row) = catalogRowLegacyKey(ServerCatalog.addonId(OURS + row.id), ContentType.SERIES.toApiString(), CATALOG)
+
+        fun row(row: StudyAdvice.Row) = CatalogRow(
+            addonId = ServerCatalog.addonId(OURS + row.id), addonName = NAME, addonBaseUrl = ServerCatalog.baseUrl(OURS + row.id), catalogId = CATALOG,
+            catalogName = row.name, type = ContentType.SERIES, items = row.metas.map(::preview), hasMore = false,
+        )
+
+        private fun preview(meta: JsonObject): MetaPreview {
+            fun text(name: String) = (meta[name] as? JsonPrimitive)?.contentOrNull
+            val type = text("type").orEmpty()
+            return MetaPreview(
+                id = text("id").orEmpty(), type = ContentType.fromString(type), rawType = type, name = text("name").orEmpty(), poster = text("poster"),
+                posterShape = PosterShape.POSTER, background = null, logo = null, description = text("description"), releaseInfo = text("releaseInfo"),
+                imdbRating = null, genres = emptyList(),
+            )
+        }
     }
 }
+
+/** Everything that was watched, the newest first. Nothing of it is recommended. */
+internal suspend fun adviceSeen(): JsonArray {
+    val all = quietly {
+        withTimeoutOrNull(5_000) {
+            parts.progress().allProgress.first().map { Triple(it.contentId, it.contentType, it.name) to it.lastWatched } +
+                parts.progress().watchedItems.first().map { Triple(it.contentId, it.contentType, it.title) to it.watchedAt }
+        }
+    }.orEmpty()
+    return JsonArray(
+        all.sortedByDescending { it.second }.distinctBy { it.first.first }.take(5_000).map { (title, at) ->
+            val (id, type, name) = title
+            StudyAdvice.title(id, emptyList(), type == "movie", name, null, at)
+        }
+    )
+}
+
+// ---- Rows in Nuvio's home ----
+
+/** From when Nuvio's home begins to load: ours are in it as they are to be there. */
+internal fun HomeViewModel.followStudyRows() {
+    viewModelScope.launch {
+        StudyAdvice.ready.first { it }
+        var before: Set<String>? = null
+        StudyAdvice.rows.collect { rows ->
+            withContext(Dispatchers.Default) { putStudyRows() }
+            if (hasCatalogOrderEntries()) scheduleUpdateCatalogRows()
+            // One that somebody has just switched on is at the top of the home.
+            val now = rows.filter { it.metas.isNotEmpty() }.map { it.id }.toSet()
+            if (before?.containsAll(now) == false) requestScrollToTop()
+            before = now
+        }
+    }
+}
+
+/** Also after Nuvio has forgotten all rows, to load them anew. */
+internal fun HomeViewModel.putStudyRows() {
+    for (row in StudyAdvice.rows.value) {
+        val key = StudyHome.key(row)
+        replaceCatalogRow(key, StudyHome.row(row))
+        onCatalogRowItemsChanged(key)
+    }
+}
+
+/** For when the addons are the same, but not which of our rows are on. */
+internal fun HomeViewModel.orderStudyRows(addons: List<Addon>) {
+    val before = snapshotCatalogState().first
+    rebuildCatalogOrder(addons)
+    if (snapshotCatalogState().first == before) return
+    putStudyRows()
+    scheduleUpdateCatalogRows()
+}
+
+// ---- What Jiten says of a title ----
+
+/** Jiten's own colour, and a lighter one for text on dark pictures. */
+private val PURPLE = Color(0xFF9333EA)
+private val LIGHT = Color(0xFFC893FF)
+
+/** A title on any of Nuvio's pages. */
+@Immutable
+data class StudyAbout(val id: String, val film: Boolean, val name: String, val released: String?, val imdb: String? = null) {
+    constructor(item: MetaPreview) : this(item.id, item.apiType.equals("movie", true), item.name, item.releaseInfo, item.imdbId)
+    constructor(meta: Meta) : this(meta.id, meta.type == ContentType.MOVIE, meta.name, meta.releaseInfo, meta.imdbId)
+
+    internal fun parts(below: Boolean = false) = StudyAdvice.about(id, film, name, released, imdb)?.let { StudyAdvice.parts(it, below) }.orEmpty()
+}
+
+/** How hard it is, and how much of it somebody knows, in the look of the rating of IMDb. `before` is what stands between that and the others. */
+@Composable
+internal fun StudyRating(title: StudyAbout?, style: TextStyle, before: @Composable () -> Unit) {
+    val said = title?.parts().orEmpty().ifEmpty { return }
+    before()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Jiten",
+            Modifier.background(PURPLE, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+            color = Color.White, maxLines = 1, softWrap = false,
+            style = style.copy(fontSize = style.fontSize * 0.84f, lineHeight = style.fontSize, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(said.joinToString(" · "), color = LIGHT, maxLines = 1, softWrap = false, style = style)
+    }
+}
+
+/** For the line of a poster that has become larger, which is only text. */
+@Composable
+internal fun studyTokens(item: MetaPreview) = StudyAbout(item).parts().let { said -> said.take(1).map { "Jiten $it" } + said.drop(1) }
+
+/**
+ * What stands below a poster in place of the year, as there is no room for both. Nuvio saves the year with a title, in
+ * the library and in the account, so this is only for the screen.
+ */
+@Composable
+internal fun studyBelow(item: MetaPreview?, year: String?): String? =
+    if (item == null || !StudyAdvice.posters) year else StudyAbout(item).parts(below = true).ifEmpty { return year }.joinToString(" · ")
 
 // ---- Numbers on the home, next to its first title ----
 
@@ -158,7 +260,7 @@ private val LocalFirst = compositionLocalOf<String?> { null }
 @Composable
 internal fun StudyHomePage(ui: HomeUiState, modern: ModernHomePresentationState, content: @Composable () -> Unit) {
     val numbers by StudyAdvice.numbers.collectAsState()
-    if (numbers != null) LifecycleResumeEffect(Unit) {
+    LifecycleResumeEffect(Unit) {
         StudyAdvice.look()
         onPauseOrDispose {}
     }
@@ -192,11 +294,10 @@ internal fun StudyNumbers(row: String?, modifier: Modifier = Modifier) {
 
 // ---- The line on the page of a title ----
 
-/** What the Japanese of a title is like, in the look of the lines above. */
+/** What else there is to say about the Japanese of a title, in the look of the lines above. */
 @Composable
-internal fun StudyTitle(meta: Meta) {
-    val on by StudyAdvice.onTitles.collectAsState()
-    if (!on) return
+internal fun StudyLine(meta: Meta) {
+    if (!StudyAdvice.hasLine) return
     val line by remember(meta.id, meta.name) {
         StudyAdvice.line(StudyAdvice.title(meta.id, listOf(meta.imdbId), meta.type == ContentType.MOVIE, meta.name, meta.releaseInfo))
     }.collectAsState(StudyAdvice.before(meta.id))

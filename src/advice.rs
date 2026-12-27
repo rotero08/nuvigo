@@ -1,12 +1,13 @@
-//! What to watch next, and a few numbers about the learner: rows on Nuvio's home, numbers next to the title of its
-//! first row, and a line on the page of a title. All of it is off until somebody switches it on.
+//! What to watch next, how hard the Japanese of a title is, and a few numbers about the learner: rows on Nuvio's home,
+//! Jiten next to the rating of IMDb, and numbers next to the title of the first row. All of it is off until somebody
+//! switches it on.
 //!
 //! What is asked and how it is weighed stands in tv/app/advice.js, which all versions of Nuvigo share. Here it runs in a
 //! small JavaScript engine, for one question at a time. Nuvio gets the rows like those of an addon (web.rs), and the
 //! agent draws the rest (agent/advice/Advice.kt).
 
 use crate::app::App;
-use crate::config::{AdviceBy, AdviceDifficulty, AdviceFrom, AdviceLevel, Config};
+use crate::config::{AdviceDifficulty, AdviceFrom, AdviceLevel, Config};
 use crate::dict::language::Language;
 use crate::tracking::services::place;
 use anyhow::{Result, anyhow};
@@ -28,8 +29,6 @@ const ASK: &str = "(question) => NuvigoAdvice({ ask: (all) => JSON.parse(ask(JSO
 /// For one thing that is asked of a service, and for a whole question, which may need many of them.
 const PATIENCE: Duration = Duration::from_secs(20);
 const LONGEST: Duration = Duration::from_secs(180);
-/// How long the first row waits until the agent has said what was watched.
-const HISTORY: Duration = Duration::from_secs(20);
 /// As many connections as a browser opens to one place.
 const AT_ONCE: usize = 6;
 
@@ -38,11 +37,23 @@ const AT_ONCE: usize = 6;
 struct State {
     /// 0 until the settings were looked at.
     revision: u64,
-    /// With a name, and a mark that changes when Nuvio has to load the row anew.
+    /// With a name, an address, and how often something better has come since Nuvio could load it.
     rows: Vec<Value>,
     /// Null while they are off, and empty until some are known.
     numbers: Value,
-    titles: bool,
+    /// What to say about titles, and a sign for the account that this is about. Null while that is off.
+    titles: Value,
+    /// Which list of all titles there is. Without one it is empty.
+    list: String,
+}
+
+/// What is in a row, and how often that has changed so that the home has to show it at once.
+#[derive(Clone, Debug, Default)]
+struct Row {
+    titles: Option<Value>,
+    made: u32,
+    /// It is not what the settings ask for. Something new does not wait for the next start.
+    other: bool,
 }
 
 /// What the settings pages show besides the settings.
@@ -57,9 +68,8 @@ pub struct Known {
 pub struct Advice {
     state: watch::Sender<State>,
     /// What was watched with Nuvio, the newest first, as soon as the agent has said it.
-    seen: watch::Sender<Option<Value>>,
-    /// How often a row had something that the home should show at once.
-    news: Mutex<HashMap<String, u32>>,
+    seen: Mutex<Option<Value>>,
+    rows: Mutex<HashMap<String, Row>>,
     /// The same question is asked once at a time.
     asking: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     jiten: Mutex<Option<(String, Result<String, String>)>>,
@@ -71,8 +81,8 @@ impl Default for Advice {
     fn default() -> Self {
         Self {
             state: watch::channel(State::default()).0,
-            seen: watch::channel(None).0,
-            news: Mutex::default(),
+            seen: Mutex::default(),
+            rows: Mutex::default(),
             asking: Mutex::default(),
             jiten: Mutex::default(),
             level: Mutex::default(),
@@ -87,11 +97,20 @@ fn own(config: &Config) -> Value {
     let (r, home, titles) = (&config.recommendations, &config.stats.home, &config.stats.titles);
     let chosen = |all: &[(bool, &str)]| all.iter().filter(|one| one.0).map(|one| one.1.to_string()).collect::<Vec<_>>();
     json!({
-        "places": {"jiten": place("jiten"), "nihongotracker": place("nihongotracker"), "arm": place("arm")},
+        "places": {"jiten": place("jiten"), "nihongotracker": place("nihongotracker"), "titles": place("titles")},
         "keys": {"jiten": config.jiten.key.trim(), "nihongotracker": config.tracking.nihongotracker.key.trim()},
         "rows": {
             "on": japanese && r.enabled,
-            "by": match r.by { AdviceBy::Both => "both", AdviceBy::Each => "each", AdviceBy::Level => "level", AdviceBy::Seen => "seen" },
+            "show": chosen(&[
+                (r.rows.both, "both"),
+                (r.rows.level, "level"),
+                (r.rows.seen, "seen"),
+                (r.rows.beginner, "beginner"),
+                (r.rows.easy, "easy"),
+                (r.rows.average, "average"),
+                (r.rows.hard, "hard"),
+                (r.rows.expert, "expert"),
+            ]),
             "level": match r.level {
                 AdviceLevel::Auto => json!("auto"),
                 AdviceLevel::Beginner => json!(0),
@@ -164,7 +183,8 @@ fn keep(app: &App, name: &str, text: &str) {
     }
 }
 
-fn run(app: &Arc<App>, question: &str) -> Result<Value> {
+/// `news` hears of everything that the script keeps, before it has answered.
+fn run(app: &Arc<App>, question: &str, news: impl Fn(&str, &str) + 'static) -> Result<Value> {
     let runtime = Runtime::new()?;
     runtime.set_memory_limit(256 << 20);
     runtime.set_max_stack_size(1 << 20);
@@ -175,7 +195,10 @@ fn run(app: &Arc<App>, question: &str) -> Result<Value> {
             let (asks, reads, writes) = (app.clone(), app.clone(), app.clone());
             js.globals().set("ask", Function::new(js.clone(), move |all: String| ask_services(&asks, &all))?)?;
             js.globals().set("kept", Function::new(js.clone(), move |name: String| std::fs::read_to_string(file(&reads, &name)).unwrap_or_default())?)?;
-            js.globals().set("keep", Function::new(js.clone(), move |name: String, text: String| keep(&writes, &name, &text))?)?;
+            js.globals().set("keep", Function::new(js.clone(), move |name: String, text: String| {
+                keep(&writes, &name, &text);
+                news(&name, &text);
+            })?)?;
             js.eval::<(), _>(SCRIPT)?;
             js.eval::<Function, _>(ASK)?.call::<_, Promise>((question,))?.finish::<String>()
         };
@@ -186,8 +209,12 @@ fn run(app: &Arc<App>, question: &str) -> Result<Value> {
 
 /// What the script says. Nothing there is important enough to disturb somebody with an error.
 async fn answer(app: &Arc<App>, question: &Value) -> Value {
+    listen(app, question, |_, _| {}).await
+}
+
+async fn listen(app: &Arc<App>, question: &Value, news: impl Fn(&str, &str) + Send + 'static) -> Value {
     let (worker, question) = (app.clone(), question.to_string());
-    let said = tokio::task::spawn_blocking(move || run(&worker, &question)).await.unwrap_or_else(|e| Err(e.into()));
+    let said = tokio::task::spawn_blocking(move || run(&worker, &question, news)).await.unwrap_or_else(|e| Err(e.into()));
     said.unwrap_or_else(|e| {
         crate::log!("{e:#}");
         json!({})
@@ -196,36 +223,29 @@ async fn answer(app: &Arc<App>, question: &Value) -> Value {
 
 /// A new answer, for whoever was told that the kept one is old.
 async fn fresh(app: &Arc<App>, mut question: Value) -> Value {
-    let one = {
-        let mut asking = app.advice.asking.lock().unwrap();
-        asking.retain(|_, lock| Arc::strong_count(lock) > 1);
-        let name = json!([question["do"], question["id"], question["title"], question["own"]]).to_string();
-        asking.entry(name).or_default().clone()
-    };
-    let _one = one.lock().await;
+    let _one = alone(app, &question).lock_owned().await;
     // Somebody else may have done it in the meantime.
     let said = answer(app, &question).await;
     if said["old"] != true {
         return said;
     }
     question["fresh"] = true.into();
-    if question["do"] == "row" {
-        question["seen"] = seen(app, HISTORY).await;
-    }
     answer(app, &question).await
 }
 
-/// What was watched. The agent says it a moment after the start. Until then it is what it was the last time, and the very first time it is worth waiting for.
-async fn seen(app: &App, patience: Duration) -> Value {
-    if let Some(told) = app.advice.seen.borrow().clone() {
+/// The same question is asked once at a time.
+fn alone(app: &App, question: &Value) -> Arc<tokio::sync::Mutex<()>> {
+    let mut asking = app.advice.asking.lock().unwrap();
+    asking.retain(|_, lock| Arc::strong_count(lock) > 1);
+    asking.entry(json!([question["do"], question["title"], question["own"]]).to_string()).or_default().clone()
+}
+
+/// What was watched. The agent says it a moment after the start. Until then it is what it was the last time.
+fn seen(app: &App) -> Value {
+    if let Some(told) = app.advice.seen.lock().unwrap().clone() {
         return told;
     }
-    if let Some(kept) = std::fs::read_to_string(file(app, "seen")).ok().and_then(|text| serde_json::from_str(&text).ok()) {
-        return kept;
-    }
-    let mut news = app.advice.seen.subscribe();
-    let told = tokio::time::timeout(patience, news.wait_for(Option::is_some)).await;
-    told.ok().and_then(|told| told.ok()?.clone()).unwrap_or(json!([]))
+    std::fs::read_to_string(file(app, "seen")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(json!([]))
 }
 
 /// What is kept, at once. If that is old, `later` gets it and the new answer when there is one.
@@ -275,20 +295,9 @@ pub async fn follow(app: Arc<App>) {
 /// Works out what the agent has to know.
 async fn look(app: &Arc<App>) {
     let own = own(&app.config());
-    let mut rows = Vec::new();
-    if own["rows"]["on"] == true {
-        use sha2::Digest;
-        let sign = hex::encode(sha2::Sha256::digest(json!([own["rows"], own["keys"], own["title"]]).to_string()));
-        for mut row in answer(app, &json!({"do": "rows", "own": own})).await["rows"].as_array().cloned().unwrap_or_default() {
-            let id = row["id"].as_str().unwrap_or_default().to_string();
-            row["mark"] = format!("{}-{}", &sign[..12], app.advice.news.lock().unwrap().get(&id).copied().unwrap_or_default()).into();
-            row["address"] = format!("{}/advice/{id}/manifest.json", app.base).into();
-            rows.push(row);
-        }
-    }
+    let (rows, titles) = (own["rows"]["on"] == true, own["title"]["on"] == true);
     app.advice.tell(|state| {
-        state.rows = rows;
-        state.titles = own["title"]["on"] == true;
+        state.titles = if titles { json!({"show": own["title"]["show"], "posters": own["title"]["posters"], "of": sign(&own["keys"])}) } else { Value::Null };
         if own["numbers"]["on"] != true {
             state.numbers = Value::Null;
         } else if state.numbers.is_null() {
@@ -296,7 +305,101 @@ async fn look(app: &Arc<App>) {
         }
     });
     *app.advice.numbers_asked.lock().unwrap() = None;
-    numbers(app).await;
+    let numbers = async { numbers(app).await };
+    let rest = async {
+        // Nothing can be said without the list of all titles, so the very first time that comes before the rows.
+        if rows || titles {
+            list(app, &own).await;
+        }
+        if rows { recommend(app, &own).await } else { app.advice.tell(|state| state.rows.clear()) }
+    };
+    tokio::join!(numbers, rest);
+}
+
+/// A short sign for something that nobody else should read.
+fn sign(value: &Value) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(value.to_string()))[..12].to_string()
+}
+
+/// Loads the list of all titles, if there is none or a newer one.
+async fn list(app: &Arc<App>, own: &Value) {
+    let question = json!({"do": "list", "own": own});
+    let tell = |app: &Arc<App>, said: &Value| {
+        if said["count"].as_u64().unwrap_or_default() > 0 {
+            app.advice.tell(|state| state.list = said["made"].as_str().unwrap_or_default().into());
+        }
+    };
+    let said = now_and_later(app, question.clone(), move |app, _, new| tell(app, new)).await;
+    tell(app, &said);
+    if said["count"] == 0 {
+        // The same question waits for the one that is on its way.
+        tell(app, &fresh(app, question).await);
+    }
+}
+
+/// Has the rows made: at once with what is known, and then new ones for those that are old.
+async fn recommend(app: &Arc<App>, own: &Value) {
+    let mut question = json!({"do": "rows", "own": own, "seen": seen(app)});
+    let said = answer(app, &question).await;
+    let rows = said["rows"].as_array().cloned().unwrap_or_default();
+    for row in &rows {
+        show(app, row["id"].as_str().unwrap_or_default(), &row["metas"], Some(row["other"] == true));
+    }
+    tell_rows(app, &rows);
+    if said["old"] != true {
+        return;
+    }
+    let app = app.clone();
+    let own = own.clone();
+    tokio::spawn(async move {
+        let _one = alone(&app, &json!({"do": "rows"})).lock_owned().await;
+        if self::own(&app.config()) != own {
+            return;
+        }
+        question["fresh"] = true.into();
+        let (worker, before) = (app.clone(), own.clone());
+        listen(&app, &question, move |name, text| {
+            // Each row is there as soon as it is made. Those for settings from before are of no use any more.
+            if let (Some(id), Ok(kept)) = (name.strip_prefix("row."), serde_json::from_str::<Value>(text))
+                && self::own(&worker.config()) == before
+            {
+                show(&worker, id, &kept["metas"], None);
+                tell_rows(&worker, &rows);
+            }
+        })
+        .await;
+        // From now on something new waits for the next start.
+        for row in app.advice.rows.lock().unwrap().values_mut() {
+            row.other = false;
+        }
+    });
+}
+
+/// Keeps what is in a row, for Nuvio and for the agent. With `other` it is the first answer for these settings.
+fn show(app: &App, id: &str, titles: &Value, other: Option<bool>) {
+    let mut rows = app.advice.rows.lock().unwrap();
+    let row = rows.entry(id.into()).or_default();
+    let new = row.titles.as_ref() != Some(titles);
+    if new && row.titles.is_some() && (row.other || other == Some(true)) {
+        row.made += 1;
+    }
+    row.other = other.unwrap_or(row.other);
+    if new {
+        row.titles = Some(titles.clone());
+    }
+}
+
+/// Tells the agent which rows there are, and which of them have something better.
+fn tell_rows(app: &App, rows: &[Value]) {
+    let known = app.advice.rows.lock().unwrap();
+    let rows = rows.iter().map(|row| {
+        let id = row["id"].as_str().unwrap_or_default();
+        json!({"id": id, "name": row["name"], "address": format!("{}/advice/{id}/manifest.json", app.base), "made": known.get(id).map_or(0, |row| row.made)})
+    });
+    let rows = rows.collect();
+    drop(known);
+    app.advice.tell(|state| state.rows = rows);
 }
 
 /// The numbers next to the title of the first row. They are asked for whenever somebody comes to the home.
@@ -339,7 +442,7 @@ pub async fn request(app: &Arc<App>, r: &Value) -> Value {
                 Ok(Ok(state)) => state.clone(),
                 _ => return json!({}),
             };
-            json!({"revision": state.revision, "rows": state.rows, "numbers": state.numbers, "titles": state.titles})
+            json!({"revision": state.revision, "rows": state.rows, "numbers": state.numbers, "titles": state.titles, "list": state.list})
         }
         "home" => {
             numbers(app).await;
@@ -347,9 +450,18 @@ pub async fn request(app: &Arc<App>, r: &Value) -> Value {
         }
         "seen" => {
             keep(app, "seen", &r["titles"].to_string());
-            app.advice.seen.send_replace(Some(r["titles"].clone()));
+            let before = app.advice.seen.lock().unwrap().replace(r["titles"].clone());
+            let own = own(&app.config());
+            // Until now the rows may have been made without knowing it.
+            if own["rows"]["on"] == true && before.as_ref() != Some(&r["titles"]) {
+                recommend(app, &own).await;
+            }
             json!({})
         }
+        // The list of all titles, and how much of some of them somebody knows. Without a question it is what is kept of that.
+        "list" => std::fs::read_to_string(file(app, "list")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(json!({})),
+        "known" => answer(app, &json!({"do": "known", "own": own(&app.config()), "decks": r["decks"], "fresh": r["decks"].is_array()})).await,
+        "row" => row(app, r["id"].as_str().unwrap_or_default()).await,
         // A title at Jiten, after a click on its line.
         "open" => {
             let link = r["link"].as_str().unwrap_or_default();
@@ -358,7 +470,7 @@ pub async fn request(app: &Arc<App>, r: &Value) -> Value {
             }
             json!({})
         }
-        // The line on its page. With `wait` it is a new one, which can take a moment.
+        // What else to say on its page. With `wait` it is a new one, which can take a moment.
         "title" => {
             let question = json!({"do": "title", "own": own(&app.config()), "title": r["title"]});
             if r["wait"] == true { fresh(app, question).await } else { answer(app, &question).await }
@@ -369,19 +481,13 @@ pub async fn request(app: &Arc<App>, r: &Value) -> Value {
 
 /// A row, the way an addon answers.
 pub async fn row(app: &Arc<App>, id: &str) -> Value {
-    let has = |said: &Value| said["metas"].as_array().is_some_and(|all| !all.is_empty());
-    let name = id.to_string();
-    let question = json!({"do": "row", "id": id, "own": own(&app.config()), "seen": seen(app, Duration::ZERO).await});
-    let said = now_and_later(app, question, move |app, before, new| {
-        // The first time it takes a moment, and the home is there before. Later, a new order can wait for the next start.
-        if !has(before) && has(new) {
-            *app.advice.news.lock().unwrap().entry(name).or_default() += 1;
-            let app = app.clone();
-            tokio::spawn(async move { look(&app).await });
-        }
-    })
-    .await;
-    json!({"metas": if has(&said) { said["metas"].clone() } else { json!([]) }})
+    let titles = || app.advice.rows.lock().unwrap().get(id).and_then(|row| row.titles.clone());
+    if own(&app.config())["rows"]["on"] == true {
+        // Nuvio can be there before the settings were looked at.
+        let mut news = app.advice.state.subscribe();
+        let _ = tokio::time::timeout(PATIENCE, news.wait_for(|_| titles().is_some())).await;
+    }
+    json!({"metas": titles().unwrap_or(json!([]))})
 }
 
 // ---- For the settings ----
@@ -459,7 +565,7 @@ mod tests {
     #[test]
     fn settings_for_the_script() {
         let own = own(&parse("[recommendations]\nenabled = true\nlevel = \"hard\"\ndifficulty = \"easier\"\ndramas = false\n[stats.home]\ntotal = true").unwrap().config);
-        assert_eq!(own["rows"], json!({"on": true, "by": "both", "level": 3, "harder": -1, "from": "jiten", "kinds": ["anime", "film"]}));
+        assert_eq!(own["rows"], json!({"on": true, "show": ["both", "level"], "level": 3, "harder": -1, "from": "jiten", "kinds": ["anime", "film"]}));
         assert_eq!(own["numbers"]["show"], json!(["level", "streak", "week", "total"]));
         assert_eq!(own["title"], json!({"on": false, "show": ["difficulty", "known"], "posters": true}));
     }
@@ -469,16 +575,27 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("nuvigo-advice-{}", std::process::id()));
         let paths = crate::paths::Paths { config: folder.clone(), data: folder.clone(), cache: folder.clone(), run: folder.clone() };
         let app = App::new(paths, "http://127.0.0.1:1/x".into(), crate::nuvio::Nuvio::for_tests(crate::nuvio::Version::released("0.1.45")));
-        let mut own = own(&parse("[recommendations]\nenabled = true\nby = \"each\"").unwrap().config);
-        assert_eq!(run(&app, &json!({"do": "rows", "own": own}).to_string()).unwrap(), json!({"rows": [{"id": "level", "name": "At your level"}, {"id": "seen", "name": "Like what you have watched"}]}));
-        // Without a service it says so, and what it keeps is there the next time.
+        let mut own = own(&parse("[recommendations]\nenabled = true\n[recommendations.rows]\nboth = false\neasy = true").unwrap().config);
+        own["places"] = json!({"jiten": "http://127.0.0.1:9/a", "nihongotracker": "http://127.0.0.1:9/b", "titles": "http://127.0.0.1:9/c"});
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        own["places"] = json!({"jiten": "http://127.0.0.1:9/a", "nihongotracker": "http://127.0.0.1:9/b", "arm": "http://127.0.0.1:9/c"});
-        let row = |fresh: bool| json!({"do": "row", "id": "level", "own": own, "seen": [], "fresh": fresh});
+        let rows = |fresh: bool| json!({"do": "rows", "own": own, "seen": [], "fresh": fresh});
         runtime.block_on(async {
-            assert_eq!(answer(&app, &row(false)).await, json!({"metas": [], "old": true}));
-            assert_eq!(answer(&app, &row(true)).await["trouble"], json!(["jiten"]));
-            assert_eq!(answer(&app, &row(false)).await, json!({"metas": [], "old": false}));
+            // Without the list there is nothing to recommend.
+            let said = answer(&app, &rows(false)).await;
+            assert_eq!(said["rows"][0], json!({"id": "level", "name": "For your level", "metas": [], "old": true, "other": true}));
+            assert_eq!(said["rows"][1]["name"], "Easy Japanese");
+            // With it a row for a difficulty needs nobody, and it is there before the answer.
+            let deck = |i: u32| (i % 5 * 100 + 20).to_string();
+            let all = |what: &dyn Fn(u32) -> String| (1..=40).map(what).collect::<Vec<_>>().join(",");
+            let same = |value: &'static str| all(&move |_| value.to_string());
+            keep(&app, "list", &format!(
+                r#"{{"made":"today","deck":[{}],"kind":[{one}],"film":[{zero}],"hard":[{}],"words":[{one}],"speed":[{zero}],"year":[{zero}],"rating":[{one}],"lists":[{one}],"imdb":[{}],"tmdb":[{zero}],"anilist":[{zero}],"mal":[{zero}],"kitsu":[{zero}],"anidb":[{zero}],"names":[{}],"cover":[{none}],"later":[{zero}]}}"#,
+                all(&|i| i.to_string()), all(&deck), all(&|i| (1000 + i).to_string()), all(&|i| format!(r#""Title {i}""#)), one = same("1"), zero = same("0"), none = same(r#""""#),
+            ));
+            let (told, heard) = std::sync::mpsc::channel();
+            let said = listen(&app, &rows(true), move |name, _| drop(told.send(name.to_string()))).await;
+            assert_eq!(said["rows"][1]["metas"].as_array().unwrap().len(), 8);
+            assert!(heard.try_iter().any(|name| name == "row.easy"));
         });
         let _ = std::fs::remove_dir_all(folder);
     }

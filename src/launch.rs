@@ -76,6 +76,10 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
                 nuvio.set(&mut command, part, "off");
             }
         }
+        if app.config().nuvio.quick_start && !flags.iter().any(|f| f.name == "home") {
+            // Its home starts with what the addons said the last time.
+            nuvio.set(&mut command, "STUDY_TOOLS_KEPT", &paths.cache.join("home").to_string_lossy());
+        }
     }
     if app.config().updates.nuvio != config::UpdateMode::Off {
         // Updates come from here, so Nuvio does not need to ask.
@@ -192,12 +196,12 @@ fn clean(paths: &Paths) {
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|age| age > Duration::from_secs(days * 86_400))
     };
-    for (folder, days) in [(&paths.cache, 2), (&paths.run, 2), (&paths.cache.join("quick"), 2), (&paths.cache.join("audio"), 60)] {
+    for (folder, days) in [(&paths.cache, 2), (&paths.run, 2), (&paths.cache.join("quick"), 2), (&paths.cache.join("home"), 30), (&paths.cache.join("audio"), 60)] {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
-            // Two folders with times of their own, and what the quick start lives on.
-            let stays = ["audio", "quick"].contains(&name.as_str()) || name.ends_with(".jsa") || name.ends_with(".refused");
+            // Folders with times of their own, and what the quick start lives on.
+            let stays = ["audio", "quick", "home"].contains(&name.as_str()) || name.ends_with(".jsa") || name.ends_with(".refused");
             if stays || !old(&path, days) {
                 continue;
             }

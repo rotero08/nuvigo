@@ -1,0 +1,246 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:49:14 -0500
+Subject: [PATCH 8/8] The home of the last time at every start
+
+Nuvio keeps the rows of its home, to show them until its addons answer. On a real TV they were hardly ever seen: only when they were less than 12 hours old, when they were read within half a second in which the TV also draws, and when no addon was faster. Then they were gone again as soon as the first six rows had come, and one that did not come at all became an empty one. They were also only written after the very last row, which takes a minute with many addons.
+
+Now they come a few at a time, as soon as they are read, and each one stays until its addon has said something new.
+---
+ js/data/local/homeCatalogSnapshotStore.js     |  8 +-
+ .../local/homeCatalogSnapshotStore.test.mjs   |  4 +-
+ .../home/homeScreenMethods-21-load-data.js    | 82 ++++++++++---------
+ .../homeScreenMethods-22-pick-initial-hero.js | 26 ++++--
+ 4 files changed, 69 insertions(+), 51 deletions(-)
+
+diff --git a/js/data/local/homeCatalogSnapshotStore.js b/js/data/local/homeCatalogSnapshotStore.js
+index 1727cbb..ccff949 100644
+--- a/js/data/local/homeCatalogSnapshotStore.js
++++ b/js/data/local/homeCatalogSnapshotStore.js
+@@ -11,13 +11,17 @@ const STORE_NAME = "snapshots";
+ // it stores are normalized differently; old records are ignored and deleted on
+ // read instead of being interpreted as the new shape.
+ const SNAPSHOT_VERSION = 3;
+-const SNAPSHOT_TTL_MS = 12 * 60 * 60 * 1000;
+-const MAX_ROWS = 40;
++// Long enough for somebody who turns the TV on once a day, or only at the weekend.
++const SNAPSHOT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
++export const MAX_ROWS = 40;
+ const MAX_ITEMS_PER_ROW = 60;
+ const MAX_RECORDS = 8;
+ 
+ let databasePromise = null;
+ 
++// While Home starts, a TV hardly gets to anything else. By then it is open.
++void openDatabase();
++
+ function canUseIndexedDb() {
+   return typeof globalThis.indexedDB !== "undefined";
+ }
+diff --git a/js/data/local/homeCatalogSnapshotStore.test.mjs b/js/data/local/homeCatalogSnapshotStore.test.mjs
+index f5d2831..83899cf 100644
+--- a/js/data/local/homeCatalogSnapshotStore.test.mjs
++++ b/js/data/local/homeCatalogSnapshotStore.test.mjs
+@@ -149,7 +149,7 @@ test("snapshot freshness rejects another version, missing rows and expired recor
+   assert.equal(isHomeCatalogSnapshotFresh({ ...fresh, version: 1 }, now), false);
+   assert.equal(isHomeCatalogSnapshotFresh({ ...fresh, rows: null }, now), false);
+   assert.equal(
+-    isHomeCatalogSnapshotFresh({ ...fresh, savedAt: now - 13 * 60 * 60 * 1000 }, now),
++    isHomeCatalogSnapshotFresh({ ...fresh, savedAt: now - 15 * 24 * 60 * 60 * 1000 }, now),
+     false
+   );
+ });
+@@ -221,7 +221,7 @@ test("snapshot store round-trips, expires and clears by profile", async () => {
+     assert.equal(stored[0].result.data.items.length, 2);
+ 
+     const record = records.get(key);
+-    record.savedAt = Date.now() - 13 * 60 * 60 * 1000;
++    record.savedAt = Date.now() - 15 * 24 * 60 * 60 * 1000;
+     records.set(key, record);
+     assert.equal(await HomeCatalogSnapshotStore.read({ key }), null);
+ 
+diff --git a/js/ui/screens/home/homeScreenMethods-21-load-data.js b/js/ui/screens/home/homeScreenMethods-21-load-data.js
+index 6533e2f..cc63253 100644
+--- a/js/ui/screens/home/homeScreenMethods-21-load-data.js
++++ b/js/ui/screens/home/homeScreenMethods-21-load-data.js
+@@ -1,26 +1,16 @@
+ import * as internals from "./homeScreenContext.js";
+ import { catalogRequiredExtraDefaults } from "../../../core/addons/homeCatalogs.js";
+ import { startHomeContinueWatchingLoad } from "./homeContinueWatchingLoad.js";
+-import { HomeCatalogSnapshotStore, buildHomeCatalogSnapshotKey } from "../../../data/local/homeCatalogSnapshotStore.js";
++import { HomeCatalogSnapshotStore, MAX_ROWS, buildHomeCatalogSnapshotKey } from "../../../data/local/homeCatalogSnapshotStore.js";
+ 
+-const SNAPSHOT_READ_TIMEOUT_MS = 500;
++// Eight rows are more than fit on the screen. All forty at once keep a TV busy
++// for more than a second.
++const SNAPSHOT_ROWS_AT_ONCE = 8;
+ const SNAPSHOT_WRITE_INTERVAL_MS = 60 * 1000;
+ 
+-function readSnapshotWithTimeout(options) {
+-  let timeoutId = null;
+-  const timeout = new Promise((resolve) => {
+-    timeoutId = setTimeout(() => resolve(null), SNAPSHOT_READ_TIMEOUT_MS);
+-  });
+-  return Promise.race([HomeCatalogSnapshotStore.read(options).catch(() => null), timeout]).then(
+-    (value) => {
+-      if (timeoutId !== null) clearTimeout(timeoutId);
+-      return value;
+-    },
+-    () => {
+-      if (timeoutId !== null) clearTimeout(timeoutId);
+-      return null;
+-    }
+-  );
++/** Resolves when what was drawn just now is on the screen. */
++function painted() {
++  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+ }
+ 
+ function persistHomeCatalogSnapshot(screen, token, { force = false } = {}) {
+@@ -68,6 +58,32 @@ export function createHomeScreenMethods21() {
+     buildHeroIdentity
+   } = internals;
+ 
++  // Shows the rows of the last time wherever the addons have not answered yet.
++  // Nobody waits for this: while Home starts, a TV is busy for so long that
++  // every time limit would be over before the rows are read.
++  const showSnapshotRows = async (screen, token) => {
++    const cachedRows = await HomeCatalogSnapshotStore.read({ key: screen.homeCatalogSnapshotKey }).catch(() => null);
++    for (let from = 0; from < (cachedRows?.length || 0); from += SNAPSHOT_ROWS_AT_ONCE) {
++      if (token !== screen.homeLoadToken || Router.getCurrent() !== "home") {
++        return;
++      }
++      const answeredRows = (screen.rows || []).filter((row) => row?.result?.status === "success");
++      const nextRows = cachedRows.slice(from, from + SNAPSHOT_ROWS_AT_ONCE);
++      screen.rows = screen.sortAndFilterRows([...nextRows, ...answeredRows], screen.collections);
++      screen.heroCandidates = uniqueById(screen.collectHeroCandidates(screen.rows));
++      screen.loadedProfileId = String(ProfileManager.getActiveProfileId() || "");
++      screen.hasLoadedOnce = true;
++      if (screen.isInitialHomeLoading) {
++        screen.heroItem = screen.pickInitialHero();
++        screen.releaseInitialHomeLoading();
++        screen.render();
++      } else {
++        screen.requestBackgroundRender();
++      }
++      await painted();
++    }
++  };
++
+   return {
+     async loadData({ background = false, preserveReturnState = false, refreshManifests = true } = {}) {
+       const loadStart = HOME_PERF_DEBUG ? homePerfNow() : 0;
+@@ -275,25 +291,7 @@ export function createHomeScreenMethods21() {
+           this.maybeStartPendingHomeBackgroundRefresh();
+         }
+       });
+-      if (!background && !this.hasLoadedOnce) {
+-        // Read the last successful catalog in parallel with the network. If
+-        // the addons answer first, the progressive rows above already won and
+-        // this snapshot is ignored; if the disk answers first, Home paints
+-        // while the same network refresh continues.
+-        const cachedRows = await Promise.race([
+-          readSnapshotWithTimeout({ key: homeCatalogSnapshotKey }),
+-          initialRowsPromise.then(() => null).catch(() => null)
+-        ]);
+-        if (cachedRows?.length && token === this.homeLoadToken && Router.getCurrent() === "home" && !this.hasLoadedOnce) {
+-          this.loadedProfileId = String(ProfileManager.getActiveProfileId() || "");
+-          this.rows = this.sortAndFilterRows(cachedRows, this.collections);
+-          this.heroCandidates = uniqueById(this.collectHeroCandidates(this.rows));
+-          this.heroItem = this.pickInitialHero();
+-          this.releaseInitialHomeLoading();
+-          this.hasLoadedOnce = true;
+-          this.render();
+-        }
+-      }
++      const snapshotShown = background || this.hasLoadedOnce ? Promise.resolve() : showSnapshotRows(this, token);
+       // Start the visible rows first. Overlap one deferred batch only on a
+       // foreground load where the runtime can afford the extra requests.
+       // Keep the actual promises: the repository caches completed results only,
+@@ -336,11 +334,12 @@ export function createHomeScreenMethods21() {
+       const configuredCatalogKeys = new Set(
+         uniqueCatalogDescriptors.map((catalog) => buildCatalogOrderKey(catalog.addonId, catalog.type, catalog.catalogId))
+       );
++      // The same goes for the rows of the last time.
+       const nextInitialRows = mergeRefreshedHomeRows(this.rows, initialRows, configuredCatalogKeys, {
+-        background
++        background: background || this.hasLoadedOnce
+       });
+       this.rows = this.sortAndFilterRows(nextInitialRows, this.collections);
+-      persistHomeCatalogSnapshot(this, token);
++      void snapshotShown.then(() => persistHomeCatalogSnapshot(this, token));
+       if (preserveContinueWatching) {
+         this.continueWatchingLoading = false;
+       } else if (
+@@ -412,6 +411,9 @@ export function createHomeScreenMethods21() {
+       });
+ 
+       if (deferredDescriptors.length) {
++        // A long Home takes a minute, and most people are gone by then. What is
++        // kept of it is complete long before that.
++        let snapshotComplete = background || this.rows.length >= MAX_ROWS;
+         this.fetchCatalogRows(deferredDescriptors, {
+           allowLoading: true,
+           prefetchedResults,
+@@ -431,6 +433,10 @@ export function createHomeScreenMethods21() {
+             }
+             void this.refreshWatchedTitleState({ token });
+             this.requestBackgroundRender();
++            if (!snapshotComplete && this.rows.length >= MAX_ROWS) {
++              snapshotComplete = true;
++              void snapshotShown.then(() => persistHomeCatalogSnapshot(this, token, { force: true }));
++            }
+           }
+         })
+           .then((extraRows) => {
+diff --git a/js/ui/screens/home/homeScreenMethods-22-pick-initial-hero.js b/js/ui/screens/home/homeScreenMethods-22-pick-initial-hero.js
+index 6e9c6b1..913b0cf 100644
+--- a/js/ui/screens/home/homeScreenMethods-22-pick-initial-hero.js
++++ b/js/ui/screens/home/homeScreenMethods-22-pick-initial-hero.js
+@@ -81,13 +81,21 @@ export function createHomeScreenMethods22() {
+               )
+             );
+             const rowKey = buildModernRowKey(catalog);
+-            const row = {
+-              ...catalog,
+-              result: result?.status === "success" ? result : allowLoading ? { status: "loading" } : result,
+-              loadingItems: allowLoading && result?.status !== "success" ? buildCatalogLoadingItems(rowKey, loadingCount) : null,
+-              homeCatalogKey: buildCatalogOrderKey(catalog.addonId, catalog.type, catalog.catalogId),
+-              homeCatalogDisableKey: buildCatalogDisableKey(catalog.addonBaseUrl, catalog.type, catalog.catalogId, catalog.catalogName)
+-            };
++            const homeCatalogKey = buildCatalogOrderKey(catalog.addonId, catalog.type, catalog.catalogId);
++            // An add-on that does not answer leaves its row of the last time there. Like an empty one, that is retried.
++            const shownRow =
++              allowLoading && result?.status !== "success"
++                ? (this.rows || []).find((entry) => entry.homeCatalogKey === homeCatalogKey && entry.result?.status === "success")
++                : null;
++            const row = shownRow
++              ? { ...shownRow, awaitsRetry: true }
++              : {
++                  ...catalog,
++                  result: result?.status === "success" ? result : allowLoading ? { status: "loading" } : result,
++                  loadingItems: allowLoading && result?.status !== "success" ? buildCatalogLoadingItems(rowKey, loadingCount) : null,
++                  homeCatalogKey,
++                  homeCatalogDisableKey: buildCatalogDisableKey(catalog.addonBaseUrl, catalog.type, catalog.catalogId, catalog.catalogName)
++                };
+             if (onRow && (row.result?.status === "success" || allowLoading)) {
+               onRow(row);
+             }
+@@ -144,7 +152,7 @@ export function createHomeScreenMethods22() {
+       if (this.catalogRetryInFlight) {
+         return;
+       }
+-      const pendingRows = (this.rows || []).filter((row) => row?.result?.status === "loading");
++      const pendingRows = (this.rows || []).filter((row) => row?.result?.status === "loading" || row?.awaitsRetry);
+       if (!pendingRows.length) {
+         return;
+       }
+@@ -180,7 +188,7 @@ export function createHomeScreenMethods22() {
+               if (token !== this.homeLoadToken || Router.getCurrent() !== "home") {
+                 return null;
+               }
+-              const updatedRow = { ...row, result };
++              const updatedRow = { ...row, result, awaitsRetry: false };
+               const combinedByKey = new Map((this.rows || []).map((entry) => [entry.homeCatalogKey, entry]));
+               combinedByKey.set(updatedRow.homeCatalogKey, updatedRow);
+               this.rows = this.sortAndFilterRows(Array.from(combinedByKey.values()), this.collections);

@@ -31,6 +31,18 @@ function answerOf(deck, own, base) {
   };
 }
 
+/** The list of all titles, as titles/build.py makes it. */
+export function titles(base) {
+  const all = DECKS.filter((deck) => !deck.adult);
+  const column = (what) => all.map(what);
+  return {
+    made: "2026-12-25", from: "Made up for the checks", count: all.length, deck: column((d) => d.deckId), kind: column((d) => d.mediaType), film: column((d) => Number(d.film || d.mediaType === 3)),
+    hard: column((d) => Math.round(d.hard * 100)), words: column((d) => 1500 + d.i * 131), speed: column((d) => 220 + ((d.i * 37) % 160)), year: column((d) => d.year), rating: column((d) => 75 + (d.i % 5)), lists: column((d) => 200 - (d.i % 7) * 20),
+    imdb: column((d) => Number(d.imdb?.slice(2) ?? 0)), tmdb: column((d) => d.tmdb ?? 50000 + d.i), anilist: column((d) => d.anilist ?? 0), mal: column((d) => (d.anilist ? 50000 + d.anilist : 0)), kitsu: column((d) => d.anilist ?? 0), anidb: column(() => 0),
+    names: column((d) => (d.imdb ? (d.sequel ? "" : d.name) : `${d.name}\n作品${d.deckId}`)), cover: column((d) => `${base}/cover/${d.deckId}.png`), later: column((d) => Number(Boolean(d.sequel))),
+  };
+}
+
 /** The answer for an address of Jiten, as [status, value], or nothing. */
 export function jiten(pathname, query, key, base) {
   const own = key === JITEN_KEY;

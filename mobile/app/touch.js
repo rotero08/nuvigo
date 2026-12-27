@@ -137,7 +137,7 @@
         steps.children[0].after(row.querySelector(".nuvigo-value"));
       } else if (values && values !== study.onOff && (values.length > 2 || write)) {
         const list = study.make("select", "", row);
-        for (const [value, name] of values) list.add(new Option(name, JSON.stringify(value), false, value === study.settings[key]));
+        for (const [value, name] of values) list.add(new Option(name, JSON.stringify(value), false, value === study.chosen({ key })));
         if (write) list.add(new Option("Write another one…", ""));
         list.onchange = () => (list.value ? study.panel.tap(at, { value: JSON.parse(list.value) }) : write());
       }

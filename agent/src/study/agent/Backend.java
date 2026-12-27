@@ -18,6 +18,9 @@ final class Backend {
     /** The same for recommendations and numbers on its home and the pages of titles. */
     static final boolean ADVICE = !"off".equals(System.getenv("STUDY_TOOLS_ADVICE"));
 
+    /** Whether the home starts with what the addons said the last time. The program gives a folder for that. */
+    static final boolean HOME = System.getenv("STUDY_TOOLS_KEPT") != null;
+
     private Backend() {}
 
     static boolean configure() {

@@ -248,13 +248,17 @@ internal fun JsonObject.part(name: String): Float = (this[name] as? JsonPrimitiv
 
 private val SERVICES = setOf("nihongotracker.app", "graphql.anilist.co", "arm.haglund.dev", "api.ani.zip", "api.jiten.moe")
 
+/** Where Nuvigo's list of titles is (titles/build.py). GitHub sends whoever asks for it on to another address, and it takes no key along. */
+private const val LISTS = "https://github.com/delfostdev/nuvigo/releases/download/"
+
 /** How the addresses of the check begin, which plays all of these. */
 internal var standIn: String? = null
 
 /** The status and the text that one of the services answers. */
 internal suspend fun askService(address: String, method: String, headers: Map<String, String>, body: String): Pair<Int, String> {
-    require(SERVICES.any { address.startsWith("https://$it/") || address == "https://$it" } || standIn?.let(address::startsWith) == true)
-    val answer = httpRequestRaw(method = method, url = address, headers = headers, body = body, followRedirects = false) // a key goes nowhere else
+    val list = address.startsWith(LISTS) && headers.keys.all { it == "Accept" }
+    require(list || SERVICES.any { address.startsWith("https://$it/") || address == "https://$it" } || standIn?.let(address::startsWith) == true)
+    val answer = httpRequestRaw(method = method, url = address, headers = headers, body = body, followRedirects = list) // a key goes nowhere else
     return answer.status to answer.body
 }
 

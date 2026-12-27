@@ -73,8 +73,9 @@ furigana = false            # readings above kanji
 
 [subtitle.secondary]
 enabled = true
-languages = ["en", "eng"]   # chosen automatically, the first match wins. [] to always choose by hand. When the first
-                            # subtitle is in another language than the one you learn, that one is taken instead
+languages = ["en", "eng"]   # the translation next to a first subtitle in the language you learn. It is chosen
+                            # automatically, and the first match wins. Next to a first subtitle in any other language
+                            # it is always the language you learn. [] to always choose by hand
 visibility = "hover"
 blur = false
 position = "top"
@@ -129,15 +130,24 @@ token = ""                  # Whoever has it can change your list
 # how hard the Japanese of a title is, and from nihongotracker.app if there is a key for it above.
 # All of it is off until you switch it on, also when the accounts are connected.
 [recommendations]
-enabled = false             # a row on Nuvio's home. Nuvio's settings for the home can move, rename and hide it
-by = "both"                 # "both": your level and what you have watched, together. "each": the two in a row each.
-                            # "level" or "seen": only one of the two
+enabled = false             # rows on Nuvio's home. Nuvio's settings for the home can move, rename and hide them
 level = "auto"              # what the services know about you. Or "beginner", "easy", "average", "hard" or "expert"
 difficulty = "level"        # with "auto": "level", or a little "easier" or "harder"
 anime = true
 dramas = true
 films = true
 from = "jiten"              # or "nihongotracker": at most 30 titles, and without the settings for the level
+
+# Which rows there are
+[recommendations.rows]
+both = true                 # "Recommended for you": what is like the titles you have watched, and suits your level
+level = true                # "For your level"
+seen = false                # "Like what you have watched"
+beginner = false            # one for each difficulty at Jiten
+easy = false
+average = false
+hard = false
+expert = false
 
 # A few numbers next to the title of the first row on the home
 [stats.home]
@@ -148,15 +158,15 @@ week = true                 # hours this week
 total = false               # hours in total
 words = false               # the words you know, at Jiten. Without NihongoTracker it is always this number
 
-# A line on the page of a title
+# What the Japanese of a title is like, next to the rating of IMDb
 [stats.titles]
 enabled = false
-difficulty = true
+difficulty = true           # from 0 to 5, as at Jiten
 known = true                # how much of it you know. This needs your words at Jiten
-words = false               # how many different ones it has
-speed = false               # of its speech
-time = false                # how long you have watched it, at NihongoTracker
-posters = true              # also with the recommendations: the difficulty, or how much of it you know
+posters = true              # also below posters
+words = false               # on the page of a title, in a line of its own: how many different words it has,
+speed = false               # the speed of its speech,
+time = false                # and how long you have watched it, at NihongoTracker
 
 # Your account at jiten.moe. Nothing needs it, but with your words there it knows how much of a title you understand
 [jiten]
@@ -297,7 +307,7 @@ scripts = []                # paths of mpv scripts to load
 # Or the path of the program, or "flatpak".
 [nuvio]
 path = ""
-quick-start = true          # keep about 120 MB of it prepared, so that it opens faster. Made after the first video
+quick-start = true          # keep about 120 MB of it prepared, so that it opens faster. Made after the first video. Its home starts with the last rows
 
 [updates]
 nuvio = "auto"              # "auto": download new versions that Nuvigo works with, and use them from the next start. "notify" or "off".

@@ -2,13 +2,21 @@
 
 package study.advice
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,15 +27,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.poster.CustomPosterScreen
+import com.nuvio.app.core.poster.CustomPosterUrlRepository
+import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.NuvioViewAllPillSize
 import com.nuvio.app.core.ui.ScreenActivityEffect
@@ -35,11 +50,15 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
+import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.HomeCatalogDefinition
+import com.nuvio.app.features.home.HomeCatalogParser
+import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.SyncHomeCatalogPayload
 import com.nuvio.app.features.home.buildHomeCatalogDefinitions
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -53,8 +72,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -63,21 +83,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import study.agent.Advice
+import study.home.Loaded
 
 /*
- * What to watch next, and a few numbers about how far somebody is, on Nuvio's own pages. The program knows them
- * (src/advice.rs). Its recommendations are rows of Nuvio's home like those of an addon, so Nuvio's settings for the
- * home can move, rename and hide them.
+ * What to watch next, how hard the Japanese of each title is, and a few numbers about how far somebody is, on Nuvio's
+ * own pages. The program knows them (src/advice.rs). Its recommendations are rows of Nuvio's home like those of an addon,
+ * so Nuvio's settings for the home can move, rename and hide them.
  *
  * Nuvio calls the functions here that are not private (AdviceTransformer.java). While everything is off, they pass on
  * what they get.
  */
-
-/**
- * Nuvio keeps rows with this start to itself. All others go to the account, and from there to other devices. When Nuvio
- * takes the order of the rows from the account, it only keeps the place of others if their names have three colons.
- */
-private const val KEY = "server:nuvigo:row:"
 
 /** The parts of the home that begin with a title. */
 private val TITLED = setOf<Any?>("continue_watching", "catalog", "collection")
@@ -85,43 +100,52 @@ private val TITLED = setOf<Any?>("continue_watching", "catalog", "collection")
 /** Titles that the program hears of. Nothing is recommended that somebody has watched, so it is more than anybody has. */
 private const val SEEN = 5_000
 
+/** Titles in a row of the home. The others are on the page of the row. */
+private const val SHOWN = 64
+
 private val JsonElement?.text: String get() = (this as? JsonPrimitive)?.contentOrNull.orEmpty()
 private val JsonElement?.objects: List<JsonObject> get() = (this as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
 private class Row(json: JsonObject) {
-    val key = KEY + json["id"].text
+    val key = STUDY_ROW + json["id"].text
+    val id = json["id"].text
     val name = json["name"].text
-
-    /** Another one for a row that Nuvio has to load anew. */
-    val mark = json["mark"].text
     val address = json["address"].text
-}
 
-private class Line(val text: String, val link: String)
+    /** How often something better has come since the program started. */
+    val made = json["made"].text
+}
 
 /** What the program has said. */
 private object Known {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val turn = Mutex()
 
     @Volatile private var rows = emptyList<Row>()
 
-    /** The marks of the rows that Nuvio has, from when it asked for the first time. */
-    @Volatile private var given: List<String>? = null
+    /** The rows that Nuvio's home has, and how new they are, from when it asked for the first time. */
+    @Volatile private var given: Map<String, String>? = null
     private var renewal: Job? = null
     private var history: Job? = null
-    private val placing = mutableSetOf<String>()
 
     /** Whether the home shows numbers, also when none are known yet. */
     var counts by mutableStateOf(false)
         private set
     var numbers by mutableStateOf(emptyList<Pair<String, String>>())
         private set
-    var titles by mutableStateOf(false)
+
+    /** What to say about titles. Nothing while that is off. */
+    var shows by mutableStateOf(emptySet<String>())
         private set
+    var posters by mutableStateOf(false)
+        private set
+    val titles = StudyTitles(scope) { decks -> percents(ask("known", "decks" to JsonArray(decks.map(::JsonPrimitive)), seconds = 100)) }
+    private var list = ""
+    private var account = ""
 
     /** The lines of the last titles, so that a page has it at once when it is opened again. */
-    val lines = object : LinkedHashMap<String, Line>() {
-        override fun removeEldestEntry(eldest: Map.Entry<String, Line>) = size > 50
+    val lines = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > 50
     }
 
     init {
@@ -132,12 +156,22 @@ private object Known {
         rows = state["rows"].objects.map(::Row)
         counts = (state["numbers"] ?: JsonNull) != JsonNull
         numbers = state["numbers"].objects.map { it["text"].text to it["short"].text }
-        titles = state["titles"].text == "true"
+        val about = state["titles"] as? JsonObject
+        shows = (about?.get("show") as? JsonArray).orEmpty().map { it.text }.toSet()
+        posters = about?.get("posters").text == "true"
+        if (about != null && state["list"].text.let { it.isNotEmpty() && it != list }) {
+            list = state["list"].text
+            work { Advice.ask("""{"do":"list"}""", 20)?.let(titles::load) }
+        }
+        if (about != null && account != "${about["of"].text} $shows") {
+            account = "${about["of"].text} $shows"
+            work { titles.of(if ("known" in shows) percents(ask("known", seconds = 10)) else null) }
+        }
         renewal?.cancel()
         renewal = work {
-            // Somebody may be going through the settings.
-            delay(1_000)
-            if (given.let { it != null && it != marks() }) renew()
+            // Several rows can come at once.
+            delay(150)
+            if (given.let { it != null && it != made() }) renew()
         }
         if (rows.isEmpty()) {
             history?.cancel()
@@ -146,7 +180,8 @@ private object Known {
         }
     }
 
-    private fun marks() = rows.map { it.mark }
+    private fun made() = rows.associate { it.key to it.made }
+    private fun percents(said: JsonObject?) = (said?.get("known") as? JsonObject).orEmpty().entries.associate { (deck, percent) -> deck.toInt() to percent.text.toInt() }
 
     fun work(what: suspend () -> Unit) = scope.launch {
         try {
@@ -159,54 +194,48 @@ private object Known {
 
     fun definitions(): List<HomeCatalogDefinition> {
         val ours = rows
-        given = ours.map { it.mark }
+        if (given == null) {
+            // They are there at once, also when Nuvio waits for others.
+            given = emptyMap()
+            if (Loaded.works) work { renew() } else given = made()
+        }
         if (ours.isEmpty()) return emptyList()
-        val known = HomeCatalogSettingsRepository.snapshot().preferences
-        val new = synchronized(placing) { ours.map { it.key }.filter { it !in known && placing.add(it) } }
-        if (new.isNotEmpty()) work { place(new) }
+        // Nuvio asks from several threads, and none may go on with rows that another one is still putting in their place.
+        synchronized(this) { studyPlace(ours.map { it.key }) }
         return ours.map {
             HomeCatalogDefinition(
                 key = it.key, defaultTitle = it.name, catalogName = it.name, addonName = "Nuvigo", manifestUrl = it.address,
-                type = "series", catalogId = "nuvigo", supportsPagination = false, descriptorSignature = it.mark,
+                type = "series", catalogId = "nuvigo", supportsPagination = false, descriptorSignature = "1",
             )
         }
     }
 
-    /** Rows that this Nuvio has never had start at the top. From then on they are where somebody moves them. */
-    private suspend fun place(new: List<String>) {
-        val settings = HomeCatalogSettingsRepository
-        withTimeoutOrNull(60_000) { settings.uiState.first { all -> new.all { key -> all.items.any { it.key == key } } } }
-        // Nuvio adds them at the end. At its start it does so again when it has taken the order of the rows from the account.
-        withTimeoutOrNull(30_000) {
-            settings.uiState.collectLatest { all ->
-                delay(300)
-                if (all.items.size > new.size && all.items.takeLast(new.size).all { it.key in new }) moveToTop(new)
-                leaveWidePictures(new)
-            }
-        }
-        synchronized(placing) { placing -= new.toSet() }
-    }
-
-    private fun moveToTop(new: List<String>) {
-        val settings = HomeCatalogSettingsRepository
-        for (key in new.reversed()) settings.uiState.value.items.firstOrNull { !it.isPinnedToTop }?.let { settings.moveByKey(key, it.key) }
-    }
-
-    /** Nuvio takes two rows for the wide pictures at the top. Ours only have posters, so two others do it. */
-    private fun leaveWidePictures(new: List<String>) {
-        val settings = HomeCatalogSettingsRepository
-        val wide = settings.uiState.value.items.filter { it.key in new && it.heroSourceEnabled }
-        wide.forEach { settings.setHeroSourceEnabled(it.key, false) }
-        settings.uiState.value.items.filter { it.key !in new && !it.isCollection && !it.heroSourceEnabled }.take(wide.size).forEach { settings.setHeroSourceEnabled(it.key, true) }
-    }
-
-    /** Has Nuvio make its home again, with the rows as they are now. */
-    private suspend fun renew() {
+    /** Has Nuvio's home show the rows as they are now, at once and without asking all addons again. */
+    private suspend fun renew() = turn.withLock {
+        val (ours, now) = rows to made()
+        val before = given.orEmpty()
         val addons = AddonRepository.uiState.value.addons.enabledAddons()
         val definitions = buildHomeCatalogDefinitions(addons)
         // Nuvio compares the addons with those of the last time, and does nothing if they are the same.
-        HomeCatalogSettingsRepository.syncCatalogs(addons + ManagedAddon("nuvigo:${marks()}"), definitions)
-        HomeRepository.refresh(addons, definitions = definitions)
+        if (before.isNotEmpty() && before.keys != now.keys) HomeCatalogSettingsRepository.syncCatalogs(addons + ManagedAddon("nuvigo:${now.keys}"), definitions)
+        val sections = definitions.mapNotNull { definition ->
+            val row = ours.find { it.key == definition.key && before[it.key] != it.made } ?: return@mapNotNull null
+            definition.cacheKey to section(definition, Advice.ask(JsonObject(mapOf("do" to JsonPrimitive("row"), "id" to JsonPrimitive(row.id))).toString(), 20) ?: return@mapNotNull null)
+        }.toMap()
+        given = now
+        if (Loaded.works) work { Loaded.show(sections) } else HomeRepository.refresh(addons, definitions = definitions)
+    }
+
+    /** A row, as Nuvio makes one of what an addon answers. */
+    private fun section(definition: HomeCatalogDefinition, said: String): HomeCatalogSection {
+        CustomPosterUrlRepository.ensureLoaded()
+        val pattern = CustomPosterUrlRepository.patternForScreen(CustomPosterScreen.HOME)
+        val found = HomeCatalogParser.parseCatalogResponse(said, SHOWN)
+        return HomeCatalogSection(
+            key = definition.key, title = definition.defaultTitle, subtitle = definition.addonName, addonName = definition.addonName,
+            target = CatalogTarget.Addon(manifestUrl = definition.manifestUrl, contentType = definition.type, catalogId = definition.catalogId, genre = null, supportsPagination = false),
+            items = if (pattern.isNotBlank()) found.items.withCustomPosterUrls(pattern) else found.items, availableItemCount = found.rawItemCount, hasMore = false,
+        )
     }
 
     /** Tells the program what was watched, the newest first. */
@@ -250,13 +279,83 @@ internal fun rows(theirs: List<HomeCatalogDefinition>): List<HomeCatalogDefiniti
     return all
 }
 
-/**
- * The line below a poster, which says more than the year in our rows. For Nuvio, what we say there is the status of a title: it saves the
- * year with a title, in the library and in the account, and the status nowhere.
- */
+/** Gets the order of the rows from the account, and answers with the one that has ours in it. */
+internal fun order(theirs: SyncHomeCatalogPayload): SyncHomeCatalogPayload {
+    var all = theirs
+    if (!Advice.broken) guard { all = studyOrder(theirs) }
+    return all
+}
+
+// ---- How hard a title is ----
+
+/** Jiten's own colour, and a lighter one for text on dark pictures. */
+private val PURPLE = Color(0xFF9333EA)
+private val LIGHT = Color(0xFFC893FF)
+
+private fun about(id: String, type: String, name: String, released: String?, imdb: String? = null): About? {
+    if (Advice.broken || Known.shows.isEmpty()) return null
+    var found: About? = null
+    guard { found = Known.titles.about(id, type == "movie", name, released, listOf(imdb)) }
+    return found
+}
+
+/** "1.1 Easy" and "90 %", as far as somebody wants to see them. */
+private fun About.parts(word: Boolean) = listOfNotNull(
+    if ("difficulty" in Known.shows) if (word) "$level $number" else "$number $level" else null,
+    known?.takeIf { "known" in Known.shows }?.let { "$it %" },
+)
+
+/** What stands below a poster: the year, and what Jiten says. Nuvio saves the year with a title, so this is only for the screen. */
 internal fun below(item: MetaPreview): String? {
-    val said = item.status?.takeIf { it.startsWith("· ") } ?: return item.releaseInfo
-    return if (item.releaseInfo == null) said.drop(2) else "${item.releaseInfo} $said"
+    val said = about(item.id, item.type, item.name, item.releaseInfo)?.takeIf { Known.posters }?.parts(true).orEmpty()
+    return if (said.isEmpty()) item.releaseInfo else (listOfNotNull(item.releaseInfo?.takeIf { it.isNotBlank() }) + said).joinToString(" · ")
+}
+
+/** The line with the rating of IMDb in the preview of a poster. */
+internal fun preview(line: String, item: MetaPreview): String {
+    val said = about(item.id, item.type, item.name, item.releaseInfo)?.parts(false).orEmpty()
+    return if (said.isEmpty()) line else "$line • Jiten ${said.joinToString(" • ")}"
+}
+
+/** Jiten's difficulty, in the look of the rating of IMDb. */
+@Composable
+private fun Rating(about: About, style: TextStyle, modifier: Modifier = Modifier) {
+    val said = about.parts(false)
+    if (said.isEmpty()) return
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp, 16.dp).background(PURPLE, RoundedCornerShape(3.dp)), Alignment.Center) {
+            Text("Jiten", color = Color.White, fontSize = 10.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(said.joinToString(" · "), color = LIGHT, maxLines = 1, softWrap = false, style = style)
+    }
+}
+
+/**
+ * At the end of the two rows that say something about the large title of the home. The rating of IMDb is in the second one
+ * whenever there is one, and Jiten is next to it. `showsImdb` and `showsOthers` are Nuvio's settings for ratings.
+ */
+@Composable
+internal fun rating(item: MetaPreview, showsImdb: Boolean, showsOthers: Boolean, second: Boolean) {
+    val about = about(item.id, item.type, item.name, item.releaseInfo) ?: return
+    val series = item.type.trim().lowercase().let { it == "series" || it == "tv" }
+    val badges = !item.ageRating.isNullOrBlank() || !item.status.isNullOrBlank()
+    val imdb = showsImdb && !(showsOthers && item.externalRatings.isNotEmpty()) && (item.imdbRating?.trim()?.toDoubleOrNull() ?: 0.0) > 0
+    if (second != (badges || !item.language.isNullOrBlank() || (imdb && series)) || about.parts(false).isEmpty()) return
+    Box(Modifier.size(4.dp).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), CircleShape))
+    Rating(about, MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
+}
+
+/** At the end of the row with the year and the rating of IMDb on the page of a title. A click opens it at Jiten. */
+@Composable
+internal fun rating(meta: MetaDetails) {
+    val about = about(meta.id, meta.type, meta.name, meta.releaseInfo, meta.imdbId) ?: return
+    Rating(about, MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp), opens(about))
+}
+
+/** Not something that a controller can stop at, because the way through the page stays Nuvio's. */
+private fun opens(about: About) = Modifier.pointerHoverIcon(PointerIcon.Hand).pointerInput(about.deck) {
+    detectTapGestures { Known.work { Known.ask("open", "link" to JsonPrimitive(about.link), seconds = 5) } }
 }
 
 // ---- Numbers ----
@@ -309,33 +408,34 @@ internal fun numbers(more: (() -> Unit)?, size: NuvioViewAllPillSize) {
 
 // ---- The page of a title ----
 
-/** The line about the Japanese of a title, in the look of the line with its genres. A click opens it at Jiten. */
+/** What else there is to say about the Japanese of a title, in the look of the line with its genres. Narrow pages have the difficulty here, too. */
 @Composable
 internal fun title(meta: MetaDetails, apart: Boolean) {
-    if (!Known.titles) return
+    if (Known.shows.isEmpty()) return
     var line by remember(meta.id) { mutableStateOf(synchronized(Known.lines) { Known.lines[meta.id] }) }
-    LaunchedEffect(meta.id) {
+    val more = (Known.shows - setOf("difficulty", "known")).isNotEmpty()
+    if (more) LaunchedEffect(meta.id) {
         guard {
             val title = Known.title(0, meta.id, meta.imdbId, meta.type, meta.name, meta.releaseInfo).second
             for (wait in listOf(false, true)) {
                 val said = Known.ask("title", "title" to title, "wait" to JsonPrimitive(wait), seconds = if (wait) 60 else 5) ?: break
-                line = Line(said["parts"].objects.joinToString(" • ") { it["text"].text }, said["link"].text).also { synchronized(Known.lines) { Known.lines[meta.id] = it } }
+                line = said["parts"].objects.filter { it["id"].text !in setOf("difficulty", "known") }.joinToString(" • ") { it["text"].text }.also { synchronized(Known.lines) { Known.lines[meta.id] = it } }
                 if (said["old"].text != "true") break
             }
         }
     }
-    val said = line?.takeIf { it.text.isNotEmpty() } ?: return
+    val about = about(meta.id, meta.type, meta.name, meta.releaseInfo, meta.imdbId)
+    val said = line?.takeIf { more && it.isNotEmpty() }
+    if (said == null && (apart || about == null)) return
     if (apart) Spacer(Modifier.height(NuvioTokens.Space.s12))
-    val opens = if (said.link.isEmpty()) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand).pointerInput(said.link) {
-        // Not something that a controller can stop at, because the way through the page stays Nuvio's.
-        detectTapGestures { Known.work { Known.ask("open", "link" to JsonPrimitive(said.link), seconds = 5) } }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (!apart && about != null) Rating(about, MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp), opens(about))
+        if (said != null) Text(
+            said,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = NuvioTokens.Type.bodyMd, fontWeight = FontWeight.SemiBold, letterSpacing = NuvioTokens.LetterSpacing.none),
+        )
     }
-    Text(
-        said.text,
-        opens,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        style = MaterialTheme.typography.bodyMedium.copy(fontSize = NuvioTokens.Type.bodyMd, fontWeight = FontWeight.SemiBold, letterSpacing = NuvioTokens.LetterSpacing.none),
-    )
 }

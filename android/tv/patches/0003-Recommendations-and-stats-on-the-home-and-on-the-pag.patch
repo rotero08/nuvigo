@@ -1,25 +1,27 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 23:39:04 -0500
-Subject: [PATCH 3/3] Recommendations and stats on the home and on the page of a
- title
+Date: Sun, 27 Dec 2026 17:09:21 -0500
+Subject: [PATCH 3/3] Recommendations and stats on the home and on the page of
+ a title
 
 ---
- .../nuvio/tv/data/mediaserver/ServerCatalog.kt   |  3 +++
- .../com/nuvio/tv/domain/model/MetaPreview.kt     |  7 ++++++-
- .../nuvio/tv/ui/components/CatalogRowSection.kt  |  3 ++-
- .../com/nuvio/tv/ui/components/ContentCard.kt    |  5 +++--
- .../tv/ui/components/ContinueWatchingSection.kt  |  1 +
- .../ui/components/GridContinueWatchingSection.kt |  1 +
- .../tv/ui/screens/addon/CatalogOrderViewModel.kt |  4 ++--
- .../nuvio/tv/ui/screens/detail/HeroSection.kt    |  1 +
- .../nuvio/tv/ui/screens/home/GridHomeContent.kt  |  9 ++++++---
- .../com/nuvio/tv/ui/screens/home/HomeScreen.kt   |  4 ++--
- .../screens/home/HomeViewModelCatalogPipeline.kt | 12 +++++++++---
- .../tv/ui/screens/home/ModernHomeContent.kt      |  1 +
- .../nuvio/tv/ui/screens/home/ModernHomeModels.kt |  6 +++---
- .../nuvio/tv/ui/screens/home/ModernHomeRows.kt   | 16 ++++++++++------
- 14 files changed, 50 insertions(+), 23 deletions(-)
+ .../nuvio/tv/data/mediaserver/ServerCatalog.kt |  3 +++
+ .../tv/ui/components/CatalogRowSection.kt      |  3 ++-
+ .../com/nuvio/tv/ui/components/ContentCard.kt  |  3 ++-
+ .../ui/components/ContinueWatchingSection.kt   |  1 +
+ .../nuvio/tv/ui/components/GridContentCard.kt  |  2 +-
+ .../components/GridContinueWatchingSection.kt  |  1 +
+ .../com/nuvio/tv/ui/components/HeroCarousel.kt |  1 +
+ .../ui/screens/addon/CatalogOrderViewModel.kt  |  4 ++--
+ .../nuvio/tv/ui/screens/detail/HeroSection.kt  |  3 +++
+ .../tv/ui/screens/home/GridHomeContent.kt      |  9 ++++++---
+ .../com/nuvio/tv/ui/screens/home/HomeScreen.kt |  4 ++--
+ .../home/HomeViewModelCatalogPipeline.kt       | 17 +++++++++++++----
+ .../tv/ui/screens/home/ModernHomeContent.kt    |  1 +
+ .../nuvio/tv/ui/screens/home/ModernHomeHero.kt | 10 +++++++---
+ .../tv/ui/screens/home/ModernHomeModels.kt     |  8 ++++++--
+ .../nuvio/tv/ui/screens/home/ModernHomeRows.kt | 18 +++++++++++-------
+ 16 files changed, 62 insertions(+), 26 deletions(-)
 
 diff --git a/app/src/main/java/com/nuvio/tv/data/mediaserver/ServerCatalog.kt b/app/src/main/java/com/nuvio/tv/data/mediaserver/ServerCatalog.kt
 index e84d82f..92e4d9f 100644
@@ -49,27 +51,8 @@ index e84d82f..92e4d9f 100644
          val addon = repository.connection(connectionId)?.let(::addonFor) ?: throw ServerException(ServerFailure.NOT_FOUND)
          val descriptor = addon.catalogs.firstOrNull { it.id == catalogId } ?: throw ServerException(ServerFailure.NOT_FOUND)
          val row = CatalogRow(
-diff --git a/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt b/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
-index c23f414..291cbda 100644
---- a/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
-+++ b/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
-@@ -36,8 +36,13 @@ data class MetaPreview(
-     val voteCount: Int? = null,
-     val sourceAddonBaseUrl: String? = null,
-     val mdbListRatings: MDBListRatings? = null,
--    val mdbListRatingOrder: List<String> = MDBListSettings.DEFAULT_RATING_ORDER
-+    val mdbListRatingOrder: List<String> = MDBListSettings.DEFAULT_RATING_ORDER,
-+    /** What Nuvigo's rows say of a title next to its year. It is apart from that, because the year is saved with a title. */
-+    val nuvigo: String? = null
- ) {
-+    fun andNuvigo(year: String?, dot: String = " · "): String? =
-+        if (nuvigo == null) year else listOfNotNull(year, nuvigo).joinToString(dot)
-+
-     val apiType: String
-         get() = type.toApiString(rawType)
- 
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt b/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt
-index 9985d0e..ceaf164 100644
+index 9985d0e..5e275a7 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt
 @@ -275,7 +275,7 @@ fun CatalogRowSection(
@@ -77,7 +60,7 @@ index 9985d0e..ceaf164 100644
          val formattedName = catalogRow.catalogName.replaceFirstChar { it.uppercase() }
          if (formattedName.isBlank()) ""
 -        else if (showCatalogTypeSuffix && typeLabel.isNotEmpty()) "$formattedName - $typeLabel" else formattedName
-+        else if (showCatalogTypeSuffix && typeLabel.isNotEmpty() && !com.nuvio.tv.nuvigo.StudyHome.mixed(catalogRow.addonId)) "$formattedName - $typeLabel" else formattedName
++        else if (showCatalogTypeSuffix && typeLabel.isNotEmpty() && !com.nuvio.tv.nuvigo.StudyHome.isOurs(catalogRow.addonId)) "$formattedName - $typeLabel" else formattedName
      }
  
      Column(modifier = modifier.fillMaxWidth().then(
@@ -90,32 +73,23 @@ index 9985d0e..ceaf164 100644
  
          val density = LocalDensity.current
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt b/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt
-index aa87e6e..c8d2402 100644
+index aa87e6e..3a7fcf3 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt
-@@ -195,7 +195,7 @@ fun ContentCard(
-     }
-     val metaTokensContext = LocalContext.current
-     val metaTokens = if (isBackdropExpanded) {
--        remember(metaTokensContext, item.type, item.rawType, item.genres, item.releaseInfo, item.imdbRating, item.seasonCount, showImdbRatings) {
-+        remember(metaTokensContext, item.type, item.rawType, item.genres, item.releaseInfo, item.nuvigo, item.imdbRating, item.seasonCount, showImdbRatings) {
-             buildList {
-                 add(
-                     item.apiType
-@@ -220,6 +220,7 @@ fun ContentCard(
-                         }
-                     }
-                     ?.let { add(it) }
-+                item.nuvigo?.let { add(it) }
-                 item.imdbRating
-                     ?.takeIf { showImdbRatings }
-                     ?.let { add(String.format(java.util.Locale.US, "%.1f", it)) }
+@@ -651,6 +651,7 @@ fun ContentCard(
+                 if (expanded) {
+                     Column(modifier = Modifier.fillMaxWidth()) {
+                     val ageRating = item.ageRating?.trim()?.takeIf { it.isNotBlank() }
++                    val metaTokens = metaTokens + com.nuvio.tv.nuvigo.studyTokens(item)
+                     Row(
+                         modifier = Modifier.fillMaxWidth(),
+                         
 @@ -717,7 +718,7 @@ fun ContentCard(
                          style = MaterialTheme.typography.titleMedium,
                          color = NuvioTheme.colors.TextPrimary,
                      )
 -                    item.releaseInfo?.let { info ->
-+                    item.andNuvigo(item.releaseInfo)?.let { info ->
++                    com.nuvio.tv.nuvigo.studyBelow(item, item.releaseInfo)?.let { info ->
                          Spacer(modifier = Modifier.height(2.dp))
                          FocusMarqueeText(
                              text = info,
@@ -131,6 +105,19 @@ index d0be19a..cf4a5a3 100644
          }
  
          val density = LocalDensity.current
+diff --git a/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt b/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt
+index 3433e6d..d9aebf3 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt
+@@ -367,7 +367,7 @@ fun GridContentCard(
+                     .then(if (globalLandscape) Modifier.fillMaxWidth() else Modifier.width(posterCardStyle.width))
+                     .padding(top = NuvioTheme.spacing.sm, start = NuvioTheme.spacing.xxs, end = NuvioTheme.spacing.xxs)
+             )
+-            item.releaseInfo?.takeIf { showReleaseInfo }?.let { info ->
++            com.nuvio.tv.nuvigo.studyBelow(item, item.releaseInfo)?.takeIf { showReleaseInfo }?.let { info ->
+                 FocusMarqueeText(
+                     text = info,
+                     focused = isFocused,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/GridContinueWatchingSection.kt b/app/src/main/java/com/nuvio/tv/ui/components/GridContinueWatchingSection.kt
 index f7ca68b..403b9b9 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/GridContinueWatchingSection.kt
@@ -143,8 +130,20 @@ index f7ca68b..403b9b9 100644
          }
  
          LazyRow(
+diff --git a/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt b/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt
+index 5ca3b0c..a42409c 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt
+@@ -412,6 +412,7 @@ private fun HeroCarouselSlide(
+                             }
+                         }
+                     }
++                    com.nuvio.tv.nuvigo.StudyRating(com.nuvio.tv.nuvigo.StudyAbout(item), MaterialTheme.typography.labelMedium) { HeroCarouselMetaDivider() }
+                 }
+             }
+ 
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt b/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt
-index c6f1a92..e042831 100644
+index c6f1a92..a26a3bc 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt
 @@ -160,8 +160,8 @@ class CatalogOrderViewModel @Inject constructor(
@@ -153,25 +152,34 @@ index c6f1a92..e042831 100644
              combine(
 -                combine(addonRepository.getInstalledAddons(), serverCatalog.addons) { installed, servers ->
 -                    installed.enabledAddons() + servers
-+                combine(addonRepository.getInstalledAddons(), serverCatalog.addons, serverCatalog.advice.addons()) { installed, servers, advice ->
++                combine(addonRepository.getInstalledAddons(), serverCatalog.addons, serverCatalog.advice.addons) { installed, servers, advice ->
 +                    advice + installed.enabledAddons() + servers
                  },
                  collectionsDataStore.collections,
                  layoutPreferenceDataStore.homeCatalogOrderKeys,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
-index 9ebc07a..e6229a9 100644
+index 9ebc07a..0ac051c 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
 @@ -369,6 +369,7 @@ fun HeroContentSection(
                          showFullReleaseDate = showFullReleaseDate,
                          tmdbRating = tmdbRating
                      )
-+                    com.nuvio.tv.nuvigo.StudyTitle(meta)
++                    com.nuvio.tv.nuvigo.StudyLine(meta)
                  }
              }
          }
+@@ -788,6 +789,8 @@ private fun MetaInfoRow(
+                     )
+                 }
+             }
++
++            com.nuvio.tv.nuvigo.StudyRating(com.nuvio.tv.nuvigo.StudyAbout(meta), MaterialTheme.typography.labelLarge) { MetaInfoDivider() }
+         }
+ 
+         // Secondary row: Runtime, Age Rating, Status, Country, Language
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt
-index 79c346e..59856d7 100644
+index 79c346e..ac94735 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt
 @@ -732,13 +732,14 @@ fun GridHomeContent(
@@ -179,7 +187,7 @@ index 79c346e..59856d7 100644
                              else -> gridItem.type.replaceFirstChar { it.uppercase() }
                          }
 -                        val displayName = if (uiState.catalogTypeSuffixEnabled && typeLabel.isNotBlank()) {
-+                        val displayName = if (uiState.catalogTypeSuffixEnabled && typeLabel.isNotBlank() && !com.nuvio.tv.nuvigo.StudyHome.mixed(gridItem.addonId)) {
++                        val displayName = if (uiState.catalogTypeSuffixEnabled && typeLabel.isNotBlank() && !com.nuvio.tv.nuvigo.StudyHome.isOurs(gridItem.addonId)) {
                              "${gridItem.catalogName.replaceFirstChar { it.uppercase() }} - $typeLabel"
                          } else {
                              gridItem.catalogName.replaceFirstChar { it.uppercase() }
@@ -232,87 +240,167 @@ index 7154db1..94c2063 100644
                  }
              }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt
-index f2ca5de..fc2ae32 100644
+index f2ca5de..903f029 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt
-@@ -129,8 +129,8 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
+@@ -4,6 +4,10 @@ import android.util.Log
+ import androidx.lifecycle.viewModelScope
+ import com.nuvio.tv.R
+ import com.nuvio.tv.core.network.NetworkResult
++import com.nuvio.tv.nuvigo.StudyHome
++import com.nuvio.tv.nuvigo.followStudyRows
++import com.nuvio.tv.nuvigo.orderStudyRows
++import com.nuvio.tv.nuvigo.putStudyRows
+ import com.nuvio.tv.domain.model.Addon
+ import com.nuvio.tv.domain.model.CatalogDescriptor
+ import com.nuvio.tv.domain.model.CatalogRow
+@@ -128,9 +132,10 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
+ 
  @OptIn(FlowPreview::class)
  internal fun HomeViewModel.observeInstalledAddonsPipeline() {
++    followStudyRows()
      viewModelScope.launch {
 -        combine(addonRepository.getInstalledAddons(), serverCatalog.addons) { installed, servers ->
 -            installed.enabledAddons() + servers
-+        combine(addonRepository.getInstalledAddons(), serverCatalog.addons, serverCatalog.advice.addons(::requestScrollToTop)) { installed, servers, advice ->
++        combine(addonRepository.getInstalledAddons(), serverCatalog.addons, serverCatalog.advice.addons) { installed, servers, advice ->
 +            advice + installed.enabledAddons() + servers
          }
              .distinctUntilChanged()
              .collectLatest { addons ->
-@@ -279,7 +279,7 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
-             val custom = titlesSnapshot[key]
-             val baseName = if (!custom.isNullOrBlank()) custom else catalog.name
-             val catalogName = baseName.replaceFirstChar { it.uppercase() }
--            if (!showTypeSuffix) return catalogName
-+            if (!showTypeSuffix || com.nuvio.tv.nuvigo.StudyHome.mixed(addon.id)) return catalogName
-             val typeLabel = when (catalog.apiType.lowercase()) {
-                 "movie" -> strTypeMovie.ifBlank { catalog.apiType.replaceFirstChar { it.uppercase() } }
-                 "series" -> strTypeSeries.ifBlank { catalog.apiType.replaceFirstChar { it.uppercase() } }
-@@ -418,6 +418,12 @@ internal fun HomeViewModel.loadCatalogPipeline(
-         var hasCountedCompletion = false
-         catalogLoadSemaphore.withPermit {
-             if (generation != catalogLoadGeneration) return@withPermit
-+            if (com.nuvio.tv.nuvigo.StudyHome.mixed(addon.id)) {
-+                // The first time these take a moment, and no other row has to wait for them.
-+                hasCountedCompletion = true
-+                pendingCatalogLoads = (pendingCatalogLoads - 1).coerceAtLeast(0)
-+                if (pendingCatalogLoads == 0) scheduleUpdateCatalogRows()
-+            }
-             val supportsSkip = catalog.supportsExtra("skip")
-             val skipStep = catalog.skipStep()
-             Log.d(
+@@ -144,12 +149,15 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
+     addons: List<Addon>,
+     forceReload: Boolean = false
+ ) {
+-    val signature = buildHomeCatalogLoadSignature(addons)
++    // Ours are there without loading, and nothing else is loaded again for them.
++    val loaded = addons.filterNot { StudyHome.isOurs(it.id) }
++    val signature = buildHomeCatalogLoadSignature(loaded)
+     val hasActiveLoads = synchronized(activeCatalogLoadJobs) { activeCatalogLoadJobs.any { it.isActive } }
+     if (!forceReload &&
+         signature == activeCatalogLoadSignature &&
+         (hasActiveLoads || hasAnyCatalogRows())
+     ) {
++        orderStudyRows(addons)
+         return
+     }
+ 
+@@ -203,6 +211,7 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
+         }
+ 
+         rebuildCatalogOrder(addons)
++        putStudyRows()
+ 
+         // Hero has its own catalog sources (heroCatalogKeys) configured
+         // independently in Layout Settings.  When the user has explicitly
+@@ -219,7 +228,7 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
+             return
+         }
+ 
+-        val catalogsToLoad = addons.flatMap { addon ->
++        val catalogsToLoad = loaded.flatMap { addon ->
+             addon.catalogs
+                 .filterNot {
+                     !it.shouldShowOnHome() || isCatalogDisabled(
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
-index cb5af74..059cd32 100644
+index cb5af74..f32b304 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
-@@ -739,6 +739,7 @@ fun ModernHomeContent(
+@@ -738,6 +738,7 @@ fun ModernHomeContent(
+                             description = enrichedItem.description,
                              contentTypeText = activeCarouselItem?.heroPreview?.contentTypeText,
                              isSeries = isSeriesType(enrichedItem.apiType),
++                            study = activeCarouselItem?.heroPreview?.study,
                              yearText = extractYearText(enrichedItem.type, enrichedItem.releaseInfo, enrichedItem.released)
-+                                ?.let { activeCarouselItem?.metaPreview?.andNuvigo(it, " • ") ?: it }
                                  ?: activeCarouselItem?.heroPreview?.yearText,
                              runtimeText = formatHeroRuntime(enrichedItem.runtime)
-                                 ?: activeCarouselItem?.heroPreview?.runtimeText,
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt
+index d339c0f..85e6bd5 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt
+@@ -478,12 +478,15 @@ private fun HeroTitleContent(
+         val hasImdbRatingForLayout = !preview.imdbText.isNullOrBlank()
+         val hasMdbListRatings = mdbListShowOnHero && preview.mdbListRatings != null && !preview.mdbListRatings.isEmpty()
+         // When MDBList ratings are shown, don't reserve space for standalone IMDb badge.
+-        val reserveImdbInPrimary = !hasMdbListRatings && !preview.isSeries && !hasSecondaryBadge && hasImdbRatingForLayout
++        // The rating of Jiten stands next to the one of IMDb, and the first row has no room for both.
++        val hasStudyRating = preview.study?.parts()?.isNotEmpty() == true
++        val reserveImdbInPrimary = !hasMdbListRatings && !preview.isSeries && !hasStudyRating && !hasSecondaryBadge && hasImdbRatingForLayout
+         val reserveImdbInPrimaryWithHighlight = reserveImdbInPrimary && secondaryHighlightText == null
+         val reserveImdbInSecondary = !hasMdbListRatings && hasImdbRatingForLayout &&
+-            (preview.isSeries || hasSecondaryBadge || secondaryHighlightText != null)
++            (preview.isSeries || hasStudyRating || hasSecondaryBadge || secondaryHighlightText != null)
+         val showImdbInPrimaryWithHighlight = showImdbRatings && reserveImdbInPrimaryWithHighlight
+         val showImdbInSecondary = showImdbRatings && reserveImdbInSecondary
++        val hasOtherSecondary = secondaryHighlightText != null || ageRatingBadge != null || reserveImdbInSecondary || statusBadge != null || secondaryDetails.isNotEmpty() || hasMdbListRatings
+ 
+         Row(
+             modifier = Modifier
+@@ -564,7 +567,7 @@ private fun HeroTitleContent(
+             }
+         }
+ 
+-        if (secondaryHighlightText != null || ageRatingBadge != null || reserveImdbInSecondary || statusBadge != null || secondaryDetails.isNotEmpty() || hasMdbListRatings) {
++        if (hasOtherSecondary || hasStudyRating) {
+             Row(
+                 modifier = Modifier
+                     .fillMaxWidth()
+@@ -659,6 +662,7 @@ private fun HeroTitleContent(
+                         order = mdbListRatingOrder
+                     )
+                 }
++                com.nuvio.tv.nuvigo.StudyRating(preview.study, labelMedium) { if (hasOtherSecondary) HeroMetaDivider(metaScale) }
+             }
+         }
+ 
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt
-index 0396cf8..0e295c1 100644
+index 0396cf8..a3dc134 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt
-@@ -489,7 +489,7 @@ internal fun buildCatalogItem(
+@@ -65,7 +65,8 @@ data class HeroPreview(
+      *  even after navigation away and back. */
+     val frozenBackdropUrl: String? = null,
+     /** Same idea for the logo URL. */
+-    val frozenLogoUrl: String? = null
++    val frozenLogoUrl: String? = null,
++    val study: com.nuvio.tv.nuvigo.StudyAbout? = null
+ )
+ 
+ @Immutable
+@@ -343,6 +344,7 @@ internal fun buildContinueWatchingItem(
+                 description = item.episodeDescription ?: item.progress.episodeTitle?.localizeEpisodeTitle(context),
+                 contentTypeText = episodeLabel,
+                 isSeries = isSeries,
++                study = com.nuvio.tv.nuvigo.StudyAbout(item.progress.contentId, !isSeries, item.progress.name, item.releaseInfo),
+                 yearText = extractYearOrRange(item.releaseInfo),
+                 secondaryHighlightText = secondaryHighlightText,
+                 imdbText = item.episodeImdbRating
+@@ -375,6 +377,7 @@ internal fun buildContinueWatchingItem(
+                     ?: item.info.airDateLabel?.let { airsDateTemplate.format(it) },
+                 contentTypeText = episodeLabel,
+                 isSeries = true,
++                study = com.nuvio.tv.nuvigo.StudyAbout(item.info.contentId, false, item.info.name, item.info.releaseInfo),
+                 yearText = extractYearOrRange(item.info.releaseInfo),
+                 secondaryHighlightText = secondaryHighlightText,
+                 imdbText = item.info.imdbRating
+@@ -489,6 +492,7 @@ internal fun buildCatalogItem(
              else -> item.apiType.replaceFirstChar { ch -> ch.uppercase() }
          },
          isSeries = isSeriesType(item.apiType),
--        yearText = extractYearText(item.type, item.releaseInfo, item.released, showFullReleaseDate),
-+        yearText = item.andNuvigo(extractYearText(item.type, item.releaseInfo, item.released, showFullReleaseDate), " • "),
++        study = com.nuvio.tv.nuvigo.StudyAbout(item),
+         yearText = extractYearText(item.type, item.releaseInfo, item.released, showFullReleaseDate),
          runtimeText = formatHeroRuntime(item.runtime),
          imdbText = item.imdbRating
-             ?.let { String.format("%.1f", it) },
-@@ -514,7 +514,7 @@ internal fun buildCatalogItem(
-     return ModernCarouselItem(
-         key = "catalog_${row.key()}_${item.id}_${occurrence}",
-         title = item.name,
--        subtitle = item.releaseInfo,
-+        subtitle = item.andNuvigo(item.releaseInfo),
-         imageUrl = if (useLandscapePosters) {
-             item.landscapePoster ?: item.backdropUrl ?: item.poster
-         } else {
-@@ -605,7 +605,7 @@ internal fun catalogRowTitle(
+@@ -605,7 +609,7 @@ internal fun catalogRowTitle(
      strTypeSeries: String = ""
  ): String {
      val catalogName = row.catalogName.replaceFirstChar { it.uppercase() }
 -    if (!showCatalogTypeSuffix) return catalogName
-+    if (!showCatalogTypeSuffix || com.nuvio.tv.nuvigo.StudyHome.mixed(row.addonId)) return catalogName
++    if (!showCatalogTypeSuffix || com.nuvio.tv.nuvigo.StudyHome.isOurs(row.addonId)) return catalogName
      val typeLabel = when (row.apiType.lowercase()) {
          "movie" -> strTypeMovie.ifBlank { row.apiType.replaceFirstChar { it.uppercase() } }
          "series" -> strTypeSeries.ifBlank { row.apiType.replaceFirstChar { it.uppercase() } }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt
-index 81c610e..bc0befe 100644
+index 81c610e..37df5ba 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt
 @@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
@@ -345,3 +433,12 @@ index 81c610e..bc0befe 100644
  
          val rowListState = rowListStates.getOrPut(row.key) {
              // Resolved when the row is built, so a refresh that already moved the card is seen.
+@@ -1534,7 +1538,7 @@ private fun ModernCarouselCard(
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis
+                 )
+-                item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
++                com.nuvio.tv.nuvigo.studyBelow(item.metaPreview, item.subtitle)?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
+                     Text(
+                         text = subtitle,

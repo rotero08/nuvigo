@@ -278,7 +278,9 @@ const parts = {
     await check.set({ secondLanguage: "fr" });
     await places("an empty file is passed over, and the original goes back to its place", (s) => !s.id && !s.second && low(s.main));
     await check.set({ secondLanguage: "ja" });
-    await places("the first subtitle is not shown twice", (s) => !s.id && !s.second && low(s.main));
+    await places("the language that is learned is no translation of itself, so it is the one of the meanings", (s) => s.said === ENGLISH[3] && low(s.second));
+    await check.set({ secondLanguage: "fr" });
+    await places("and there is none again", (s) => !s.id && !s.second && low(s.main));
     await check.set({ secondLanguage: "en" });
     await places("it comes back", (s) => s.said === ENGLISH[3] && low(s.second));
     await check.set({ second: false });
@@ -854,7 +856,7 @@ const parts = {
     await check.keys("up");
     await check.see("with Japanese a German line has no words", (s) => !s.open);
     await check.keys("back");
-    await check.set({ language: "de", secondLanguage: "de" });
+    await check.set({ language: "de" });
     check.ok("then Nuvio prefers German ones", (await prefers()) === "de", await prefers());
     await tv.until(`NuvigoTV.dictionary.using.main?.id === "Wiktionary de-en"`, 5, "the German dictionary");
     await tv.js(`NuvigoTV.player().selectFirstSubtitleOptionForLanguage("de", { focusOptions: false })`);

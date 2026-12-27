@@ -334,7 +334,8 @@ try {
 
   await tv.js(`NuvigoTV.set("secondLanguage", "ja"); 0`);
   await tracks("inside 3");
-  ok("the same language is not shown twice", !(await wish())?.id || (await tv.js("NuvigoTV.second.id")) === "");
+  ok("the language that is learned is no translation of itself, so it is the one of the meanings", (await wish())?.id === "inside 5", await wish());
+  await tv.js(`NuvigoTV.set("secondLanguage", "en"); 0`);
 
   // What was watched, in NihongoTracker
   const own = await trackers();
@@ -347,13 +348,13 @@ try {
   await tv.js(`Nuvigo.settings("advice"); 0`);
   await state("s.open");
   await tv.picture("advice-off");
-  await tv.js(`for (const [key, value] of [["adviceOn", true], ["adviceBy", "each"], ["homeStats", true], ["adviceDramas", false], ["statsWords", false]]) NuvigoTV.set(key, value); NuvigoTV.redraw(); 0`);
-  await tv.until("advice.rows?.length === 2", 3, "the rows").catch(() => {});
+  await tv.js(`for (const [key, value] of [["adviceOn", true], ["adviceBoth", false], ["adviceSeen", true], ["adviceHard", true], ["homeStats", true], ["titleStats", true], ["adviceDramas", false], ["statsWords", false]]) NuvigoTV.set(key, value); NuvigoTV.redraw(); 0`);
+  await tv.until("advice.rows?.length === 3 && advice.own.title.on", 3, "the rows").catch(() => {});
   const { own: wished, rows: heard } = await tv.js("advice");
-  ok("switched on, it hears the rows and their names", JSON.stringify(heard) === JSON.stringify([{ id: "level", name: "At your level" }, { id: "seen", name: "Like what you have watched" }]), heard);
-  ok("and what is to be in them", wished?.keys.nihongotracker === API_KEY && wished.rows.kinds.join() === "anime,film" && wished.numbers.show.join() === "level,streak,week" && !wished.title.on, wished);
+  ok("switched on, it hears the rows and their names", JSON.stringify(heard) === JSON.stringify([{ id: "level", name: "For your level" }, { id: "seen", name: "Like what you have watched" }, { id: "hard", name: "Hard Japanese" }]), heard);
+  ok("and what is to be in them", wished?.keys.nihongotracker === API_KEY && wished.rows.kinds.join() === "anime,film" && wished.numbers.show.join() === "level,streak,week" && wished.title.show.join() === "difficulty,known" && wished.title.posters === true, wished);
   await tv.picture("advice-on");
-  await tv.js(`NuvigoTV.set("adviceOn", false); NuvigoTV.set("homeStats", false); 0`);
+  await tv.js(`for (const key of ["adviceOn", "homeStats", "titleStats"]) NuvigoTV.set(key, false); 0`);
   ok("switched off, it forgets all of it", await tv.until(`JSON.stringify(advice) === "{}"`, 3, "that").then(() => true, () => false), await tv.js("advice"));
   await press("back");
   await state("!s.open");

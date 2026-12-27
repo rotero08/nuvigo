@@ -4,7 +4,7 @@
 use super::anki::{Contact, guesses, strangers};
 use super::item::{Choice, Form, Item, Kind, Record, State, number, same};
 use super::{Facts, keys};
-use crate::config::{AdviceBy, AdviceFrom, AdviceLevel, AudioFormat, CardModel, Config, ImageFormat, LogAt, Nested, SearchMethod, SourceType, UpdateMode};
+use crate::config::{AdviceFrom, AdviceLevel, AudioFormat, CardModel, Config, ImageFormat, LogAt, Nested, SearchMethod, SourceType, UpdateMode};
 use crate::dict::free;
 use crate::dict::language::Language;
 use crate::dict::store::matches;
@@ -426,8 +426,8 @@ impl Describe<'_> {
                 "",
                 vec![
                     self.switch("subtitle.secondary.enabled", "Show a second subtitle").only_if(c.enabled),
-                    self.lines("subtitle.secondary.languages", "Languages")
-                        .note("The first one that a video has is chosen by itself. If the first subtitle is not in the language you learn, that language is chosen here. Leave this empty to always choose by hand.")
+                    self.lines("subtitle.secondary.languages", "Translation")
+                        .note(format!("Next to a first subtitle in {0}: the first of these languages that a video has. Next to any other first subtitle, the second one is always in {0}. Leave this empty to always choose by hand.", self.facts.config.search.language.name()))
                         .placeholder("en")
                         .checked(word)
                         .only_if(on),
@@ -975,7 +975,7 @@ impl Describe<'_> {
         let tracker = !c.tracking.nihongotracker.key.trim().is_empty();
         let words = !c.jiten.key.trim().is_empty();
         let by_jiten = rows.from == AdviceFrom::Jiten || !tracker;
-        let by_level = rows.enabled && rows.by != AdviceBy::Seen && by_jiten;
+        let by_level = rows.enabled && (rows.rows.both || rows.rows.level) && by_jiten;
         let only = || (c.search.language != Language::Japanese).then_some("It is only for Japanese, and you learn another language now.");
         let known = if self.facts.advice.level.is_empty() { String::new() } else { super::sentence(&self.facts.advice.level) };
         let account = self.account("jiten.account", &c.jiten.key, &self.facts.advice.jiten);
@@ -984,9 +984,9 @@ impl Describe<'_> {
                 "recommendations",
                 "Recommendations",
                 vec![
-                    self.switch("recommendations.enabled", "Recommend what to watch").note("In a row on the home. Nuvio's settings for the home can move, rename and hide it.").warn(only()),
-                    self.choice("recommendations.by", "Based on", &[("both", "Your level and what you have watched"), ("each", "Both, in two rows"), ("level", "Your level"), ("seen", "What you have watched")])
-                        .shown_if(rows.enabled),
+                    self.switch("recommendations.enabled", "Recommend what to watch")
+                        .note("In rows on the home, which change by themselves a few seconds after these settings. Nuvio's settings for the home can move, rename and hide them.")
+                        .warn(only()),
                     self.choice("recommendations.level", "Your level", &[("auto", "Automatic"), ("beginner", "Beginner"), ("easy", "Easy"), ("average", "Average"), ("hard", "Hard"), ("expert", "Expert")])
                         .note(if rows.level == AdviceLevel::Auto { known } else { String::new() })
                         .shown_if(by_level),
@@ -997,6 +997,35 @@ impl Describe<'_> {
                     self.choice("recommendations.from", "Recommended by", &[("jiten", "Jiten"), ("nihongotracker", "NihongoTracker")])
                         .note(if by_jiten { "NihongoTracker still says what you have watched." } else { "At most 30 titles, and without the settings for the level." })
                         .shown_if(rows.enabled && tracker),
+                ],
+            )
+            .group(
+                "recommendations-rows",
+                "Rows on the home",
+                [
+                    ("both", "Recommended for you", "What is like the titles you have watched, and suits your level."),
+                    ("level", "For your level", ""),
+                    ("seen", "Like what you have watched", ""),
+                    ("beginner", "Beginner Japanese", "Well-known titles of each difficulty, from the easiest to the hardest."),
+                    ("easy", "Easy Japanese", ""),
+                    ("average", "Average Japanese", ""),
+                    ("hard", "Hard Japanese", ""),
+                    ("expert", "Expert Japanese", ""),
+                ]
+                .map(|(id, name, note)| self.switch(&format!("recommendations.rows.{id}"), name).note(note).shown_if(rows.enabled))
+                .into(),
+            )
+            .group(
+                "stats-titles",
+                "Each title",
+                vec![
+                    self.switch("stats.titles.enabled", "Show what its Japanese is like").note("Next to the rating of IMDb, for everything that Jiten knows.").warn(only()),
+                    self.switch("stats.titles.difficulty", "Difficulty").shown_if(titles.enabled),
+                    self.switch("stats.titles.known", "How much of it you know").shown_if(titles.enabled && words),
+                    self.switch("stats.titles.posters", "Also below posters").shown_if(titles.enabled),
+                    self.switch("stats.titles.words", "Different words").note("This and the next one stand on the page of a title, in a line of their own.").shown_if(titles.enabled),
+                    self.switch("stats.titles.speed", "Speed of speech").shown_if(titles.enabled),
+                    self.switch("stats.titles.time", "Hours you have watched").shown_if(titles.enabled && tracker),
                 ],
             )
             .group(
@@ -1012,19 +1041,6 @@ impl Describe<'_> {
                     self.switch("stats.home.total", "Hours in total").shown_if(home.enabled && tracker),
                     // Jiten alone has only this number, so there is nothing to choose.
                     self.switch("stats.home.words", "Known words").shown_if(home.enabled && tracker && words),
-                ],
-            )
-            .group(
-                "stats-titles",
-                "The page of a title",
-                vec![
-                    self.switch("stats.titles.enabled", "Show what its Japanese is like").note("In one line, for what Jiten knows.").warn(only()),
-                    self.switch("stats.titles.difficulty", "Difficulty").shown_if(titles.enabled),
-                    self.switch("stats.titles.known", "How much of it you know").shown_if(titles.enabled && words),
-                    self.switch("stats.titles.words", "Different words").shown_if(titles.enabled),
-                    self.switch("stats.titles.speed", "Speed of speech").shown_if(titles.enabled),
-                    self.switch("stats.titles.time", "Hours you have watched").shown_if(titles.enabled && tracker),
-                    self.switch("stats.titles.posters", "Also with the recommendations").note("The difficulty, or how much of it you know.").shown_if(titles.enabled && rows.enabled),
                 ],
             )
             .group(
@@ -1076,7 +1092,7 @@ impl Describe<'_> {
                         .checked(nuvio_path)
                         .note(format!("The path of its program, or “flatpak”. Empty: the newest one on this computer. In use now: {}.", versions.place)),
                     self.switch("nuvio.quick-start", "Quick start")
-                        .note("Keeps about 120 MB of Nuvio prepared, so that it opens faster. They are made once, after a video was open."),
+                        .note("Keeps about 120 MB of Nuvio prepared, so that it opens faster. They are made once, after a video was open. Its home starts with the rows from the last time, and gets the new ones meanwhile."),
                 ],
             )
             .group(

@@ -7,7 +7,7 @@ name: Phones
 on:
   push:
     branches: [main, try-phones]
-    paths: ["mobile/**", "tests/mobile/**", "tests/android/device.mjs", "tests/android/emulator.sh", "android/app/**", "android/build.py", "android/tv/kotlin/StudyLines.kt", "android/tv/kotlin/StudyAnki.kt", "android/tv/kotlin/StudyAdvice.kt", "android/tv/kotlin/StudyScript.kt", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "dict/**", "assets/anilist-client.txt", ".github/workflows/mobile.yml"]
+    paths: ["mobile/**", "tests/mobile/**", "tests/android/device.mjs", "tests/android/emulator.sh", "android/app/**", "android/build.py", "android/tv/kotlin/StudyLines.kt", "android/tv/kotlin/StudyAnki.kt", "android/tv/kotlin/StudyAdvice.kt", "android/tv/kotlin/StudyScript.kt", "android/tv/kotlin/StudyTitles.kt", "tv/app/**", "tv/build.py", "assets/brand/**", "assets/deinflect/**", "assets/dictionaries.json", "dict/**", "assets/anilist-client.txt", ".github/workflows/mobile.yml"]
   schedule:
     - cron: "53 7 * * *"
   workflow_dispatch:

@@ -27,15 +27,13 @@
 
   /** Whether a track is in a language, by their codes. */
   study.isIn = (track, code) => (code === study.learned() ? study.inLearned(track) === true : track === code || String(track ?? "").startsWith(`${code}-`));
+  /** The language of the translation. What is learned is none, whatever the settings say. */
+  study.translation = () => [study.settings.secondLanguage, study.settings.explainedIn, "en", "es"].find((code) => code && code !== study.learned());
   /**
-   * What the second subtitle can be, the best one first, beside a main one in the language `main`. Words belong to the
-   * language that is learned, so one of the two is in it whenever there is such a subtitle.
+   * What the second subtitle can be beside a main one in the language `main`, which is "off" when there is none. One of
+   * the two is always in the language that is learned: the main one, or else this one.
    */
-  study.secondLanguages = (main) => {
-    const all = study.inLearned(main) === false ? [study.learned(), study.settings.secondLanguage] : [study.settings.secondLanguage];
-    // The same language twice helps nobody.
-    return all.filter((code, i) => all.indexOf(code) === i && !study.isIn(main, code));
-  };
+  study.secondLanguages = (main) => (main === "off" || study.inLearned(main) === false ? [study.learned()] : [study.translation()]);
 
   const KANA = /[ぁ-ゖァ-ヺ]/;
   const HANZI = /[㐀-䶿一-鿿豈-﫿]/;

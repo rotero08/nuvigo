@@ -132,6 +132,12 @@ def main():
     CLASSES.mkdir(parents=True)
     javac = [java / "javac", "--release", "24", "-Xlint:all,-options,-restricted", "-Werror"]
     run(*javac, "-d", CLASSES, *sorted(HERE.glob("src/**/*.java")))
+    # Android TV and phones find a title at Jiten in the same way, and the home of phones starts in the same way.
+    shared = []
+    for file, package in (("android/tv/kotlin/StudyTitles.kt", "study.advice"), ("mobile/kotlin/common/StudyOrder.kt", "study.advice"), ("mobile/kotlin/common/StudyStart.kt", "study.home")):
+        text = (HERE.parent / file).read_text(encoding="utf-8")
+        shared.append(HERE / "build" / Path(file).name)
+        shared[-1].write_text('@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")\n\n' + re.sub(r"(?m)^package .*", f"package {package}", text, count=1), encoding="utf-8")
     plugin = "plugin:androidx.compose.compiler.plugins.kotlin"
     run(
         # It is over before Java's second compiler would pay off.
@@ -142,7 +148,7 @@ def main():
         # What Nuvio keeps internal is open to its friends.
         f"-Xfriend-paths={own}",
         f"-Xplugin={compiler / 'lib/compose-compiler-plugin.jar'}", "-P", f"{plugin}:sourceInformation=false", "-P", f"{plugin}:traceMarkersEnabled=false",
-        *(file for part in ("door", "page", "streams", "advice") for file in sorted(HERE.glob(f"{part}/*.kt"))),
+        *(file for part in ("door", "page", "streams", "advice", "home") for file in sorted(HERE.glob(f"{part}/*.kt"))), *shared,
     )
     brand = CLASSES / "study" / "brand"
     brand.mkdir()

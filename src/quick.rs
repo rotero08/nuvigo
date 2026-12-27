@@ -56,7 +56,9 @@ impl Quick {
 
     /// Without it every start is as slow as Nuvio's own, and the disk has its space back.
     pub fn forget(paths: &Paths) {
-        let _ = std::fs::remove_dir_all(paths.cache.join("quick"));
+        for folder in ["quick", "home"] {
+            let _ = std::fs::remove_dir_all(paths.cache.join(folder));
+        }
     }
 
     /// Nuvio did not start with the archive.

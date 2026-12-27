@@ -2,7 +2,7 @@
 
 use crate::edit::Edit;
 use crate::dict::language::Language;
-use crate::player::{is_in, same_language};
+use crate::player::is_in;
 use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,6 @@ choice!(Encoder { Auto, Mpv, Ffmpeg });
 choice!(UpdateMode { Auto, Notify, Off });
 choice!(LogAt { Outro, Percent });
 choice!(LoggedTime { Watched, Episode });
-choice!(AdviceBy { Both, Each, Level, Seen });
 choice!(AdviceLevel { Auto, Beginner, Easy, Average, Hard, Expert });
 choice!(AdviceDifficulty { Easier, Level, Harder });
 choice!(AdviceFrom { Jiten, Nihongotracker });
@@ -161,14 +160,15 @@ section!(NihongoTracker { enabled: bool, key: String, time: LoggedTime, japanese
 section!(AniList { token: String });
 section!(Recommendations {
     enabled: bool,
-    by: AdviceBy,
     level: AdviceLevel,
     difficulty: AdviceDifficulty,
     anime: bool,
     dramas: bool,
     films: bool,
     from: AdviceFrom,
+    rows: AdviceRows,
 });
+section!(AdviceRows { both: bool, level: bool, seen: bool, beginner: bool, easy: bool, average: bool, hard: bool, expert: bool });
 section!(Stats { home: HomeStats, titles: TitleStats });
 section!(HomeStats { enabled: bool, level: bool, streak: bool, week: bool, total: bool, words: bool });
 section!(TitleStats { enabled: bool, difficulty: bool, known: bool, words: bool, speed: bool, time: bool, posters: bool });
@@ -299,7 +299,7 @@ pub struct Loaded {
 }
 
 /// Settings of older versions that nobody needs any more. They can stay in the file, and nobody is told about them.
-const GONE: [(&str, &str); 1] = [("search", "secondary")];
+const GONE: [(&str, &str); 2] = [("search", "secondary"), ("recommendations", "by")];
 
 pub fn parse(text: &str) -> Result<Loaded> {
     // The defaults are the default file itself, so the two can never disagree.
@@ -372,21 +372,21 @@ impl Config {
         self.anki.profiles.get(&self.anki.profile)
     }
 
-    /// What the second subtitle is chosen from by itself, next to a first one in the language `first`: a translation,
-    /// or what is learned when the first one is a translation already.
+    /// What the second subtitle is chosen from by itself, next to a first one in the language `first`: what is learned
+    /// whenever the first one is in another language, and otherwise a translation. An empty list is for nothing.
     pub fn second_languages(&self, first: &str) -> Vec<String> {
-        let own = &self.subtitle.secondary.languages;
-        let explained = &self.dictionaries.explained_in;
-        let mut all = match self.search.language {
-            // Whoever learns English has no use for a second subtitle in it, which is what the default asks for.
-            Language::English if *own == Config::default().subtitle.secondary.languages && explained != "en" => vec![explained.clone()],
-            Language::English if *own == Config::default().subtitle.secondary.languages => Vec::new(),
-            _ => own.clone(),
-        };
-        if !own.is_empty() && is_in(first, self.search.language) == Some(false) {
-            // The same language twice helps nobody.
-            all.retain(|l| !same_language(l, first));
-            all.insert(0, self.search.language.code().into());
+        let (translations, learned) = (&self.subtitle.secondary.languages, self.search.language);
+        if translations.is_empty() {
+            return Vec::new();
+        }
+        if is_in(first, learned) == Some(false) {
+            return vec![learned.code().into()];
+        }
+        // What is learned is no translation, also when the settings name it: the default does for whoever learns English.
+        let translates = |l: &&String| is_in(l, learned) != Some(true);
+        let mut all: Vec<_> = translations.iter().filter(translates).cloned().collect();
+        if all.is_empty() {
+            all.extend(Some(&self.dictionaries.explained_in).filter(translates).cloned());
         }
         all
     }
@@ -516,16 +516,20 @@ mod tests {
         assert_eq!(japanese.second_languages("jpn"), ["en", "eng"]);
         assert_eq!(japanese.second_languages(""), ["en", "eng"]);
         assert_eq!(japanese.second_languages("eng"), ["ja"]);
-        assert_eq!(japanese.second_languages("spa"), ["ja", "en", "eng"]);
+        assert_eq!(japanese.second_languages("spa"), ["ja"]);
+        // What is learned is not a translation.
+        assert_eq!(c("[subtitle.secondary]\nlanguages = [\"ja\", \"es\"]").second_languages("jpn"), ["es"]);
+        assert_eq!(c("[subtitle.secondary]\nlanguages = [\"ja\"]").second_languages("jpn"), ["en"]);
         assert!(c("[subtitle.secondary]\nlanguages = []").second_languages("eng").is_empty());
         let english = c("[search]\nlanguage = \"en\"");
         assert!(english.second_languages("en").is_empty());
         assert_eq!(english.second_languages("spa"), ["en"]);
+        assert_eq!(c("[search]\nlanguage = \"en\"\n[dictionaries]\nexplained-in = \"es\"").second_languages("en"), ["es"]);
     }
 
     #[test]
     fn settings_that_are_gone_can_stay() {
-        assert!(parse("[search]\nsecondary = true").unwrap().warnings.is_empty());
+        assert!(parse("[search]\nsecondary = true\n[recommendations]\nby = \"each\"").unwrap().warnings.is_empty());
     }
 
     #[test]
