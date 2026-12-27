@@ -138,9 +138,10 @@ struct Now {
     player: u32,
     position: f64,
     length: f64,
-    /// Where it was opened, and how long that is ago in seconds of watching.
+    /// Where it was opened, how long that is ago in seconds of watching, and how far it has come since then.
     opened: f64,
     since: f64,
+    moved: f64,
     settled: bool,
 }
 
@@ -287,6 +288,7 @@ pub fn report(app: &App, r: &Value) {
         viewing.watched += watched;
         viewing.seen += seen;
         now.since += watched;
+        now.moved += seen;
     }
 }
 
@@ -373,23 +375,24 @@ async fn look(app: &Arc<App>, config: &Config, last: &mut Option<Look>) {
     }
     let Some((on, viewing)) = inner.viewing() else { return };
     if on.player != player.id {
-        (on.player, on.since, on.settled) = (player.id, 0.0, false);
+        (on.player, on.since, on.moved, on.settled) = (player.id, 0.0, 0.0, false);
     }
     (on.position, on.length) = (position, length);
     on.since += went.0;
+    on.moved += went.1;
     viewing.watched += went.0;
     viewing.seen += went.1;
     viewing.at = now();
     if !on.settled {
         // Where it goes on, after the jump to the place where it was left.
-        on.opened = (position - on.since * speed).max(0.0);
-        if on.since * speed < SETTLED.min(length / 10.0) {
+        on.opened = (position - on.moved).max(0.0);
+        if on.moved < SETTLED.min(length / 10.0) {
             return;
         }
         on.settled = true;
         if (viewing.nihongotracker || viewing.anilist) && position < length / 2.0 {
             // It is watched once more.
-            *viewing = Viewing { watched: on.since, seen: on.since * speed, at: now(), ..Viewing::default() };
+            *viewing = Viewing { watched: on.since, seen: on.moved, at: now(), ..Viewing::default() };
         }
     }
     let place = mark(config, on.end) * length;

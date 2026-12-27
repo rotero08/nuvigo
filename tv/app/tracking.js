@@ -86,7 +86,7 @@
     }
     if (on?.video.id !== video.id) {
       if (on) save();
-      on = { since: 0, settled: false, opened: 0 };
+      on = { since: 0, moved: 0, settled: false, opened: 0 }; // for how long, how far it has come, and where it was opened
       last = null;
     }
     on.video = video;
@@ -102,17 +102,18 @@
       if (moved > 0 && moved <= time * fastest + 1.5) {
         const watched = Math.min(moved / fastest, time);
         on.since += watched;
+        on.moved += moved;
         viewing.watched += watched;
         viewing.seen += moved;
       }
     }
     viewing.at = seconds();
     if (!on.settled) {
-      on.opened = Math.max(0, video.position - on.since * video.speed);
-      if (on.since * video.speed < Math.min(SETTLED, video.length / 10)) return;
+      on.opened = Math.max(0, video.position - on.moved);
+      if (on.moved < Math.min(SETTLED, video.length / 10)) return;
       on.settled = true;
       // It is watched once more.
-      if ((viewing[NT] || viewing[AL]) && video.position < video.length / 2) Object.assign(viewing, fresh(), { watched: on.since, seen: on.since * video.speed });
+      if ((viewing[NT] || viewing[AL]) && video.position < video.length / 2) Object.assign(viewing, fresh(), { watched: on.since, seen: on.moved });
     }
     if (now - saved > 30) {
       saved = now;
