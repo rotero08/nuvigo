@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { addon } from "../tv/addon.mjs";
 import { JITEN_KEY } from "../tv/jiten.mjs";
 import { KEY, trackers } from "../tv/trackers.mjs";
-import { ENGLISH, LINES, LONG, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "../android/device.mjs";
+import { ENGLISH, LINES, LONG, adb, adbMeanwhile, connectTo, finish, js, ok, picture, port, press, sleep, until } from "../android/device.mjs";
 
 const APP = "com.nuvigo.app.debug";
 const ENTRY = `${APP}/com.nuvio.app.nuvigo.StudyCheckActivity`;
@@ -95,15 +95,15 @@ const word = async () => {
   await until(`${LINE}.querySelector(".player-html-subtitle-glyphs") && (${TIME} + LONG - 1) % LONG < LONG - 6`.replaceAll("LONG", LONG), 12, "a line that stays for a while");
   return js(`(() => { const r = document.createRange(); r.selectNodeContents(${LINE}.querySelector(".player-html-subtitle-glyphs")); const b = r.getBoundingClientRect(); return [(b.left + 20) / innerWidth, (b.top + b.height / 2) / innerHeight]; })()`);
 };
-const shown = () => {
-  adb("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
-  return [...adb("shell", "cat", "/sdcard/nuvigo.xml").matchAll(/ (?:text|content-desc)="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map(([, text, ...at]) => ({ text, at: at.map(Number) }));
+const shown = async () => {
+  await adbMeanwhile("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
+  return [...(await adbMeanwhile("shell", "cat", "/sdcard/nuvigo.xml")).matchAll(/ (?:text|content-desc)="([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].map(([, text, ...at]) => ({ text, at: at.map(Number) }));
 };
 const see = async (what, test, seconds = 15) => {
   let nodes = [];
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(300)) {
     try {
-      if (test((nodes = shown()).map((n) => n.text))) return ok(what, true), nodes;
+      if (test((nodes = await shown()).map((n) => n.text))) return ok(what, true), nodes;
     } catch {} // it cannot look while something moves
   }
   ok(what, false, nodes.map((n) => n.text));
@@ -281,7 +281,7 @@ async function advice() {
   open();
   await see("home: Nuvio's own rows are there", (texts) => has(texts, /^Popular/), 60);
   await sleep(3000);
-  const without = shown().map((node) => node.text);
+  const without = (await shown()).map((node) => node.text);
   ok("home: with both accounts, but nothing switched on, there is nothing of ours", !has(without, /^Recommended/) && !has(without, /Level 45/) && !has(without, "Jiten"), without);
   ok("home: and nobody is asked", !services.asked.some((address) => /^\/(jiten|nihongotracker)/.test(address)), services.asked);
   picture("home-off");
@@ -299,21 +299,22 @@ async function advice() {
   ok("home: they are right below its title, as an upright phone has no room beside it", Math.abs(numbers[0] - title[0]) < 4 && numbers[1] >= title[3] - 12 && numbers[1] < title[3] + 40, [title, numbers]);
   const poster = [title[0] + 60, numbers[3] + 150];
   adb("shell", "input", "tap", ...poster.map(String));
-  nodes = await see("home: and so does the page of a title", (texts) => has(texts, /Part 1/) && said(texts), 40);
+  // It can be a film, and nothing here plays anything.
+  nodes = await see("home: and so does the page of a title", (texts) => (has(texts, /Part 1/) || has(texts, "Playback unavailable")) && said(texts), 40);
   await sleep(2500);
   picture("home-title");
   adb("logcat", "-c");
   await tapNode(nodes, "Jiten");
   await sleep(1500);
   ok("home: a tap on that opens it at Jiten", /android\.intent\.action\.VIEW.*jiten\.moe/.test(adb("logcat", "-d")));
-  for (let i = 0; i < 4 && !shown().some((node) => node.text === ROW); i++) {
+  for (let i = 0; i < 4 && !(await shown()).some((node) => node.text === ROW); i++) {
     if (!/StudyCheckActivity/.test(front())) adb("shell", "am", "start", "-W", "-n", ENTRY); // out of the browser
     else press("BACK");
     await sleep(2000);
   }
   await see("home: Back leads to the home", (texts) => has(texts, ROW) && has(texts, NUMBERS));
   // Every row has such a button, and a tap on one below the bar of Nuvio's pages would be for that.
-  nodes = shown();
+  nodes = await shown();
   const beside = nodes.filter((node) => node.text === "View All").sort((a, b) => Math.abs(a.at[1] - at(nodes, ROW)[1]) - Math.abs(b.at[1] - at(nodes, ROW)[1]))[0];
   await tapNode([beside], "View All");
   await see("home: the button beside the title shows all of them", (texts) => has(texts, ROW) && !has(texts, NUMBERS));
@@ -386,7 +387,7 @@ async function anki() {
   await tapNode(await see("AnkiDroid starts", (texts) => texts.includes("Get started"), 40), "Get started");
   await sleep(3000);
   for (const next of ["Continue", "CONTINUE"]) {
-    const nodes = shown();
+    const nodes = await shown();
     if (nodes.some((n) => n.text === next)) await tapNode(nodes, next);
   }
   await sleep(5000);
@@ -455,13 +456,17 @@ async function anki() {
   const input = "document.querySelector('.nuvigo-draft input')";
   ok("anki: the pencil opens the card before it is made", (await js(`${input}.value`)) === "nuvigo::Test" && (await js("document.querySelector('.nuvigo-draft [data-field=Word]').textContent")) === other, await js("document.querySelector('.nuvigo-draft').innerText"));
   await js(`${input}.scrollIntoView({ block: "center" }); 0`);
+  const high = await js("innerHeight");
   await tap(await middle(input));
-  await sleep(2500);
+  // The keyboard comes up slowly and takes its room in steps, so this looks until nothing moves any more.
+  const look = () => js(`(({ top, bottom }) => [top - document.querySelector(".nuvigo-draft header").getBoundingClientRect().bottom, bottom, innerHeight].map(Math.round))(${input}.getBoundingClientRect())`);
+  const seen = ([top, bottom, height]) => top >= 0 && bottom <= height && height < high;
+  let [place, before] = [[], []];
+  for (const end = Date.now() + 15000; Date.now() < end && !(seen(place) && `${place}` === `${before}`); await sleep(700)) [place, before] = [await look(), place];
   picture("card-keyboard");
   const keyboard = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"));
   ok("anki: a tap on a text brings the keyboard", keyboard());
-  const place = await js(`(({ top, bottom }) => [top, bottom, innerHeight])(${input}.getBoundingClientRect())`);
-  ok("anki: over the keyboard, what is typed can be seen", place[0] >= 0 && place[1] <= place[2] && (await js(`document.activeElement === ${input}`)), place);
+  ok("anki: over the keyboard, what is typed can be seen", seen(place) && (await js(`document.activeElement === ${input}`)), [...place, high]);
   await js(`${input}.select(); 0`);
   adb("shell", "input", "keycombination", "113", "50"); // Ctrl+V
   await sleep(800);

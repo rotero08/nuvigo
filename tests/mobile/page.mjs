@@ -416,6 +416,19 @@ const parts = {
         await tap(window, `document.querySelectorAll(".nuvigo-draft li [data-do=off]")[1]`);
         await tap(window, `document.querySelector('.nuvigo-draft [data-field="Hint"]')`);
         await window.send("Input.insertText", { text: "a hint & more" });
+        // The keyboard comes up in steps, for a text in the middle and for the last one.
+        for (const [name, what] of [["a text", `[data-field="Hint"]`], ["the tag", "input"]]) {
+          await tap(window, `document.querySelector('.nuvigo-draft ${what}')`);
+          const [width, height] = SCREENS.portrait;
+          const size = (part) => window.send("Emulation.setDeviceMetricsOverride", { width, height: Math.round(height * part), deviceScaleFactor: 2, mobile: true, screenWidth: width, screenHeight: height });
+          for (const part of [0.95, 0.8, 0.6, 0.42]) await size(part), await sleep(60);
+          await sleep(200);
+          const place = await window.js(`(({ top, bottom }) => [top - document.querySelector(".nuvigo-draft header").getBoundingClientRect().bottom, bottom, innerHeight].map(Math.round))(document.querySelector('.nuvigo-draft ${what}').getBoundingClientRect())`);
+          ok(`${name} stays above the keyboard`, place[0] >= 0 && place[1] <= place[2], place);
+          await window.picture(`draft-keyboard-${what === "input" ? "tag" : "text"}`);
+          await size(1);
+          await sleep(100);
+        }
         await window.js(`document.querySelector(".nuvigo-draft input").value = "drama::Hana drama"; 0`);
         await window.js(`document.querySelector('.nuvigo-draft [data-field="Expression"]').textContent = ""; 0`);
         await tap(window, `document.querySelector(".nuvigo-draft [data-do=add]")`);

@@ -1,10 +1,11 @@
 // What the tests of the apps for Android share (tv.mjs here and tests/mobile/phone.mjs): the device behind `adb`, videos
 // with subtitles and a server for them, and the page of the study tools inside of the app.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createReadStream, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 export const LINES = ["食べられなかったので、お腹が空いた", "魔王を倒すまでは、国に帰れない", "涼宮さん、放課後ちょっといいかな"];
 export const ENGLISH = ["I could not eat, so I am hungry", "I cannot go home until I beat the demon king", "Do you have a moment after school?"];
@@ -14,6 +15,8 @@ const out = path.resolve("out");
 mkdirSync(out, { recursive: true });
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 120000 });
+/** For what takes seconds: the stand-ins are in this program, too, and go on answering. Nuvio gives a picture nine seconds. */
+export const adbMeanwhile = async (...args) => (await promisify(execFile)("adb", args, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 120000 })).stdout;
 export const picture = (name) => writeFileSync(path.join(out, `${name}.png`), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26, timeout: 60000 }));
 export const press = (key) => adb("shell", "input", "keyevent", `KEYCODE_${key}`);
 

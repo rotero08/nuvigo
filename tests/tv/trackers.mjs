@@ -1,6 +1,6 @@
 // NihongoTracker, AniList, Jiten and the two services that know which episode is which, for the checks. It keeps what
 // it gets. `node tests/tv/trackers.mjs` serves them by themselves and prints their address and the one of an addon, for
-// checks in Python.
+// checks in Python. While it is `still`, no large picture and no logo comes, and nobody hears why.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ export const KEY = "test-key-0001";
 export const TOKEN = "test-token-0001";
 
 export async function trackers() {
-  const own = { logs: new Map(), sent: [], list: {}, down: false, slow: 0, wrong: [], asked: [] };
+  const own = { logs: new Map(), sent: [], list: {}, down: false, slow: 0, still: false, wrong: [], asked: [] };
   const server = createServer(async (request, response) => {
     let text = "";
     for await (const piece of request) text += piece;
@@ -26,6 +26,7 @@ export async function trackers() {
     if (searchParams.get("from") !== "addon") own.asked.push(request.url); // the pictures of the addon are here, too
     if (pathname.startsWith("/cover/")) return response.writeHead(200, { "Content-Type": "image/png" }).end(cover(pathname.slice(7, -4)));
     const wide = pathname.startsWith("/pictures/") && picture(pathname.slice(9));
+    if (wide && own.still) return;
     if (wide) return response.writeHead(200, { "Content-Type": "image/png", "Access-Control-Allow-Origin": "*" }).end(wide);
     if (pathname === "/titles") return own.listDown ? say(503, {}) : say(200, titles(base));
     if (pathname.startsWith("/jiten/")) {

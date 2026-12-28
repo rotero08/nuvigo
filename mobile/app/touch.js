@@ -265,6 +265,18 @@
     };
   };
   study.addOpen = () => Boolean(form);
+
+  // Android's keyboard takes its room in steps, and the web view looks after the text only at the first one. So the line
+  // that is written in would end up behind the keyboard.
+  addEventListener("resize", () => {
+    const own = document.activeElement;
+    const page = own?.matches("input, [contenteditable]") && own.closest(".nuvigo-form");
+    if (!page) return;
+    const marked = own.isContentEditable && getSelection().rangeCount ? getSelection().getRangeAt(0).getClientRects()[0] : null;
+    const { top, bottom } = marked ?? own.getBoundingClientRect();
+    const [above, below] = ["scrollPaddingTop", "scrollPaddingBottom"].map((side) => parseFloat(getComputedStyle(page)[side]) || 20);
+    page.scrollTop += Math.max(0, bottom + below - innerHeight) || Math.min(0, top - above);
+  });
   study.closeCode = () => {};
 
   const { key } = globalThis.Nuvigo;

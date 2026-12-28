@@ -4,10 +4,25 @@ Date: Sun, 27 Dec 2026 21:17:47 -0500
 Subject: [PATCH] A title shows what it has at once
 
 ---
+ .../java/com/nuvio/tv/NuvioApplication.kt     |  3 ++-
  .../home/HomeViewModelPresentationPipeline.kt | 20 +++++++++++++------
  .../tv/ui/screens/home/ModernHomeContent.kt   |  3 ++-
- 2 files changed, 16 insertions(+), 7 deletions(-)
+ 3 files changed, 18 insertions(+), 8 deletions(-)
 
+diff --git a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt b/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
+index 05066d8..27aac91 100644
+--- a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
++++ b/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
+@@ -110,7 +110,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
+                 .socketFactory(NoDelaySocketFactory)
+                 .connectTimeout(4, TimeUnit.SECONDS)
+                 .readTimeout(5, TimeUnit.SECONDS)
+-                .callTimeout(8, TimeUnit.SECONDS)
++                // No callTimeout: Coil takes it for a request that was called off and says nothing, so a title waited
++                // for its logo for good and its name was not shown.
+                 .addInterceptor { chain ->
+                     try {
+                         chain.proceed(chain.request())
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
 index f5fbecc..4a674f0 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt

@@ -7,7 +7,7 @@
 import { addon } from "../tv/addon.mjs";
 import { JITEN_KEY } from "../tv/jiten.mjs";
 import { KEY, trackers } from "../tv/trackers.mjs";
-import { ENGLISH, LINES, adb, connectTo, finish, js, ok, picture, port, press, sleep, until } from "./device.mjs";
+import { ENGLISH, LINES, adb, adbMeanwhile, connectTo, finish, js, ok, picture, port, press, sleep, until } from "./device.mjs";
 
 const APP = "com.nuvigo.tv.debug";
 const ENTRY = `${APP}/com.nuvio.tv.nuvigo.StudyCheckActivity`;
@@ -80,15 +80,15 @@ async function two(kind) {
 }
 
 /** What Nuvio itself has on the screen. */
-function shown() {
-  adb("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
-  return [...adb("shell", "cat", "/sdcard/nuvigo.xml").matchAll(/ text="([^"]+)"/g)].map((m) => m[1]);
+async function shown() {
+  await adbMeanwhile("shell", "uiautomator", "dump", "/sdcard/nuvigo.xml");
+  return [...(await adbMeanwhile("shell", "cat", "/sdcard/nuvigo.xml")).matchAll(/ text="([^"]+)"/g)].map((m) => m[1]);
 }
 async function see(what, test, seconds = 20) {
   let texts = [];
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(400)) {
     try {
-      if (test((texts = shown()))) return ok(what, true);
+      if (test((texts = await shown()))) return ok(what, true);
     } catch {} // it cannot look while something moves
   }
   ok(what, false, texts);
@@ -150,6 +150,7 @@ async function home() {
   const BESIDE = /^\d\.\d (Beginner|Easy|Average|Hard|Expert) · \d+ %$/;
   const BELOW = /^(Beginner|Easy|Average|Hard|Expert) \d\.\d · \d+ %$/;
   const has = (texts, what) => texts.some((text) => (what.test ? what.test(text) : text === what));
+  const large = (texts) => texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten");
 
   const all = { adviceOn: true, homeStats: true, titleStats: true };
   const chosen = await set({ trackKey: KEY, jitenKey: JITEN_KEY, ...all });
@@ -157,18 +158,20 @@ async function home() {
   await open("MODERN");
   await see("home: Nuvio's own rows are there", (texts) => has(texts, /^Popular/), 60);
   await sleep(3000);
-  const without = shown();
+  const without = await shown();
   ok("home: with both accounts, but nothing switched on, there is nothing of ours", !has(without, /^Recommended/) && !has(without, /Level 45/) && !has(without, "Jiten"), without);
   ok("home: and nobody is asked", !services.asked.some((address) => /^\/(jiten|nihongotracker)/.test(address)), services.asked);
   picture("home-off");
 
-  // Somebody goes to the settings, switches it on and comes back.
+  // Somebody goes to the settings, switches it on and comes back. The large pictures do not come yet.
+  services.still = true;
   adb("shell", `am broadcast -a nuvigo.advice --es json '${chosen}'`);
   await sleep(4000);
   press("BACK");
   await see("home: who switches it on finds it when coming back, at the top", (texts) => has(texts, ROW) && has(texts, NUMBERS), 40);
-  await sleep(2500);
+  await see("home: a title whose logo does not come has its name in that place", (texts) => has(texts, /^What happens in (.+?)\./.exec(texts.find((t) => /^What happens in /.test(t)))[1]), 25);
   picture("home-back");
+  services.still = false;
 
   // With another setting there are the rows from before until there are new ones, and nobody waits for the services.
   await set({ ...all, adviceHarder: 1 });
@@ -180,18 +183,24 @@ async function home() {
     await see(`${name}: the numbers are next to its title`, (texts) => has(texts, NUMBERS));
     if (layout === "MODERN") await see(`${name}: and the second one is there, too`, (texts) => texts.indexOf(LEVEL) > texts.indexOf(ROW));
     // The posters of the first layout have no text below them, and those of the last one only their name.
-    if (layout === "CLASSIC") await see(`${name}: below the posters it says how hard they are, and how much of them is known`, (texts) => texts.filter((t) => BELOW.test(t)).length > 2, 30);
+    // Nuvio fills the large area of the last two from the first rows, so it has titles of ours.
+    if (layout !== "MODERN") await see(`${name}: the large title at the top says so`, large, 30);
     await sleep(2500);
     picture(`home-${layout.toLowerCase()}`);
+    if (layout === "CLASSIC") {
+      press("DPAD_DOWN");
+      await see(`${name}: below the posters it says how hard they are, and how much of them is known`, (texts) => texts.filter((t) => BELOW.test(t)).length > 2, 30);
+      await sleep(2500);
+      picture("home-classic-row");
+    }
     if (layout !== "MODERN") continue;
     services.slow = 0;
     // The large picture is the one of the title with the focus. Winter Swimmers is the first popular one.
     await see(`${name}: the first of them has the focus`, (texts) => has(texts, /^What happens in /) && !has(texts, "Winter Swimmers"), 30);
-    await see(`${name}: the large title says so next to the rating of IMDb`, (texts) => texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten"), 30);
+    await see(`${name}: the large title says so next to the rating of IMDb`, large, 30);
     picture("home-focus");
     // Longer than anybody waits: what the row has about a title is there all the same.
-    const text = () => shown().find((t) => /^What happens in /.test(t));
-    const first = text();
+    const first = (await shown()).find((t) => /^What happens in /.test(t));
     await fetch(`${source.address}/late/25000`);
     for (let i = 0; i < 2; i++) press("DPAD_RIGHT"), await sleep(400);
     await see(`${name}: no title of ours waits for a slow addon`, (texts) => texts.some((t) => /^What happens in /.test(t) && t !== first), 12);
@@ -201,7 +210,7 @@ async function home() {
     await see(`${name}: the first one is there again`, (texts) => texts.includes(first), 12);
     press("DPAD_CENTER");
     // It can be a film, and nothing here plays anything.
-    await see(`${name}: and so does the page of a title`, (texts) => (has(texts, "Part 1") || has(texts, "Playback unavailable")) && texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten"), 40);
+    await see(`${name}: and so does the page of a title`, (texts) => (has(texts, "Part 1") || has(texts, "Playback unavailable")) && large(texts), 40);
     await sleep(2500);
     picture("home-title");
     press("BACK");
