@@ -12,6 +12,7 @@ import com.nuvio.app.features.catalog.mergeCatalogItems
 import com.nuvio.app.features.home.HomeCatalogDefinition
 import com.nuvio.app.features.home.HomeCatalogParser
 import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildHomeCatalogDefinitions
 import kotlinx.coroutines.CancellationException
@@ -21,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -45,6 +47,9 @@ private const val AT_ONCE = 6
 
 /** How long the home waits for an addon that has never answered. Its row comes later. */
 private const val PATIENCE = 5_000L
+
+/** The start of the names of our own rows in the home. */
+private const val OURS = "server:nuvigo:"
 
 /** Later pages of a row have their start in the address, like /skip=100.json or &skip=100.json. */
 private val LATER = Regex("[/&]skip=\\d+(?=\\.json)")
@@ -86,6 +91,12 @@ internal class StudyStart(
                 while (true) some += changed.tryReceive().getOrNull() ?: break
                 val new = some.mapNotNull { row -> quietly { section(row) }?.let { row.cacheKey to it } }.toMap()
                 if (new.isNotEmpty()) launch { quietly { show(new) } }
+            }
+        }
+        scope.launch {
+            AddonRepository.uiState.collectLatest {
+                delay(500) // the home takes over what the addons have just said
+                quietly { choose(it.addons) }
             }
         }
     }
@@ -138,6 +149,25 @@ internal class StudyStart(
         val text = quietly { ask(url, row != null) }
         if (text == null || text == before.text) return@launch
         if (row == null) AddonRepository.refreshAddon(url) else if (before.text.isEmpty() || now() - before.at > SAME) changed.send(row)
+    }
+
+    /**
+     * The large pictures at the top come from two rows, the first two unless somebody chooses others. When their addon takes
+     * those away, as it does with rows for Christmas, Nuvio looks for no others, and the top of the home stays empty for good.
+     * Then the first two rows that are there follow them. Only this device keeps that choice, and it is in Nuvio's settings
+     * like any other.
+     */
+    private fun choose(addons: List<ManagedAddon>) {
+        val now = HomeCatalogSettingsRepository.snapshot()
+        val there = HomeCatalogSettingsRepository.uiState.value.items.filter { !it.isCollection && !it.key.startsWith(OURS) }
+        val chosen = now.preferences.filter { (key, row) -> row.heroSourceEnabled && !key.startsWith(OURS) }.keys
+        if (!now.heroEnabled || there.isEmpty() || chosen.isEmpty()) return
+        // A row that is not there may still come, as long as its addon has not said what it has. The same goes for a server at home.
+        val enabled = addons.filter { it.enabled }
+        val gone = { key: String -> !key.startsWith("server:") && (enabled.all { it.manifest != null } || enabled.any { key.startsWith("${it.manifest?.id}:") }) }
+        if (chosen.any { key -> there.any { it.key == key } || !gone(key) }) return
+        chosen.forEach { HomeCatalogSettingsRepository.setHeroSourceEnabled(it, false) }
+        there.sortedBy { !it.enabled }.take(HomeCatalogSettingsRepository.HERO_SOURCE_SELECTION_LIMIT).forEach { HomeCatalogSettingsRepository.setHeroSourceEnabled(it.key, true) }
     }
 
     // ---- Rows ----

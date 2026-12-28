@@ -5,12 +5,13 @@
     python3 tests/advice/check.py                          the newest Nuvio that the player check has downloaded
     python3 tests/advice/check.py --version 0.1.44-beta    another one of those
     python3 tests/advice/check.py --nuvio PATH             your own copy, as an unpacked folder
-    python3 tests/advice/check.py --only off rows          some of the checks: off, rows, moved, account, again, key, numbers, title, switches
+    python3 tests/advice/check.py --only off rows          some of the checks: off, rows, moved, account, again, gone, key, numbers, title, switches
 
 Nuvio runs without an account, with a home and a display of its own. Its addon, Jiten and NihongoTracker are made up,
 and served by tests/tv/trackers.mjs, which needs Node. Pictures and logs are in target/advice-check.
 """
 import argparse
+import gzip
 import importlib.util
 import json
 import os
@@ -151,9 +152,9 @@ def jiten(text=""):
     return None
 
 
-def ordered(*keys, **names):
-    """Settings of Nuvio for its home, with the rows in this order."""
-    items = [{"key": key, "customTitle": names.get(key.split(":")[-1], ""), "enabled": True, "heroSourceEnabled": "nuvigo" not in key, "order": order} for order, key in enumerate(keys)]
+def ordered(*keys, large=("popular", "new"), **names):
+    """Settings of Nuvio for its home, with the rows in this order. The pictures at the top come from the `large` ones."""
+    items = [{"key": key, "customTitle": names.get(key.split(":")[-1], ""), "enabled": True, "heroSourceEnabled": key.split(":")[-1] in large, "order": order} for order, key in enumerate(keys)]
     return {"nuvio_home_catalog_settings": "home_catalog_settings_1=" + json.dumps({"heroEnabled": True, "items": items})}
 
 
@@ -253,6 +254,35 @@ def again():
     shutil.rmtree(nuvio.mod / "cache/home", ignore_errors=True)
     start("again", KEYS + ROWS)
     check("without a copy the others are there", until(lambda: list(home()) == [ROW, LEVEL, "New"], 6), home)
+
+
+def gone():
+    """The addon takes the two rows away that the large pictures at the top come from, as after Christmas."""
+    tell = lambda what: urllib.request.urlopen(f"{site['addon']}/{what}", timeout=5)
+    large = lambda: [key.split(":")[-1] for key, row in sorted(home_settings().items(), key=lambda row: row[1]["order"]) if row["heroSourceEnabled"]]
+    tell("christmas/on")
+    start("gone")
+    check("the large pictures come from the first two rows", until(lambda: large() == ["christmas", "winter"] and nuvio.shows("View Details"), 10), large)
+    time.sleep(1)
+    nuvio.quit()
+    nuvio.close()
+    tell("christmas/off")
+    # What the addon has said is from some hours ago. Nobody asks again after a few minutes.
+    for file in (nuvio.mod / "cache/home").iterdir():
+        at, text = gzip.decompress(file.read_bytes()).decode().split("\n", 1)
+        file.write_bytes(gzip.compress(f"{int(at) - 5 * 3_600_000}\n{text}".encode()))
+    start("gone")
+    check("when those are gone, the first two that are there follow them", until(lambda: large() == ["popular", "new"], 15), large)
+    check("and the top of the home is not empty", until(lambda: list(home()) == [THEIRS, "New"] and nuvio.shows("View Details"), 5), seen)
+    picture("top")
+    nuvio.quit()
+    nuvio.close()
+    # Somebody chooses one of them, and later none.
+    for some in (["new"], []):
+        start(f"gone-{len(some)}", kept=ordered(POPULAR, NEW, large=some))
+        time.sleep(3)
+        check(f"a choice of {len(some)} stays as it is", large() == some, large)
+        nuvio.close()
 
 
 def key():
@@ -374,7 +404,7 @@ def switches():
     check("and the rows of the addon are as before", has(THEIRS, "New"), rows)
 
 
-ALL = {"off": off, "rows": recommended, "moved": moved, "account": account, "again": again, "key": key, "numbers": numbers, "title": title, "switches": switches}
+ALL = {"off": off, "rows": recommended, "moved": moved, "account": account, "again": again, "gone": gone, "key": key, "numbers": numbers, "title": title, "switches": switches}
 
 
 def main():
