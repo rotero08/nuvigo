@@ -58,7 +58,7 @@ pub fn own_place() -> Option<String> {
     std::env::var("STUDY_TOOLS_TRACKERS").ok().filter(|_| cfg!(debug_assertions))
 }
 
-/// The address of a service.
+/// The address of a service. advice.js knows those that only it needs.
 pub fn place(service: &str) -> String {
     if let Some(own) = own_place() {
         return format!("{own}/{service}");
@@ -67,10 +67,8 @@ pub fn place(service: &str) -> String {
         "nihongotracker" => "https://nihongotracker.app/api",
         "anilist" => "https://graphql.anilist.co",
         "arm" => "https://arm.haglund.dev/api/v2",
-        "jiten" => "https://api.jiten.moe/api",
-        // A list of all titles that Jiten has, which GitHub makes anew every few days (titles/build.py).
-        "titles" => "https://github.com/delfostdev/nuvigo/releases/download/titles/titles.json",
-        _ => "https://api.ani.zip",
+        "anizip" => "https://api.ani.zip",
+        _ => unreachable!("{service} has no address"),
     }
     .into()
 }

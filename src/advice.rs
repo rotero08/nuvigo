@@ -9,7 +9,7 @@
 use crate::app::App;
 use crate::config::{AdviceDifficulty, AdviceFrom, AdviceLevel, Config};
 use crate::dict::language::Language;
-use crate::tracking::services::place;
+use crate::tracking::services::own_place;
 use anyhow::{Result, anyhow};
 use futures_util::{StreamExt, stream};
 use rquickjs::{CatchResultExt, Context, Function, Promise, Runtime};
@@ -96,8 +96,11 @@ fn own(config: &Config) -> Value {
     let japanese = config.search.language == Language::Japanese;
     let (r, home, titles) = (&config.recommendations, &config.stats.home, &config.stats.titles);
     let chosen = |all: &[(bool, &str)]| all.iter().filter(|one| one.0).map(|one| one.1.to_string()).collect::<Vec<_>>();
+    // The script has the addresses, for all versions. Development builds can use stand-ins.
+    let stand_ins = |own: String| ["jiten", "nihongotracker", "titles", "pictures"].map(|name| (name.to_string(), format!("{own}/{name}").into()));
+    let places: serde_json::Map<_, _> = own_place().into_iter().flat_map(stand_ins).collect();
     json!({
-        "places": {"jiten": place("jiten"), "nihongotracker": place("nihongotracker"), "titles": place("titles"), "pictures": place("pictures")},
+        "places": places,
         "keys": {"jiten": config.jiten.key.trim(), "nihongotracker": config.tracking.nihongotracker.key.trim()},
         "rows": {
             "on": japanese && r.enabled,
@@ -175,6 +178,11 @@ fn file(app: &App, name: &str) -> PathBuf {
     app.paths.data.join("advice").join(format!("{name}.json"))
 }
 
+/// The rows that 0.8.1 has kept lead to large pictures at a place that has none.
+fn kept(app: &App, name: &str) -> String {
+    std::fs::read_to_string(file(app, name)).ok().filter(|text| !text.contains("https://api.ani.zip/")).unwrap_or_default()
+}
+
 fn keep(app: &App, name: &str, text: &str) {
     let file = file(app, name);
     let _ = std::fs::create_dir_all(file.parent().unwrap_or(&app.paths.data));
@@ -194,7 +202,7 @@ fn run(app: &Arc<App>, question: &str, news: impl Fn(&str, &str) + 'static) -> R
         let work = || {
             let (asks, reads, writes) = (app.clone(), app.clone(), app.clone());
             js.globals().set("ask", Function::new(js.clone(), move |all: String| ask_services(&asks, &all))?)?;
-            js.globals().set("kept", Function::new(js.clone(), move |name: String| std::fs::read_to_string(file(&reads, &name)).unwrap_or_default())?)?;
+            js.globals().set("kept", Function::new(js.clone(), move |name: String| kept(&reads, &name))?)?;
             js.globals().set("keep", Function::new(js.clone(), move |name: String, text: String| {
                 keep(&writes, &name, &text);
                 news(&name, &text);
@@ -568,6 +576,8 @@ mod tests {
         assert_eq!(own["rows"], json!({"on": true, "show": ["both", "level"], "level": 3, "harder": -1, "from": "jiten", "kinds": ["anime", "film"]}));
         assert_eq!(own["numbers"]["show"], json!(["level", "streak", "week", "total"]));
         assert_eq!(own["title"], json!({"on": false, "show": ["difficulty", "known"], "posters": true}));
+        // An address that is not its own would be a second one to look after.
+        assert_eq!(own["places"], json!({}));
     }
 
     #[test]
@@ -576,7 +586,7 @@ mod tests {
         let paths = crate::paths::Paths { config: folder.clone(), data: folder.clone(), cache: folder.clone(), run: folder.clone() };
         let app = App::new(paths, "http://127.0.0.1:1/x".into(), crate::nuvio::Nuvio::for_tests(crate::nuvio::Version::released("0.1.45")));
         let mut own = own(&parse("[recommendations]\nenabled = true\n[recommendations.rows]\nboth = false\neasy = true").unwrap().config);
-        own["places"] = json!({"jiten": "http://127.0.0.1:9/a", "nihongotracker": "http://127.0.0.1:9/b", "titles": "http://127.0.0.1:9/c", "pictures": "http://127.0.0.1:9/d"});
+        own["places"] = json!({"jiten": "http://127.0.0.1:9/a", "nihongotracker": "http://127.0.0.1:9/b", "titles": "http://127.0.0.1:9/c"});
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let rows = |fresh: bool| json!({"do": "rows", "own": own, "seen": [], "fresh": fresh});
         runtime.block_on(async {
@@ -589,12 +599,20 @@ mod tests {
             let all = |what: &dyn Fn(u32) -> String| (1..=40).map(what).collect::<Vec<_>>().join(",");
             let same = |value: &'static str| all(&move |_| value.to_string());
             keep(&app, "list", &format!(
-                r#"{{"made":"today","deck":[{}],"kind":[{one}],"film":[{zero}],"hard":[{}],"words":[{one}],"speed":[{zero}],"year":[{zero}],"rating":[{one}],"lists":[{one}],"imdb":[{}],"tmdb":[{zero}],"anilist":[{zero}],"mal":[{zero}],"kitsu":[{zero}],"anidb":[{zero}],"names":[{}],"cover":[{none}],"later":[{zero}]}}"#,
-                all(&|i| i.to_string()), all(&deck), all(&|i| (1000 + i).to_string()), all(&|i| format!(r#""Title {i}""#)), one = same("1"), zero = same("0"), none = same(r#""""#),
+                r#"{{"made":"today","deck":[{}],"kind":[{one}],"film":[{zero}],"hard":[{}],"words":[{one}],"speed":[{zero}],"year":[{zero}],"rating":[{one}],"lists":[{one}],"imdb":[{}],"tmdb":[{zero}],"anilist":[{zero}],"mal":[{zero}],"kitsu":[{zero}],"anidb":[{zero}],"names":[{}],"cover":[{none}],"later":[{zero}],"art":[{both}]}}"#,
+                all(&|i| i.to_string()), all(&deck), all(&|i| (1000 + i).to_string()), all(&|i| format!(r#""Title {i}""#)), one = same("1"), zero = same("0"), both = same("3"), none = same(r#""""#),
             ));
             let (told, heard) = std::sync::mpsc::channel();
             let said = listen(&app, &rows(true), move |name, _| drop(told.send(name.to_string()))).await;
             assert_eq!(said["rows"][1]["metas"].as_array().unwrap().len(), 8);
+            // Each brings its large picture and its logo along, from where titles/build.py has found them.
+            let first = &said["rows"][1]["metas"][0];
+            let at = |what: &str| json!(format!("https://images.metahub.space/{what}/medium/{}/img", first["id"].as_str().unwrap()));
+            assert_eq!([&first["background"], &first["logo"]], [&at("background"), &at("logo")]);
+            // What 0.8.1 has kept is made anew.
+            let row = std::fs::read_to_string(file(&app, "row.easy")).unwrap();
+            keep(&app, "row.easy", &row.replace("images.metahub.space", "api.ani.zip"));
+            assert_eq!(answer(&app, &rows(false)).await["rows"][1]["metas"][0]["background"], at("background"));
             assert!(heard.try_iter().any(|name| name == "row.easy"));
         });
         let _ = std::fs::remove_dir_all(folder);
