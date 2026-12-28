@@ -233,7 +233,7 @@ agent/build.sh && cargo build --release
 - JMdict and KANJIDIC are from the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html), packaged by [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
 - The free dictionaries for the other languages are from [Wiktionary](https://www.wiktionary.org), packaged by [wiktionary-to-yomitan](https://github.com/yomidevs/wiktionary-to-yomitan), and for Chinese from [CC-CEDICT](https://cc-cedict.org), packaged by [cc-cedict-yomitan](https://github.com/MarvNC/cc-cedict-yomitan). Both are [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
 - Recordings of words come from [Tofugu's collection for WaniKani](https://github.com/tofugu/japanese-vocabulary-pronunciation-audio) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the volunteers of [Wikimedia Commons](https://commons.wikimedia.org), and JapanesePod101.
-- What Nuvigo says about the Japanese of a title comes from [Jiten](https://jiten.moe) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). [arm](https://github.com/BeeeQueue/arm-server) knows which numbers an anime has on other sites.
+- What Nuvigo says about the Japanese of a title comes from [Jiten](https://jiten.moe) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). [arm](https://github.com/BeeeQueue/arm-server) knows which numbers an anime has on other sites. The large pictures of recommended titles are the ones that Stremio shows, from metahub.space.
 - The pictures and the video show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 Nuvigo is a project of its own, not affiliated with Nuvio. [GPL-3.0-or-later](LICENSE).

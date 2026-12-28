@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 04:14:11 -0500
-Subject: [PATCH 1/8] Launcher links, original language and embedded ASS
+Subject: [PATCH 01/10] Launcher links, original language and embedded ASS
  subtitles
 
 ---
@@ -345,10 +345,10 @@ index 05f0e17..f9d60e7 100644
          tmdbMeta?.original_language,
          meta?.language
 diff --git a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
-index cfd3cdb..7e2e98a 100644
+index d3a4dab..334d117 100644
 --- a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
 +++ b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
-@@ -26,6 +26,8 @@ export function createPlayerScreenMethods51() {
+@@ -27,6 +27,8 @@ export function createPlayerScreenMethods51() {
        }
  
        const values = [

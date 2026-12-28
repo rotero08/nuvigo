@@ -189,6 +189,16 @@ async function home() {
     await see(`${name}: the first of them has the focus`, (texts) => has(texts, /^What happens in /) && !has(texts, "Winter Swimmers"), 30);
     await see(`${name}: the large title says so next to the rating of IMDb`, (texts) => texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten"), 30);
     picture("home-focus");
+    // Longer than anybody waits: what the row has about a title is there all the same.
+    const text = () => shown().find((t) => /^What happens in /.test(t));
+    const first = text();
+    await fetch(`${source.address}/late/25000`);
+    for (let i = 0; i < 2; i++) press("DPAD_RIGHT"), await sleep(400);
+    await see(`${name}: no title of ours waits for a slow addon`, (texts) => texts.some((t) => /^What happens in /.test(t) && t !== first), 12);
+    picture("home-slow");
+    await fetch(`${source.address}/late/0`);
+    for (let i = 0; i < 2; i++) press("DPAD_LEFT"), await sleep(400);
+    await see(`${name}: the first one is there again`, (texts) => texts.includes(first), 12);
     press("DPAD_CENTER");
     // It can be a film, and nothing here plays anything.
     await see(`${name}: and so does the page of a title`, (texts) => (has(texts, "Part 1") || has(texts, "Playback unavailable")) && texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten"), 40);

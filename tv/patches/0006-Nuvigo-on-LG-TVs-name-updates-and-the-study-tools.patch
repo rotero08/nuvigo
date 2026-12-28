@@ -1,22 +1,22 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 06:02:56 -0500
-Subject: [PATCH 6/8] Nuvigo on LG TVs: name, updates and the study tools
+Subject: [PATCH 06/10] Nuvigo on LG TVs: name, updates and the study tools
 
 ---
  js/core/update/appUpdateService.js              | 2 +-
- js/core/update/homebrewUpdateInstaller.test.mjs | 4 ++--
+ js/core/update/homebrewUpdateInstaller.test.mjs | 8 ++++----
  scripts/package-webos.mjs                       | 9 ++++++++-
  scripts/test-webos-app-updater.mjs              | 4 ++--
  scripts/webosUiPlaneCss.mjs                     | 1 +
  services/webos/src/appUpdateInstaller.js        | 2 +-
- 6 files changed, 15 insertions(+), 7 deletions(-)
+ 6 files changed, 17 insertions(+), 9 deletions(-)
 
 diff --git a/js/core/update/appUpdateService.js b/js/core/update/appUpdateService.js
-index b72b71e..ace9bad 100644
+index dbca5cf..3f400c5 100644
 --- a/js/core/update/appUpdateService.js
 +++ b/js/core/update/appUpdateService.js
-@@ -76,7 +76,7 @@ function findWebosPackage(release, tag, prefix) {
+@@ -78,7 +78,7 @@ function findWebosPackage(release, tag, prefix) {
    const asset = assets.find((item) => names.has(item?.name));
    const url = String(asset?.browser_download_url || "");
    const digest = String(asset?.digest || "").match(/^sha256:([0-9a-f]{64})$/i);
@@ -26,7 +26,7 @@ index b72b71e..ace9bad 100644
    }
    return { url, sha256: digest[1].toLowerCase() };
 diff --git a/js/core/update/homebrewUpdateInstaller.test.mjs b/js/core/update/homebrewUpdateInstaller.test.mjs
-index b23696f..c8fbcc7 100644
+index 4d03f49..4580b89 100644
 --- a/js/core/update/homebrewUpdateInstaller.test.mjs
 +++ b/js/core/update/homebrewUpdateInstaller.test.mjs
 @@ -13,7 +13,7 @@ const rooted = async () => ({ root: true });
@@ -39,7 +39,7 @@ index b23696f..c8fbcc7 100644
    };
    const parse = (patch, tag = "v1.5.4") =>
 @@ -30,7 +30,7 @@ test("the package needs the exact asset, a checksum and an official URL", () =>
- test("a 1280x720 graphics plane takes the Full HD package when the release has one", () => {
+ test("a 1280x720 graphics plane takes only the Full HD package", () => {
    const asset = (name) => ({
      name,
 -    browser_download_url: `https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.9.0/${name}`,
@@ -47,11 +47,29 @@ index b23696f..c8fbcc7 100644
      digest: `sha256:${HASH}`
    });
    const uhd = asset("NuvioTV-webOS-1.9.0.ipk");
+@@ -49,7 +49,7 @@ test("a 1280x720 graphics plane takes only the Full HD package", () => {
+ test("webOS announces a release only once the package for this TV is uploaded", async () => {
+   const asset = (name) => ({
+     name,
+-    browser_download_url: `https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.9.0/${name}`,
++    browser_download_url: `https://github.com/delfostdev/nuvigo/releases/download/tv/${name}`,
+     digest: `sha256:${HASH}`
+   });
+   const uhd = asset("NuvioTV-webOS-1.9.0.ipk");
+@@ -140,7 +140,7 @@ test("the packaged resolution wins over viewport measurements during updates", (
+     const name = `NuvioTV-webOS-${suffix}1.9.0.ipk`;
+     return {
+       name,
+-      browser_download_url: `https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.9.0/${name}`,
++      browser_download_url: `https://github.com/delfostdev/nuvigo/releases/download/tv/${name}`,
+       digest: `sha256:${HASH}`
+     };
+   });
 diff --git a/scripts/package-webos.mjs b/scripts/package-webos.mjs
-index 9e713bd..bafc76b 100644
+index 6afc788..311a2ce 100644
 --- a/scripts/package-webos.mjs
 +++ b/scripts/package-webos.mjs
-@@ -19,7 +19,7 @@ const appStageDir = path.join(stagingDir, "app");
+@@ -24,7 +24,7 @@ const appStageDir = path.join(stagingDir, "app");
  const serviceStageDir = path.join(stagingDir, "space.nuvio.webos.service");
  const pluginServiceStageDir = path.join(stagingDir, "space.nuvio.webos.plugin.service");
  
@@ -60,7 +78,7 @@ index 9e713bd..bafc76b 100644
  // LG recommends uploading two packages: 1920x1080 for UHD models and 1280x720
  // for Full HD models, whose graphics canvas stops at 1280x720.
  const DEFAULT_RESOLUTION = "1920x1080";
-@@ -178,6 +178,7 @@ function buildWebOsIndexHtml({ webOsScriptPath = "" } = {}) {
+@@ -183,6 +183,7 @@ function buildWebOsIndexHtml({ resolution, webOsScriptPath = "" } = {}) {
    <script>
      ${buildWebOsUiPlaneBootScript()}
    </script>
@@ -68,10 +86,10 @@ index 9e713bd..bafc76b 100644
  </head>
  <body>
    <script src="boot-guard.js"></script>
-@@ -198,6 +199,12 @@ ${webOsScriptTag}  <script>
- async function stageApp(resolution) {
-   const { version } = await readAppMetadata();
+@@ -205,6 +206,12 @@ async function stageApp(resolution) {
    await cp(distDir, appStageDir, { recursive: true });
+   // libass is only used on Samsung TVs so far.
+   await rm(path.join(appStageDir, "assets", "libs", "jassub"), { recursive: true });
 +  await cp(path.join(rootDir, "study"), path.join(appStageDir, "study"), { recursive: true });
 +  await writeFile(
 +    path.join(appStageDir, "study", "study-plane.css"),
@@ -115,7 +133,7 @@ index 1bc1d03..adecd63 100644
      })();`;
  }
 diff --git a/services/webos/src/appUpdateInstaller.js b/services/webos/src/appUpdateInstaller.js
-index c779630..c35ff6c 100644
+index 4cb29ec..17cf937 100644
 --- a/services/webos/src/appUpdateInstaller.js
 +++ b/services/webos/src/appUpdateInstaller.js
 @@ -35,7 +35,7 @@ function isValidReleaseUrl(value) {

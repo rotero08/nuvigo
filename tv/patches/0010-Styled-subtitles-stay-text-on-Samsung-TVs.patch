@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:15:26 -0500
+Subject: [PATCH 10/10] Styled subtitles stay text on Samsung TVs
+
+Nuvio paints them with libass there, which looks better, but no word of a picture can be opened, and nothing knows where its lines are.
+---
+ .../playerScreenMethods-43-get-ass-subtitle-container.js       | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js b/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js
+index 1257c61..00fc2e3 100644
+--- a/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js
++++ b/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js
+@@ -71,6 +71,9 @@ export function createPlayerScreenMethods43() {
+     },
+     /** JASSUB (libass) draws on Samsung TVs that can run it, unless it had to give this selection up. */
+     shouldTryJassub(selectionToken) {
++      // It paints a picture. The study tools open the words of a line, hide it, and put the second subtitle next to it,
++      // and for all of that it has to be text.
++      if (globalThis.NuvigoTV) return false;
+       return Boolean(Environment.isTizen?.()) && isJassubSupported() && this.assJsSelectionToken !== selectionToken;
+     },
+     /** The fonts of the video file. As on Android TV, subtitles from another source get them too. */

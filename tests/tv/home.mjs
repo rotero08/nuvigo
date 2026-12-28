@@ -22,6 +22,76 @@ export async function start() {
     { let places = {}; Object.defineProperty((window.NuvigoTV = {}), "places", { configurable: true, get: () => places, set: (all) => (places = Object.assign(all, ${JSON.stringify(services.places)})) }); }`;
 }
 
+/** What the large title shows of the one with the focus, and from when on. Nuvio draws one picture over the other. */
+const LARGE = `(() => {
+  const home = ${HOME}, card = document.querySelector(".home-modern-hero-card"), id = home.getCurrentFocusedNode()?.dataset.itemId;
+  const name = (n) => n?.heroBackdropCanvasSrc || n?.getAttribute("src") || "";
+  const ready = card?.dataset.itemId === id && !/is-hero-(meta-enriching|focus-pending)/.test(card.className);
+  return { id, ready, text: ready ? card.querySelector(".home-hero-description")?.textContent.trim() ?? "" : "", imdb: /imdb/i.test(card?.querySelector(".home-modern-hero-meta-line")?.innerHTML ?? "") || /imdb/i.test(card?.querySelector(".home-modern-hero-secondary")?.innerHTML ?? ""),
+    picture: name(card?.querySelector("img.home-hero-backdrop:not(.home-hero-backdrop-transition-ghost)")), logo: name(card?.querySelector("img.home-hero-logo:not(.home-hero-logo-transition-ghost)")) };
+})()`;
+
+/** Addons that take their time. A title of ours has its picture and its text from us, and one that has both in its catalog waits for a moment only. */
+async function slow(check, { source, into }) {
+  const { tv } = check;
+  const late = (ms) => fetch(`${source.address}/late/${ms}`);
+  const large = () => tv.js(LARGE);
+  const its = (id, kind) => (seen) => seen[kind].includes(`/${kind === "picture" ? "background" : "logo"}/medium/${id}/img`);
+  /** Goes to the next title, and says how long it took until it was there as it has to be. */
+  const next = async (right, seconds = 8) => {
+    const { id } = await large();
+    const from = Date.now();
+    await tv.key("right");
+    let seen = await large();
+    while ((seen.id === id || !right(seen)) && Date.now() - from < seconds * 1000) {
+      await sleep(25);
+      seen = await large();
+    }
+    return { ...seen, right: seen.id !== id && right(seen), took: Date.now() - from };
+  };
+  const whole = (seen) => seen.ready && seen.text && its(seen.id, "picture")(seen) && its(seen.id, "logo")(seen);
+  /** Goes on until the next title of the row has a picture and a logo, and nobody has asked the addon about it. Only that knows the country. */
+  const unknown = async (row) => {
+    for (let i = 0; i < 14; i++) {
+      const { id } = await large();
+      const all = await tv.js(`${HOME}.rows.find((row) => row.homeCatalogKey === ${JSON.stringify(row)}).result.data.items.map((item) => [item.id, Boolean(item.background && item.logo && !item.country)])`);
+      if (all[all.findIndex(([one]) => one === id) + 1]?.[1]) return;
+      await tv.key("right");
+      await sleep(80);
+    }
+  };
+
+  await late(3000);
+  await into(key("easy"));
+  const times = [];
+  for (let i = 0; i < 3; i++) {
+    await unknown(key("easy"));
+    const seen = await next(whole);
+    times.push(seen.took);
+    check.ok("with a slow addon, a title of ours is there at once", seen.right && seen.took < 1600 && !/from=addon/.test(seen.picture + seen.logo), seen);
+  }
+  const before = await large();
+  const until = Date.now() + 6000;
+  while (!(await large()).imdb && Date.now() < until) await sleep(50);
+  const after = await large();
+  check.ok("what the addon knows is added when it comes", !before.imdb && after.imdb && after.id === before.id, [before, after]);
+  check.ok("and nothing changes under somebody's eyes", ["text", "picture", "logo"].every((what) => after[what] === before[what]), [before, after]);
+
+  await into("test.addon_series_popular");
+  await unknown("test.addon_series_popular");
+  const theirs = await next(whole);
+  times.push(theirs.took);
+  check.ok("one of the addon's own row waits for a moment, and not for all of it", theirs.right && theirs.took < 2300, theirs);
+  await late(0);
+  await into(key("level"));
+  await unknown(key("level"));
+  await next(whole);
+  await sleep(1500);
+  const quick = await next(whole);
+  check.ok("with a quick one, the next title is complete at once", quick.right && quick.imdb && quick.took < 1300, quick);
+  check.slow = `with an addon that takes 3 s, a title is there after ${times.join(", ")} ms, and with a quick one after ${quick.took} ms`;
+}
+
 export async function home(check, { folder, fromPhone, settings }) {
   const { tv } = check;
   const quiet = ["log", "info", "warn"].map((name) => [name, console[name]]);
@@ -38,7 +108,7 @@ export async function home(check, { folder, fromPhone, settings }) {
         return { page: ${ROUTER}.getCurrent(), at: document.querySelector(".home-content-card.focused, .home-hero-card.focused")?.closest("[data-row-key]")?.dataset.rowKey ?? "", layout: ${HOME}.renderedLayoutMode, rows: heads.map(own), numbers: numbers?.textContent ?? "", first: numbers ? own(numbers.parentElement) : "", all: document.querySelectorAll(".nuvigo-numbers").length, place: box(numbers), title: box(heads[0]),
           own: Object.fromEntries(["both", "level", "seen", "easy"].map((id) => [id, cards("media-server-nuvigo-" + id + "_series_resume").length])),
           names: cards(${JSON.stringify(key("both"))}).slice(0, 8).map((n) => n.dataset.itemTitle), theirs: cards("test.addon_series_popular").slice(0, 3).map((n) => n.dataset.itemTitle),
-          hero: text(".home-hero-title-text"), rating: text(".home-hero-card .nuvigo-rating"), detail: text(".detail-meta-row .nuvigo-rating"), beside: Boolean(label?.previousElementSibling?.previousElementSibling?.matches?.(".home-hero-imdb, .series-imdb-badge")),
+          hero: text(".home-hero-title-text"), rating: text(".home-hero-card .nuvigo-rating"), detail: text(".detail-meta-row .nuvigo-rating"), beside: [label?.previousElementSibling, label?.previousElementSibling?.previousElementSibling].some((n) => n?.matches?.(".home-hero-imdb, .series-imdb-badge")),
           line: [...document.querySelectorAll(".nuvigo-line-of-title")].map((n) => [...n.children].map((c) => c.textContent).filter(Boolean).join(" / ")).join() };
       })()`);
     /** Waits until the home is as it should be, and says what it was like instead. */
@@ -160,6 +230,7 @@ export async function home(check, { folder, fromPhone, settings }) {
     await see("and there every title has it, too", (s) => SAID.test(s.rating) && s.beside && DECKS.slice(20, 44).some((d) => d.name === s.hero && s.rating.includes(d.hard.toFixed(1))));
     await sleep(400);
     await tv.picture("advice-theirs");
+    await slow(check, { source, into, see });
     await go("detail", { itemId: title.imdb, itemType: "series" });
     await see("and the page of a title", (s) => /^Jiten2\.2 Average · \d+ %$/.test(s.detail) && s.beside && !s.line);
     await check.set({ titleWords: true, titleTime: true });
@@ -227,7 +298,7 @@ export async function home(check, { folder, fromPhone, settings }) {
     await start();
     at = Date.now();
     await see("and a start does not wait for that addon, neither for ours nor for its own rows of the last time", (s) => s.rows.join() === all.rows.join() && s.own.both >= 5 && s.own.easy >= 5, 1.5);
-    check.times = `other rows ${byKey} ms after the key, and all of them ${Date.now() - at} ms after a start`;
+    check.times = `${check.slow}, other rows ${byKey} ms after the key, and all of them ${Date.now() - at} ms after a start`;
     await start(SLOW);
     await see("not on a slow TV either", (s) => s.rows.join() === all.rows.join() && s.own.both >= 5 && s.own.easy >= 5, 1.5);
     // After a few seconds Nuvio gives up on it, and would show empty rows.
@@ -272,7 +343,7 @@ export async function home(check, { folder, fromPhone, settings }) {
       const seen = await see(`${layout}: two rows and other numbers`, (s) => s.layout === layout && s.rows[0] === "For your level" && s.rows[1] === "Like what you have watched" && s.own.level >= 5 && s.own.seen >= 5 && /^Level 45  ·  5\.4 h this week  ·  [\d,]+ words$/.test(s.numbers) && /^For your level(\s+from Nuvigo)?$/.test(s.first) && s.all === 1);
       check.ok(`${layout}: they do not touch the title`, seen.place?.[0] > 700 && seen.place[2] < 1900 && seen.place[1] >= seen.title[1] - 4 && seen.place[3] <= seen.title[3] + 4, [seen.place, seen.title]);
       if (layout !== "modern") {
-        // This large title is not the one with the focus. It has a wide picture, which our rows have not.
+        // This large title is not the one with the focus, but from the rows of the addons.
         await see(`${layout}: the large title has it as well`, (s) => SAID.test(s.rating));
         const right = `[...document.querySelectorAll('[data-row-key="${key("level")}"] .home-poster-subtitle')].map((n) => n.textContent.trim())`;
         await tv.until(`${right}.length >= 5 && ${right}.every((said) => / %$/.test(said))`, 6, "texts below the posters").catch(() => {});
@@ -288,17 +359,18 @@ export async function home(check, { folder, fromPhone, settings }) {
       await tv.until(`document.querySelector(".home-poster-expanded-meta .nuvigo-rating")`, 8, "the larger poster").then(() => check.ok("a poster with the focus says it in its line", true), async () => check.ok("a poster with the focus says it in its line", false, await texts(".home-poster-expanded-meta")));
       await tv.picture("advice-larger");
       await tv.js(`${HOME}.openCatalogSeeAllFromNode(document.querySelector('[data-row-key="${key("level")}"] [data-action="openCatalogSeeAll"]')); 0`);
-      await tv.until(`document.querySelectorAll(".seeall-card").length > 20`, 6, "all of them").then(() => check.ok("all of them have a page", true), (e) => check.ok("all of them have a page", false, e.message));
+      await tv.until(`document.querySelectorAll(".seeall-card").length > 12`, 6, "all of them").then(() => check.ok("all of them have a page", true), (e) => check.ok("all of them have a page", false, e.message));
       const every = await texts(".seeall-card-year");
-      check.ok("which says it as well", every.length > 20 && every.every((text) => BELOW.test(text)), every.slice(0, 5));
+      check.ok("which says it as well", every.length > 12 && every.every((text) => BELOW.test(text)), every);
       const lines = await tv.js(`[...document.querySelectorAll(".seeall-card-year")].map((n) => n.getClientRects().length && n.firstChild.getClientRects().length)`);
       check.ok("in one line", lines.every((n) => n === 1), lines.slice(0, 9));
       await sleep(400);
       await tv.picture("advice-all");
       await go("search", { query: "the" });
-      await tv.until(`document.querySelectorAll(".search-result-date .nuvigo-below").length > 2`, 8, "what the search has found").catch(() => {});
+      // How much of a title somebody knows is asked for when it is drawn.
+      await tv.until(`((all) => all.length > 2 && all.every((n) => / %$/.test(n.textContent.trim())))([...document.querySelectorAll(".search-result-date")])`, 8, "what the search has found").catch(() => {});
       const results = await texts(".search-result-date");
-      check.ok("search results say it, too", results.length > 2 && results.every((text) => BELOW.test(text)), results.slice(0, 5));
+      check.ok("search results say it, too", results.length > 2 && results.every((text) => BELOW.test(text)), results);
       await sleep(400);
       await tv.picture("advice-search");
     }

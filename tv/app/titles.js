@@ -58,6 +58,12 @@
       return its && node("nuvigo-below", its, shows.difficulty ? `${its.level} ${its.number}` : "");
     });
 
+  /** The same as a line of its own, for the pages where Nuvio has nothing below the name. */
+  study.lineBelow = (item) => {
+    const said = study.below(item);
+    return said && `<div class="seeall-card-year" dir="ltr">${said}</div>`;
+  };
+
   // ---- How much somebody knows ----
 
   function want(deck) {

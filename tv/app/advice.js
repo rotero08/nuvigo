@@ -39,18 +39,20 @@
   "use strict";
   const HOUR = 3600000;
   const DAY = 24 * HOUR;
-  const PLACES = { jiten: "https://api.jiten.moe/api", nihongotracker: "https://nihongotracker.app/api", titles: "https://github.com/delfostdev/nuvigo/releases/download/titles/titles.json" };
+  const PLACES = { jiten: "https://api.jiten.moe/api", nihongotracker: "https://nihongotracker.app/api", titles: "https://github.com/delfostdev/nuvigo/releases/download/titles/titles.json", pictures: "https://images.metahub.space" };
   const NAMES = { jiten: "Jiten", nihongotracker: "NihongoTracker" };
   const LEVELS = ["Beginner", "Easy", "Average", "Hard", "Expert"];
   const BY_LEVEL = LEVELS.map((name) => name.toLowerCase());
   const ROWS = { both: "Recommended for you", level: "For your level", seen: "Like what you have watched", ...Object.fromEntries(LEVELS.map((name) => [name.toLowerCase(), `${name} Japanese`])) };
+  const ORDER = Object.keys(ROWS);
   const KINDS = { anime: 1, drama: 2, film: 3 }; // Jiten's numbers for them. A film that is an anime is an anime there
   const DROPPED = 4; // in somebody's list there
   const PLANNED = 1;
   const SIZE = { both: 100 }; // titles in a row
   const USUAL_SIZE = 60;
-  const AHEAD = 20; // that many titles of the first row are not at the beginning of the next ones
+  const AHEAD = 20; // that many titles at the beginning of a row are not at the beginning of the next ones
   const CHOICE = 300; // titles that a row is made of, as some of them are left out
+  const ASKED = 200; // titles that Jiten is asked about for a level
   const SEEDS = 5; // titles whose likes are recommended
   const ENOUGH_WORDS = 300; // with fewer known words, Jiten cannot say much about what somebody understands
   const PATIENCE = 60000; // after trouble with a service, until it is asked again
@@ -143,7 +145,7 @@
     const at = (i) => ({
       i, deck: all.deck[i], kind: all.kind[i], film: Boolean(all.film[i]), hard: all.hard[i] / 100, words: all.words[i], speed: all.speed[i], year: all.year[i], later: all.later[i],
       name: all.names[i].split("\n")[0], id: all.imdb[i] ? `tt${String(all.imdb[i]).padStart(7, "0")}` : all.tmdb[i] ? `tmdb:${all.tmdb[i]}` : "",
-      cover: all.cover[i] || `https://cdn.jiten.moe/${all.deck[i]}/cover.jpg`,
+      cover: all.cover[i] || `https://cdn.jiten.moe/${all.deck[i]}/cover.jpg`, art: all.art ? all.art[i] : 0,
       // From 0 to 1: how good people find it, and how many have it in a list.
       liked: clamp((all.rating[i] - 50) / 35, 0, 1), popular: Math.log(1 + all.lists[i]) / Math.log(1 + most[all.kind[i]]),
     });
@@ -153,11 +155,11 @@
       if (all.anilist[i]) return seasons.filter((k) => all.anilist[k]).slice(0, 12).map((k) => [String(all.anilist[k]), "anime"]);
       return all.tmdb[i] ? [[`${all.film[i] ? "m" : "s"}${all.tmdb[i]}`, all.film[i] ? "movie" : "tv show"]] : [];
     };
-    return { made: text(all.made), count: all.deck.length, place, at, between, logged, deck: (n) => way("deck").get(n) };
+    return { made: text(all.made), count: all.deck.length, art: Boolean(all.art), place, at, between, logged, deck: (n) => way("deck").get(n) };
   }
 
   /** Which rows there are with these settings, for a host that cannot wait for an answer. */
-  const rowsOf = ({ rows: { on, show = ["both", "level"] } = {} }) => (on ? Object.keys(ROWS).filter((id) => list(show).includes(id)) : []).map((id) => ({ id, name: ROWS[id] }));
+  const rowsOf = ({ rows: { on, show = ["both", "level"] } = {} }) => (on ? ORDER.filter((id) => list(show).includes(id)) : []).map((id) => ({ id, name: ROWS[id] }));
 
   globalThis.NuvigoAdvice = (host) => {
     const now = () => (host.now ? host.now() : Date.now());
@@ -182,6 +184,7 @@
       return shelf;
     }
     let loading = null; // rows and titles both need it
+    let learning = Promise.resolve(); // one after the other, as two at once would each keep only their own
     const load = (places) => (loading = loading || fetched(places).finally(() => (loading = null)));
     /** A new list. The one from before stays when that does not work. */
     async function fetched(places) {
@@ -191,12 +194,17 @@
         if (status !== 200) throw new Error(`no list: ${status}`);
         const next = shelfOf(said);
         await host.keep("list", said);
-        await write("listed", { at: now(), made: next.made, count: next.count });
+        await write("listed", { at: now(), made: next.made, count: next.count, art: next.art });
         shelf = next;
       } catch (_) {
         await write("listed", { ...(await read("listed")), failed: now() });
       }
       return shelved();
+    }
+    /** Whether it is time for a new list. One from before 0.8.1 does not say which titles have pictures. */
+    async function outdated() {
+      const { at = 0, failed = 0, art } = (await read("listed")) || {};
+      return now() - at > (art ? LIST_AGE : HOUR) && now() - failed > PATIENCE;
     }
 
     /** Everything that is asked for one request, with its settings. When it is quiet, only what is kept counts. */
@@ -204,7 +212,10 @@
       const places = { ...PLACES, ...own.places };
       const keys = { ...own.keys };
       const trouble = new Set();
-      const titles = async () => (await shelved()) || (quiet ? null : load(places)) || null;
+      const titles = async () => {
+        const all = await shelved();
+        return quiet || (all && (all.art || !(await outdated()))) ? all : load(places);
+      };
 
       /** Asks a service several things at once. What it has no answer for is null. */
       async function ask(service, questions) {
@@ -257,7 +268,8 @@
       /** What titles are about, by Jiten's number. The ones that were asked for last are at the end. */
       const described = async () => new Map(list(await read("about")));
       /** Keeps what its entries say: how much of them somebody knows, and what they are about. */
-      async function learn(some, asked = []) {
+      const learn = (...what) => (learning = learning.catch(() => {}).then(() => keep(...what)));
+      async function keep(some, asked = []) {
         const found = new Map(some.map((deck) => [deck.deckId, deck]));
         const about = await described();
         for (const deck of new Set([...found.keys(), ...asked])) {
@@ -299,7 +311,7 @@
 
       // ---- The level ----
 
-      /** Where somebody is: a difficulty from 0 to 5, or how much of the words they want to know, in percent. */
+      /** Where somebody is: a difficulty from 0 to 5, and with Jiten how much of the words they want to know, in percent. */
       const level = once(async () => {
         const { level: chosen = "auto", harder = 0 } = own.rows || {};
         if (chosen !== "auto") {
@@ -309,7 +321,7 @@
         const step = clamp(number(harder), -1, 1);
         if (keys.jiten) {
           const words = await knownWords();
-          if (words >= ENOUGH_WORDS) return { hard: clamp(usual(words) + step * 0.5, 0.3, 4.7), wide: 0.5, percent: [95, 90, 83][step + 1], text: `${large(words)} words, from Jiten` };
+          if (words >= ENOUGH_WORDS) return { hard: clamp(usual(words) + step * 0.5, 0.3, 4.7), wide: 0.5, percent: [95, 90, 83][step + 1], text: `${LEVELS[levelOf(usual(words))]} ${usual(words).toFixed(1)}, from ${large(words)} words at Jiten` };
         }
         if (keys.nihongotracker) {
           const said = await askOne("nihongotracker", "media-recommendations/level?category=listening&types=anime&limit=1");
@@ -317,7 +329,7 @@
         }
         return { hard: 1.5 + step * 0.5, wide: 0.5, text: `${LEVELS[1]}, until something is known about yours` };
       });
-      /** The difficulty that suits somebody with so many words, until Jiten has said how much of each title they know. */
+      /** The difficulty that suits somebody with so many words. */
       const usual = (words) => clamp(0.6 + 0.0185 * Math.sqrt(words), 0.6, 4);
       const knownWords = once(async () => {
         const said = keys.jiten ? await askOne("jiten", "user/vocabulary/known-ids/amount") : null;
@@ -327,11 +339,19 @@
         await write("words", { sign: whose(), words });
         return words;
       });
-      /** How well something suits the level, from 0 to 1. */
-      const suits = (title, at) => {
-        if (at.percent && title.known) return Math.exp(-(((title.known - at.percent) / (title.known < at.percent ? 6 : 9)) ** 2));
-        return Math.exp(-(((title.hard - at.hard) / 0.7) ** 2));
-      };
+      /** How well the difficulty of something suits the level, from 0 to 1. */
+      const suits = (title, at, wide = 0.5) => Math.exp(-(((title.hard - at.hard) / wide) ** 2));
+      /**
+       * For titles at a level: from 0 to 1, less for those with many more new words than the others. It says nothing about
+       * the level itself. Somebody with 20,000 words knows 92 % of the easiest anime and of a drama in court.
+       */
+      async function readable(some, at) {
+        const known = at.percent ? await knownNow() : {};
+        const share = ({ title }) => (known[title.deck] ? known[title.deck][0] : 0);
+        const all = some.map(share).filter(Boolean).sort((a, b) => a - b);
+        const enough = Math.min(at.percent || 0, all[Math.floor(all.length * 0.85)] || 0); // who begins has nothing that they know well
+        return some.map((one) => ({ ...one, score: one.score * (share(one) && share(one) < enough ? Math.exp(-(((enough - share(one)) / 8) ** 2)) : 1) }));
+      }
 
       // ---- What somebody has seen ----
 
@@ -389,31 +409,19 @@
       const fits = (title) => title.id && title.name && title.cover !== "-" && !title.later && kinds().includes(title.kind);
 
       /** Well-known titles with a difficulty between two, the best ones first. */
-      function within(all, least, most, suit, weights) {
+      function within(all, least, most, suit = () => 1) {
         const some = all.between(least, most, kinds()).map(all.at).filter(fits);
-        return mix(some.map((title) => ({ title, score: worth(title) * suit(title) })).filter((one) => one.score > 0.02), weights);
+        return some.map((title) => ({ title, score: worth(title) * suit(title) })).filter((one) => one.score > 0.02).sort((a, b) => b.score - a.score);
       }
 
-      /** Titles at a level. With an account at Jiten it says which ones have as many new words as somebody wants. */
+      /** Titles at a level. With an account at Jiten, those with too many new words come last. */
       const atLevel = once(async (all, at, weights) => {
-        if (at.percent && !quiet) {
-          let found = [];
-          // Who begins knows little of everything, so it goes down until there is something.
-          for (let least = at.percent - 6; least > 30 && found.length < 40; least -= 8) {
-            const answers = await decks(kinds().map((mediaType) => ({ mediaType, excludeSequels: true, sortBy: "popularity", totalCoverageMin: least, totalCoverageMax: Math.min(100, at.percent + 6) })));
-            found = answers.flatMap(list);
-            if (answers.some((answer) => !answer)) break;
-          }
-          if (found.length) {
-            await learn(found);
-            const known = await knownNow();
-            const some = found.map((deck) => all.deck(deck.deckId)).filter((i) => i !== undefined).map(all.at).filter(fits);
-            return mix(some.map((title) => ({ title, score: worth(title) * suits({ ...title, known: known[title.deck] ? known[title.deck][0] : 0 }, at) })), weights);
-          }
-        }
-        const known = await knownNow();
         const [least, most] = at.only === undefined ? [at.hard - at.wide, at.hard + at.wide + 0.001] : edges(at.only);
-        return within(all, least, most, (title) => suits({ ...title, known: at.percent && known[title.deck] ? known[title.deck][0] : 0 }, at), weights);
+        const some = within(all, least, most, (title) => suits(title, at));
+        if (!at.percent) return mix(some, weights);
+        const best = some.slice(0, ASKED);
+        await look(best.map((one) => one.title.deck));
+        return mix(await readable(best, at), weights);
       });
       /** Where a level begins and ends. The last one has everything that is harder, too. */
       const edges = (level) => [level, level === 4 ? 9 : level + 1];
@@ -429,10 +437,10 @@
         });
         let best = [...scores].map(([i, score]) => ({ title: all.at(i), score })).filter((one) => fits(one.title)).sort((a, b) => b.score - a.score).slice(0, 150);
         if (at) {
+          // What is much too hard or too easy is left out. Who likes something takes it a little easier or harder, too.
+          best = best.map(({ title, score }) => ({ title, score: score * suits(title, at, 0.8) })).filter((one) => one.score > 0.15);
           if (at.percent) await look(best.map((one) => one.title.deck));
-          const known = await knownNow();
-          // What is much too hard or too easy is left out.
-          best = best.map(({ title, score }) => ({ title, score: score * suits({ ...title, known: at.percent && known[title.deck] ? known[title.deck][0] : 0 }, at) })).filter((one) => one.score > 0.15);
+          best = await readable(best, at);
         }
         const value = ({ title, score }) => score * (0.5 + title.liked) * (0.4 + 0.6 * title.popular);
         return best.sort((a, b) => value(b) - value(a)).map((one) => one.title);
@@ -481,7 +489,7 @@
         const size = SIZE[id] || USUAL_SIZE;
         let found;
         if (BY_LEVEL.includes(id)) {
-          found = within(all, ...edges(BY_LEVEL.indexOf(id)), () => 1, weights);
+          found = mix(within(all, ...edges(BY_LEVEL.indexOf(id))), weights);
         } else if (own.rows.from === "nihongotracker" && keys.nihongotracker) {
           const [first, second] = [id !== "seen" ? await fromTracker(all, "level") : [], id !== "level" ? await fromTracker(all, "taste") : []];
           const twice = new Set(second.map((t) => t.i).filter((i) => first.some((t) => t.i === i)));
@@ -493,8 +501,10 @@
         }
         const met = new Set();
         const chosen = found.filter((title) => fits(title) && !isGone(title) && !met.has(title.i) && met.add(title.i)).slice(0, size);
-        return withAbout(chosen.map(({ id: its, film, name, cover, year, deck }) => ({ id: its, type: film ? "movie" : "series", name, poster: cover, posterShape: "poster", ...(year && { releaseInfo: String(year) }), deck })));
+        return withAbout(chosen.map(({ id: its, film, name, cover, year, deck, art }) => ({ id: its, type: film ? "movie" : "series", name, poster: cover, posterShape: "poster", ...(year && { releaseInfo: String(year) }), ...pictures(its, art), deck })));
       }
+      /** The large picture of a title and its logo, where there are some: a TV shows them at once and need not ask an addon. */
+      const pictures = (id, art) => Object.fromEntries(["background", "logo"].filter((_, bit) => art & (1 << bit)).map((what) => [what, `${places.pictures}/${what}/medium/${id}/img`]));
       /** The same titles with what they are about, as far as that is known. */
       async function withAbout(metas) {
         const about = await described();
@@ -618,24 +628,26 @@
 
     const accounts = (own) => [sign((own.keys && own.keys.jiten) || ""), sign((own.keys && own.keys.nihongotracker) || "")];
     const marks = {
-      // The accounts come first, see `rows`.
-      row: (own, id) => JSON.stringify([...accounts(own), own.rows.kinds, BY_LEVEL.includes(id) ? "" : [own.rows.level, own.rows.harder, own.rows.from]]),
+      // The accounts come first, see `rowsNow`. The number at the end is for rows that are made in another way than before.
+      row: (own, id) => JSON.stringify([...accounts(own), own.rows.kinds, BY_LEVEL.includes(id) ? "" : [own.rows.level, own.rows.harder, own.rows.from], 2]),
       numbers: (own) => JSON.stringify([own.numbers && own.numbers.show, ...accounts(own)]),
       level: (own) => JSON.stringify([own.rows && own.rows.level, own.rows && own.rows.harder, ...accounts(own)]),
     };
 
-    /** Somebody who understands nearly everything gets much the same in three rows. So what the first one begins with comes last in the others. */
-    function apart(id, metas, first) {
-      if (id !== "level" && id !== "seen") return metas;
-      const ahead = new Set(list(first).slice(0, AHEAD).map((m) => m.id));
+    /** With 20,000 words, the row for the level is much the same as "Hard Japanese". So what the rows above begin with comes last in the others. */
+    function apart(metas, above) {
+      const ahead = new Set(above.flatMap((some) => some.slice(0, AHEAD).map((m) => m.id)));
       return [...metas.filter((m) => !ahead.has(m.id)), ...metas.filter((m) => ahead.has(m.id))];
     }
+    /** Rows for a difficulty have nothing in common, so only the others count for those below. */
+    const counts = (id) => !BY_LEVEL.includes(id);
 
     /** What is there for each row, at once. */
     async function rowsNow({ own, seen }) {
       const ids = new Set(list(seen).flatMap((t) => [t.id, ...list(t.more)]));
       const quiet = visit(own, true);
       const rows = [];
+      const above = [];
       for (const { id, name } of rowsOf(own)) {
         const mark = marks.row(own, id);
         const before = await read(`row.${id}`);
@@ -646,9 +658,10 @@
         const good = same || (before && before.metas && JSON.parse(before.sign).slice(0, 2).join() !== accounts(own).join());
         const metas = good ? before.metas : await quiet.row(id, seen);
         const rests = same && now() - (same.failed || 0) < PATIENCE;
-        const first = rows.length && rows[0].id === "both" && rows[0].metas;
         // What was watched since then goes at once.
-        rows.push({ id, name, metas: apart(id, list(metas).filter((m) => !ids.has(m.id)), first), old: !same || ((blind || now() - same.at > 12 * HOUR) && !rests), other: !same || Boolean(blind || same.half) });
+        const its = apart(list(metas).filter((m) => !ids.has(m.id)), above);
+        if (counts(id)) above.push(its);
+        rows.push({ id, name, metas: its, old: !same || ((blind || now() - same.at > 12 * HOUR) && !rests), other: !same || Boolean(blind || same.half) });
       }
       return rows;
     }
@@ -660,8 +673,12 @@
       if (!due.length) return;
       const visited = visit(own);
       const store = async (id, metas, more) => {
-        const first = rowsOf(own)[0].id === "both" && (await read("row.both"));
-        await write(`row.${id}`, { sign: marks.row(own, id), at: now(), metas: apart(id, metas, first && first.metas), ...(!list(seen).length && { blind: true }), ...more });
+        const above = [];
+        for (const { id: one } of rowsOf(own)) {
+          if (one === id) break;
+          if (counts(one)) above.push(list(((await read(`row.${one}`)) || {}).metas));
+        }
+        await write(`row.${id}`, { sign: marks.row(own, id), at: now(), metas: apart(metas, above), ...(!list(seen).length && { blind: true }), ...more });
       };
       // Rows for a difficulty are ready first, because the list has everything for them.
       due.sort((a, b) => BY_LEVEL.includes(b.id) - BY_LEVEL.includes(a.id));
@@ -684,6 +701,8 @@
       if (visited.trouble.size) return;
       // What they are about is only seen on a closer look, so it comes last.
       await visited.look(made.flatMap(([, metas]) => metas.map((m) => m.deck)));
+      // In the order in which they stand, as each one looks at those above it.
+      made.sort(([a], [b]) => ORDER.indexOf(a) - ORDER.indexOf(b));
       for (const [id, metas] of made) await store(id, await visited.withAbout(metas));
     }
 
@@ -691,8 +710,8 @@
       async list({ own, fresh }) {
         const { places } = visit(own);
         if (fresh) await load(places);
-        const { at = 0, failed = 0, made = "", count = 0 } = (await read("listed")) || {};
-        return { made, count, old: !fresh && now() - at > LIST_AGE && now() - failed > PATIENCE };
+        const { made = "", count = 0 } = (await read("listed")) || {};
+        return { made, count, old: !fresh && (await outdated()) };
       },
 
       async rows(request) {

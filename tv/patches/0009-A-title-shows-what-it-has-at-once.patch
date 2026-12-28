@@ -1,0 +1,272 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:15:26 -0500
+Subject: [PATCH 09/10] A title shows what it has at once
+
+On the home, the large title waited for its details, up to four seconds, and showed nothing until then. One that brings its own picture and text (heroReady), as those of the study tools do, is shown with them at once now, and its details are only added. What the catalogs of other addons have said is shown after less than a second, when the details take longer.
+---
+ js/ui/screens/home/homeHeroReady.test.mjs     | 126 ++++++++++++++++++
+ ...nMethods-10-schedule-modern-hero-update.js |   9 +-
+ ...eenMethods-11-enrich-current-hero-async.js |  39 +++++-
+ .../home/homeScreenMethods-23-render.js       |   2 +-
+ 4 files changed, 168 insertions(+), 8 deletions(-)
+ create mode 100644 js/ui/screens/home/homeHeroReady.test.mjs
+
+diff --git a/js/ui/screens/home/homeHeroReady.test.mjs b/js/ui/screens/home/homeHeroReady.test.mjs
+new file mode 100644
+index 0000000..cbf327d
+--- /dev/null
++++ b/js/ui/screens/home/homeHeroReady.test.mjs
+@@ -0,0 +1,126 @@
++// A title is not held back by the addon that has its details: one that brings its own picture (heroReady) is shown
++// with it at once, and any other one after less than a second when its catalog has said enough.
++import assert from "node:assert/strict";
++import { readFile } from "node:fs/promises";
++import test from "node:test";
++import vm from "node:vm";
++
++const source = (
++  await readFile(
++    new URL("./homeScreenMethods-11-enrich-current-hero-async.js", import.meta.url),
++    "utf8"
++  )
++)
++  .replace(/^import [\s\S]*?;$/gm, "")
++  .replace(/^export /gm, "");
++
++const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
++const catalogHero = {
++  id: "tt1413",
++  type: "movie",
++  name: "Catalog",
++  poster: "catalog-poster",
++  background: "catalog-bg",
++  description: "What the catalog says"
++};
++const details = {
++  status: "success",
++  data: {
++    description: "What the addon says",
++    background: "addon-bg",
++    logo: "addon-logo",
++    imdbRating: 6.9
++  }
++};
++
++function createScreen(hero, { delay, tmdb = null, language = "en" }) {
++  const shown = [];
++  const context = vm.createContext({
++    MdbListSettingsStore: { get: () => ({ showOnHero: false }) },
++    internals: {
++      Router: { getCurrent: () => "home" },
++      TmdbSettingsStore: {
++        get: () => ({
++          enabled: Boolean(tmdb),
++          modernHomeEnabled: true,
++          language,
++          useBasicInfo: true,
++          useArtwork: true
++        })
++      },
++      metaRepository: { getMetaFromAllAddons: () => pause(delay).then(() => details) },
++      mdbListRepository: { getImdbRatingForItem: async () => null },
++      shouldPreserveHomeRuntimeText: Boolean,
++      resolveImdbRating: (meta) => meta?.imdbRating ?? null,
++      parseRuntimeMinutes: (value) => Number(value) || 0,
++      withTimeout: (promise, ms, fallback) =>
++        Promise.race([
++          promise,
++          new Promise((resolve) => setTimeout(resolve, ms, fallback).unref())
++        ]),
++      fetchModernHeroTmdbEnrichment: async () => tmdb,
++      buildHeroIdentity: (value) => value?.id
++    }
++  });
++  vm.runInContext(`${source}\nglobalThis.createMethods = createHomeScreenMethods11;`, context);
++  const screen = {
++    ...context.createMethods(),
++    heroFocusToken: 3,
++    heroCandidates: [],
++    heroItem: hero,
++    rows: [{ result: { data: { items: [hero] } } }],
++    getCurrentFocusedNode: () => null,
++    getNodeHeroSource: () => hero,
++    applyHeroToDom() {
++      const { background, description, imdbRating } = this.heroItem;
++      shown.push([background, description, imdbRating]);
++    }
++  };
++  return { screen, shown };
++}
++const enrich = (screen, hero) => screen.enrichCurrentHeroAsync(hero, 3, { deferCommit: true });
++
++test("details are only added to a title that brings its own picture", async () => {
++  const hero = { ...catalogHero, heroReady: true };
++  const { screen, shown } = createScreen(hero, { delay: 5 });
++  await enrich(screen, hero);
++  assert.deepEqual(shown, [["catalog-bg", "What the catalog says", 6.9]]);
++  assert.equal(screen.heroItem.logo, "addon-logo");
++  assert.equal(screen.heroItem.heroMetaEnriched, true);
++});
++
++test("a quick addon has the word about a title of a catalog", async () => {
++  const { screen, shown } = createScreen(catalogHero, { delay: 5 });
++  await enrich(screen, catalogHero);
++  assert.deepEqual(shown, [["addon-bg", "What the addon says", 6.9]]);
++});
++
++test("a slow addon does not keep a title waiting, and changes nothing that is shown", async () => {
++  const { screen, shown } = createScreen(catalogHero, { delay: 1000 });
++  const started = Date.now();
++  const run = enrich(screen, catalogHero);
++  while (!shown.length) await pause(10);
++  assert.ok(Date.now() - started < 950);
++  await run;
++  assert.deepEqual(shown, [
++    ["catalog-bg", "What the catalog says", undefined],
++    ["catalog-bg", "What the catalog says", 6.9]
++  ]);
++  // The next time it is there at once.
++  assert.equal(screen.rows[0].result.data.items[0].heroReady, true);
++});
++
++test("a title without a picture waits for its details", async () => {
++  const hero = { ...catalogHero, background: catalogHero.poster };
++  const { screen, shown } = createScreen(hero, { delay: 900 });
++  await enrich(screen, hero);
++  assert.deepEqual(shown, [["addon-bg", "What the addon says", 6.9]]);
++});
++
++test("words that TMDB has translated replace the others, and the picture stays", async () => {
++  const hero = { ...catalogHero, heroReady: true };
++  const tmdb = { description: "Ce que dit TMDB", backdrop: "tmdb-bg" };
++  const { screen, shown } = createScreen(hero, { delay: 5, tmdb, language: "fr" });
++  await enrich(screen, hero);
++  assert.deepEqual(shown, [["catalog-bg", "Ce que dit TMDB", 6.9]]);
++});
+diff --git a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
+index d1afbdf..c823573 100644
+--- a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
++++ b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
+@@ -106,9 +106,11 @@ export function createHomeScreenMethods10() {
+           // artwork is unknown; preloading the catalog artwork would fetch
+           // the same hero media twice, as Android's pending scene holds the
+           // previous backdrop instead of loading the raw one.
+-          if (!shouldEnrichModernHero(focusedHero)) {
++          const needsDetails = shouldEnrichModernHero(focusedHero);
++          if (!needsDetails || focusedHero.heroReady) {
+             void preloadHeroAssets(focusedHero, "modern");
+-          } else if (pacesAgainstTvInput && !getHeroEnrichDwellMs(tvProfile)) {
++          }
++          if (needsDetails && pacesAgainstTvInput && !getHeroEnrichDwellMs(tvProfile)) {
+             // Android requests the details while the focus settles, not after,
+             // so the text does not stay hidden for both waits in a row.
+             void loadMetadata(focusedHero);
+@@ -157,7 +159,8 @@ export function createHomeScreenMethods10() {
+           // the raw title/description/artwork and replace it a moment later.
+           const focusedHero = {
+             ...latestHero,
+-            heroMetaEnriching: shouldEnrichHero
++            // A title that brings its own picture and text is shown with them, and its details are only added.
++            heroMetaEnriching: shouldEnrichHero && !latestHero.heroReady
+           };
+ 
+           this.heroItem = focusedHero;
+diff --git a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
+index 8233b8a..fad893a 100644
+--- a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
++++ b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
+@@ -9,6 +9,11 @@ import {
+ import { getTvArtworkPixelRatio } from "../../../platform/tvRuntimePerformance.js";
+ import * as internals from "./homeScreenContext.js";
+ 
++// How long a title waits for its details when its catalog has said enough to show it.
++const HERO_PATIENCE_MS = 700;
++// They may come later for one that is shown already.
++const LATE_DETAILS_MS = 15000;
++
+ // The focused overlay is hydrated from several paths (focus change, poster
+ // flow, route restore), and each one would start its own request. One entry per
+ // <img> keeps the rescaled url's reference count matched to the single element
+@@ -87,6 +92,24 @@ export function createHomeScreenMethods11() {
+     };
+   };
+ 
++  /** Whether a catalog has said enough about a title to show it. With TMDB, its texts can be in another language. */
++  const hasPictureAndText = (hero) => {
++    const { enabled, modernHomeEnabled } = TmdbSettingsStore.get();
++    return Boolean(hero.background && hero.background !== hero.poster && hero.description) && !(enabled && modernHomeEnabled);
++  };
++
++  // Somebody looks at it already, so its picture and its words stay, except for those that TMDB has translated.
++  const keepShown = (enrichedHero, shownHero, tmdbEnrichment) => {
++    const translated = tmdbEnrichment && !/^en\b/i.test(String(TmdbSettingsStore.get().language || "en"));
++    return {
++      ...enrichedHero,
++      ...(shownHero.background ? { background: shownHero.background } : {}),
++      ...(shownHero.logo ? { logo: shownHero.logo } : {}),
++      ...(shownHero.description && !translated ? { description: shownHero.description } : {}),
++      ...(shownHero.name && !translated ? { name: shownHero.name } : {})
++    };
++  };
++
+   return {
+     async enrichCurrentHeroAsync(hero, focusToken = Number(this.heroFocusToken || 0), options = {}) {
+       if (!hero || !hero.id || hero.heroSource === "continueWatching" || hero.heroSource === "collection") {
+@@ -163,7 +186,7 @@ export function createHomeScreenMethods11() {
+           heroMetaEnriching: false,
+           ...(mdbImdbRating != null ? { imdbRating: Number(mdbImdbRating) } : {})
+         };
+-        return commitHero(fallbackHero, { merge: mdbImdbRating != null });
++        return commitHero(fallbackHero, { merge: mdbImdbRating != null || Boolean(hero.heroReady) });
+       };
+       const commitMetadataResult = (result, tmdbEnrichment = null) => {
+         const meta = result?.status === "success" && result.data ? result.data : null;
+@@ -174,13 +197,20 @@ export function createHomeScreenMethods11() {
+         const mdbImdbRating = mdbImdbRatingSettled ? settledMdbImdbRating : null;
+         const sourceHero =
+           tmdbEnrichment && String(this.heroItem?.id || "") === itemId ? this.heroItem : deferCommit ? hero : this.heroItem;
+-        return commitHero(buildEnrichedHero(sourceHero, meta, tmdbEnrichment, mdbImdbRating), { merge: true });
++        const enrichedHero = buildEnrichedHero(sourceHero, meta, tmdbEnrichment, mdbImdbRating);
++        return commitHero(hero.heroReady ? keepShown(enrichedHero, sourceHero, tmdbEnrichment) : enrichedHero, { merge: true });
+       };
+       // Android's focus pipeline awaits both the TMDB and external meta result
+       // before merging them (external base, TMDB on top) and publishing once.
+       // Publishing external metadata alone while TMDB is still pending reveals
+       // the raw/catalog-language hero, then swaps it for the localized one.
+-      const [tmdbEnrichment, result] = await (options?.loadMetadata?.(hero) || this.fetchHeroMetadata(hero, itemType, { focused: true }));
++      const details = options?.loadMetadata?.(hero) || this.fetchHeroMetadata(hero, itemType, { focused: true });
++      if (!hero.heroReady && hasPictureAndText(hero) && !(await withTimeout(details, HERO_PATIENCE_MS, null))) {
++        // One slow addon must not keep back what the catalog has said.
++        hero = { ...hero, heroReady: true };
++        commitFallbackHero();
++      }
++      const [tmdbEnrichment, result] = await details;
+       if (!canCommitHero()) {
+         return;
+       }
+@@ -193,9 +223,10 @@ export function createHomeScreenMethods11() {
+     // The addon may take longer for a title nobody is waiting for.
+     fetchHeroMetadata(hero, itemType, { focused = false, tmdb = true } = {}) {
+       const metadataPromise = metaRepository.getMetaFromAllAddons(itemType, String(hero.id)).catch(() => null);
++      const patience = hero.heroReady || hasPictureAndText(hero) ? LATE_DETAILS_MS : 4000;
+       return Promise.all([
+         tmdb ? fetchModernHeroTmdbEnrichment(hero, itemType) : null,
+-        focused ? withTimeout(metadataPromise, 4000, null) : metadataPromise
++        focused ? withTimeout(metadataPromise, patience, null) : metadataPromise
+       ]);
+     },
+     // Android's preloadAdjacentItem: enrich the neighbour of the settled title so
+diff --git a/js/ui/screens/home/homeScreenMethods-23-render.js b/js/ui/screens/home/homeScreenMethods-23-render.js
+index 2360323..07238ac 100644
+--- a/js/ui/screens/home/homeScreenMethods-23-render.js
++++ b/js/ui/screens/home/homeScreenMethods-23-render.js
+@@ -79,7 +79,7 @@ export function createHomeScreenMethods23() {
+           this.heroItem = heroItem;
+         }
+       }
+-      if (this.layoutMode === "modern" && shouldEnrichModernHero(heroItem)) {
++      if (this.layoutMode === "modern" && !heroItem?.heroReady && shouldEnrichModernHero(heroItem)) {
+         heroItem = { ...heroItem, heroMetaEnriching: true };
+         this.heroItem = heroItem;
+       }

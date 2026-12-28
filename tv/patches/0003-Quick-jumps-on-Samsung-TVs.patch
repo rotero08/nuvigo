@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 18:19:30 -0500
-Subject: [PATCH 3/8] Quick jumps on Samsung TVs
+Subject: [PATCH 03/10] Quick jumps on Samsung TVs
 
 After a jump AVPlay waits for 10 seconds of video. With a buffer of 2 it is
 three times as fast, and it reads just as far ahead. A TV on which playback
@@ -290,7 +290,7 @@ index 0000000..18ae4bc
 +  assert.deepEqual(asked, [90_000, 80_000, 60_000]);
 +});
 diff --git a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
-index faf1cab..a6ed346 100644
+index 8a0967f..0097f9c 100644
 --- a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
 +++ b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
 @@ -1,4 +1,5 @@
@@ -299,7 +299,7 @@ index faf1cab..a6ed346 100644
  
  export function createPlayerControllerMethods08() {
    const {
-@@ -264,10 +265,19 @@ export function createPlayerControllerMethods08() {
+@@ -265,10 +266,19 @@ export function createPlayerControllerMethods08() {
      },
      configureAvPlayBuffering() {
        const avplay = this.getAvPlay();
@@ -324,7 +324,7 @@ index faf1cab..a6ed346 100644
        }
  
 diff --git a/js/core/player/playerControllerMethods-09-play-with-av-play.js b/js/core/player/playerControllerMethods-09-play-with-av-play.js
-index bf61055..4a23cd8 100644
+index 8a72429..08755b4 100644
 --- a/js/core/player/playerControllerMethods-09-play-with-av-play.js
 +++ b/js/core/player/playerControllerMethods-09-play-with-av-play.js
 @@ -1,4 +1,5 @@
@@ -345,7 +345,7 @@ index bf61055..4a23cd8 100644
              }
              this.avplayBufferingProgress = null;
              this.avplayReady = false;
-@@ -279,6 +285,7 @@ export function createPlayerControllerMethods09() {
+@@ -284,6 +290,7 @@ export function createPlayerControllerMethods09() {
            return;
          }
          this.avplayPreparedHandled = true;
@@ -354,11 +354,12 @@ index bf61055..4a23cd8 100644
          this.avplayEnded = false;
          this.emitVideoEvent("avplayprepared", { playbackEngine: this.playbackEngine });
 diff --git a/js/core/player/playerControllerMethods-10-seek-av-play-to.js b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
-index 1544618..a545444 100644
+index ac11042..e013b74 100644
 --- a/js/core/player/playerControllerMethods-10-seek-av-play-to.js
 +++ b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
-@@ -1,11 +1,12 @@
+@@ -1,12 +1,13 @@
  import * as internals from "./playerController.js";
+ import { WATCH_PROGRESS_COMPLETED_THRESHOLD } from "../../domain/model/watchProgress.js";
  import { getAvPlayCallTrace } from "./engines/avplayCallTrace.js";
 +import { aimAvPlayJump, correctAvPlayJump, noteAvPlayLanding } from "./avplayJumps.js";
  
@@ -371,7 +372,7 @@ index 1544618..a545444 100644
        if (this.prepareTizenDtsAudioSeek?.(targetMs)) {
          return true;
        }
-@@ -246,9 +247,36 @@ export function createPlayerControllerMethods10() {
+@@ -265,9 +266,36 @@ export function createPlayerControllerMethods10() {
          if (typeof avplay.seekTo === "function") {
            // Samsung documents seekTo as asynchronous: no other AVPlay API may
            // be called until one of these callbacks has completed the seek.
@@ -410,7 +411,7 @@ index 1544618..a545444 100644
              (errorValue) => {
                if (isInvalidStateError(errorValue) && tryJumpFallback(errorValue)) {
                  return;
-@@ -277,7 +305,7 @@ export function createPlayerControllerMethods10() {
+@@ -296,7 +324,7 @@ export function createPlayerControllerMethods10() {
          return false;
        }
      },
@@ -419,7 +420,7 @@ index 1544618..a545444 100644
        const seconds = Number(targetSeconds || 0);
        if (!Number.isFinite(seconds) || seconds < 0) {
          return false;
-@@ -302,7 +330,7 @@ export function createPlayerControllerMethods10() {
+@@ -321,7 +349,7 @@ export function createPlayerControllerMethods10() {
          return true;
        }
  
@@ -429,7 +430,7 @@ index 1544618..a545444 100644
          this.scheduleProgressSyncAfterSeek();
        }
 diff --git a/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js b/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
-index f5a345a..b07b1e5 100644
+index 8b85968..fcc63f5 100644
 --- a/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
 +++ b/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
 @@ -5,7 +5,7 @@ export function createPlayerScreenMethods31() {
@@ -463,10 +464,10 @@ index d9d8d9f..8a6b86c 100644
          }
        }
 diff --git a/scripts/test-tizen-avplay-ass-renderer.mjs b/scripts/test-tizen-avplay-ass-renderer.mjs
-index 72838f7..e8b0ff0 100644
+index 02a77df..279dc3b 100644
 --- a/scripts/test-tizen-avplay-ass-renderer.mjs
 +++ b/scripts/test-tizen-avplay-ass-renderer.mjs
-@@ -321,3 +321,60 @@ test("applyAssSubtitleBody keeps native clock and existing rAF rules outside Tiz
+@@ -331,3 +331,60 @@ test("applyAssSubtitleBody keeps native clock and existing rAF rules outside Tiz
      assert.equal(options.isPaused, null, item.name);
    }
  });

@@ -3,7 +3,7 @@
 //     node tests/tv/advice.mjs
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { DECKS, JITEN_KEY, titles } from "./jiten.mjs";
+import { DECKS, JITEN_KEY, MANY_KEY, titles } from "./jiten.mjs";
 import { KEY, trackers } from "./trackers.mjs";
 
 const services = await trackers();
@@ -19,13 +19,15 @@ const ok = (what, right, seen) => {
 // Nothing of a browser or of Node is there for it, as in the versions that run it by themselves.
 const world = vm.createContext({});
 vm.runInContext(readFileSync(new URL("../../tv/app/advice.js", import.meta.url), "utf8"), world);
+const pause = (ms) => ms && new Promise((done) => setTimeout(done, ms));
 let clock = Date.parse("2026-12-26T12:00:00Z");
-function start(empty = false) {
-  const store = new Map(empty ? [] : [["list", JSON.stringify(titles(services.places.titles.slice(0, -7)))], ["listed", JSON.stringify({ at: clock, made: "2026-12-25", count: 47 })]]);
+/** `slow` is for a store that takes its time, as that of a TV does. */
+function start(empty = false, slow = 0) {
+  const store = new Map(empty ? [] : [["list", JSON.stringify(titles(services.places.titles.slice(0, -7)))], ["listed", JSON.stringify({ at: clock, made: "2026-12-25", count: 47, art: true })]]);
   const host = {
     ask: (questions) => Promise.all(questions.map(({ url, method, headers, body }) => fetch(url, { method, headers, body: body || undefined }).then(async (r) => ({ status: r.status, text: await r.text() }), () => ({ status: 0, text: "" })))),
-    kept: (name) => store.get(name) ?? null,
-    keep: (name, text) => void store.set(name, text),
+    kept: async (name) => (await pause(slow), store.get(name) ?? null),
+    keep: async (name, text) => (await pause(slow), void store.set(name, text)),
     now: () => clock,
   };
   const { answer, open, about } = world.NuvigoAdvice(host);
@@ -87,6 +89,12 @@ let metas = await row("level");
 ok("without a level it is what is easy", metas.length > 8 && hard(metas).every((n) => n >= 1 && n <= 2), hard(metas));
 ok("every title can be opened", metas.every((m) => /^tt\d+$|^tmdb:\d+$/.test(m.id) && ["movie", "series"].includes(m.type)), metas.map((m) => m.id));
 ok("with a name, a year and a cover", metas.every((m) => m.name && /^\d{4}$/.test(m.releaseInfo) && m.poster.startsWith("http") && m.description), metas[0]);
+ok("with the pictures that there are", metas.every((m) => Boolean(m.background) === m.id.startsWith("tt")) && metas.some((m) => m.logo) && metas.some((m) => m.background && !m.logo), metas.map((m) => [m.id, m.background, m.logo]));
+{
+  const { background, logo } = metas.find((m) => m.logo);
+  const answers = await Promise.all([background, logo].map((address) => fetch(address).then((r) => [r.status, r.headers.get("content-type")].join())));
+  ok("at the right address", answers.every((one) => one === "200,image/png"), [background, logo, answers]);
+}
 ok("a film that is an anime is a film", metas.filter((m) => deckOf(m).film).every((m) => m.type === "movie") && metas.some((m) => m.type === "movie"));
 ok("no later seasons, and nothing for adults", metas.every((m) => !deckOf(m).sequel && !deckOf(m).adult), metas.map((m) => m.name));
 ok("nothing is there twice", new Set(metas.map((m) => m.id + m.type)).size === metas.length);
@@ -106,10 +114,27 @@ metas = await row("level", { keys: { nihongotracker: KEY }, rows: { harder: -1 }
 ok("a little easier", metas.length > 4 && hard(metas).every((n) => n >= 1.4 && n <= 2.2), hard(metas));
 const share = (all) => all.map((m) => Math.floor(deckOf(m).known));
 metas = await row("level", BOTH);
-ok("with Jiten it goes by the words", metas.length > 8 && share(metas).every((n) => n >= 60 && n <= 96), share(metas));
-const harder = share(await row("level", { ...BOTH, rows: { harder: 1 } })).slice(0, 6);
-const easier = share(await row("level", { ...BOTH, rows: { harder: -1 } })).slice(0, 6);
-ok("harder and easier as well", Math.max(...harder) < 95 && harder.reduce((a, b) => a + b) < easier.reduce((a, b) => a + b), [harder, easier]);
+ok("with Jiten it goes by the number of words", metas.length > 8 && hard(metas).every((n) => n > 1.5 && n < 2.6) && share(metas).every((n) => n >= 60 && n <= 96), [hard(metas), share(metas)]);
+const harder = hard(await row("level", { ...BOTH, rows: { harder: 1 } }));
+const easier = hard(await row("level", { ...BOTH, rows: { harder: -1 } }));
+ok("harder and easier as well", harder.length > 4 && harder.every((n) => n > 2 && n < 3.1) && easier.length > 4 && easier.every((n) => n > 1 && n < 2.1), [harder, easier]);
+{
+  // Somebody with 20,700 words knows 92 % of the easiest titles as well, so that number must not bring them into the row.
+  const MANY = { keys: { jiten: MANY_KEY } };
+  metas = await row("level", MANY);
+  ok("who knows much gets nothing easy", metas.length > 8 && hard(metas).every((n) => n > 2.7 && n < 3.8), hard(metas));
+  const rare = (m) => deckOf(m).i % 10 === 3;
+  ok("with too many new words it comes late", metas.some(rare) && !metas.slice(0, 6).some(rare), metas.map((m) => [m.name, rare(m)]));
+  ok("also before Jiten has said anything about them", hard((await only(start(), "level", MANY, [])).metas).every((n) => n < 2.1));
+  const app = start();
+  await only(app, "level", MANY, [], true);
+  ok("and later without a question", hard((await only(app, "level", { ...MANY, rows: { harder: -1 } })).metas).every((n) => n > 2.2 && n < 3.3));
+  metas = await row("both", MANY, [{ id: "tt0001005", name: "Rooftop Radio", at: clock }]);
+  ok("nor is anything easy recommended", metas.length > 15 && hard(metas).every((n) => n > 2.1 && n < 4.5), hard(metas));
+  const all = (await start().answer({ do: "rows", own: own({ ...MANY, rows: { show: ["level", "hard"] } }), seen: [], fresh: true })).rows.map((one) => one.metas.map((m) => m.id));
+  const [level, same] = [all[0].slice(0, 20), all[1].filter((id) => all[0].slice(0, 20).includes(id))];
+  ok("the row for that difficulty begins with others", same.length > 3 && !all[1].slice(0, all[1].length - same.length).some((id) => level.includes(id)), all);
+}
 
 // ---- By what was watched ----
 
@@ -193,7 +218,7 @@ ok("films and series have the same numbers at TMDB", (await line({ id: "tmdb:700
 ok("the page at Jiten", (await start().answer({ do: "title", own: own(), title: SERIES, fresh: true })).link === "https://jiten.moe/decks/media/501/detail");
 
 ok("the level in words", (await start().answer({ do: "level", own: own({ keys: { nihongotracker: KEY } }), fresh: true })).text === "Average 2.3, from NihongoTracker");
-ok("or in known words", (await start().answer({ do: "level", own: own(BOTH), fresh: true })).text === "6,120 words, from Jiten");
+ok("or by the known words", (await start().answer({ do: "level", own: own({ ...BOTH, rows: { harder: 1 } }), fresh: true })).text === "Average 2.0, from 6,120 words at Jiten", (await start().answer({ do: "level", own: own(BOTH), fresh: true })).text);
 const account = (service, key) => start().answer({ do: "account", own: own(), service, key });
 ok("whose key it is", (await account("nihongotracker", KEY)).name === "tester" && (await account("jiten", JITEN_KEY)).name === "?");
 ok("a wrong key", (await account("jiten", "x")).problem === "key" && (await account("nihongotracker", "x")).problem === "key");
@@ -218,6 +243,29 @@ ok("a wrong key", (await account("jiten", "x")).problem === "key" && (await acco
   ok("without it, the one from before stays", (await app.answer({ do: "list", own: all, fresh: true })).count > 40 && (await only(app, "easy")).metas.length > 5);
   services.listDown = false;
   ok("a row loads it by itself", (await row("easy", {}, [], start(true))).length > 5);
+}
+{
+  // A list from before 0.8.1 does not say which titles have pictures.
+  const app = start();
+  const { art, ...before } = JSON.parse(app.store.get("list"));
+  app.store.set("list", JSON.stringify(before));
+  app.store.set("listed", JSON.stringify({ at: clock - 60000, made: "2026-12-25", count: 47 }));
+  const pictures = (metas) => metas.filter((m) => m.background).length;
+  services.asked.length = 0;
+  ok("a list without pictures is as good as any for an hour", !pictures(await row("easy", {}, [], app)) && !services.asked.includes("/titles"), services.asked);
+  clock += 3700000;
+  ok("then there is a newer one", (await app.answer({ do: "list", own: own() })).old && pictures(await row("easy", { rows: { kinds: ["anime"] } }, [], app)) > 5 && JSON.parse(app.store.get("list")).art);
+  services.asked.length = 0;
+  ok("once", pictures(await row("average", {}, [], app)) > 5 && !services.asked.includes("/titles"), services.asked);
+}
+{
+  // The rows and the pages of titles ask when they have to, and nobody waits for the others.
+  const app = start(false, 3);
+  const some = [[1000, 1001, 1002], [1003, 1004], [1005, 1006, 1007, 1008], [1042]];
+  const said = await Promise.all([...some.map((decks) => app.answer({ do: "known", own: own(BOTH), decks, fresh: true })), app.answer({ do: "rows", own: own(BOTH), seen: [], fresh: true })]);
+  ok("who asks at the same time as others hears about all of theirs", some.every((decks, i) => Object.keys(said[i].known).length === decks.length), said.slice(0, -1).map((one) => one.known));
+  const kept = (await app.answer({ do: "known", own: own(BOTH) })).known;
+  ok("and all of it is kept", some.flat().every((deck) => kept[deck] > 0), kept);
 }
 
 // ---- How much somebody knows of each ----
@@ -327,9 +375,9 @@ ok("another day, another order", names(answer) !== before.map((m) => m.id).join(
   const three = start();
   const said = (await three.answer({ do: "rows", own: own({ ...BOTH, rows: { show: ["both", "level", "seen"] } }), seen: SEEN, fresh: true })).rows.map((one) => one.metas.map((m) => m.id));
   const kept = ["both", "level", "seen"].map((id) => JSON.parse(three.store.get(`row.${id}`)).metas.map((m) => m.id));
-  const ahead = said[0].slice(0, 20);
-  const last = (ids) => ids.filter((id) => !ahead.includes(id)).concat(ids.filter((id) => ahead.includes(id))).join() === ids.join();
-  ok("rows that are alike do not begin with the same titles", said.slice(1).every((ids) => ids.length > 5 && last(ids) && ids.some((id) => ahead.includes(id))), said);
+  const above = (i) => said.slice(0, i).flatMap((ids) => ids.slice(0, 20));
+  const last = (ids, ahead) => ids.filter((id) => !ahead.includes(id)).concat(ids.filter((id) => ahead.includes(id))).join() === ids.join();
+  ok("rows that are alike do not begin with the same titles", said.slice(1).every((ids, i) => ids.length > 5 && last(ids, above(i + 1)) && ids.some((id) => above(i + 1).includes(id))), said);
   ok("also where they are kept", kept.join("|") === said.join("|"), kept);
   const alone = (await three.answer({ do: "rows", own: own({ ...BOTH, rows: { show: ["seen"] } }), seen: SEEN, fresh: true })).rows[0].metas;
   ok("without the first one, nothing has to give way", alone.length > 5);

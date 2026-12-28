@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:17:47 -0500
+Subject: [PATCH] A title shows what it has at once
+
+---
+ .../home/HomeViewModelPresentationPipeline.kt | 20 +++++++++++++------
+ .../tv/ui/screens/home/ModernHomeContent.kt   |  3 ++-
+ 2 files changed, 16 insertions(+), 7 deletions(-)
+
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
+index f5fbecc..4a674f0 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
+@@ -18,6 +18,9 @@ import com.nuvio.tv.domain.model.HomeLayout
+ import com.nuvio.tv.domain.model.Meta
+ import com.nuvio.tv.domain.model.MetaPreview
+ import com.nuvio.tv.domain.model.TmdbSettings
++import com.nuvio.tv.nuvigo.keepShown
++import com.nuvio.tv.nuvigo.showSoon
++import com.nuvio.tv.nuvigo.showsAtOnce
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.FlowPreview
+ import kotlinx.coroutines.async
+@@ -623,8 +626,11 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
+         }
+         // Don't hide the hero if we already have enriched data for this item.
+         // The enrichment can proceed in the background without visual disruption.
+-        val alreadyEnriched = item.id in _enrichedPreviews.value
+-        if (willEnrich && !alreadyEnriched) setEnrichingItemId(item.id)
++        val alreadyEnriched = item.id in _enrichedPreviews.value || showsAtOnce(item.id)
++        if (willEnrich && !alreadyEnriched) {
++            setEnrichingItemId(item.id)
++            showSoon(item)
++        }
+         if (item.id in prefetchedTmdbIds || item.id in prefetchedExternalMetaIds) {
+             if (!externalEnrichmentOutstanding(item.id)) {
+                 if (_enrichingItemId.value == item.id) setEnrichingItemId(null)
+@@ -921,11 +927,12 @@ private fun HomeViewModel.updateCatalogItemWithTmdb(itemId: String, enrichment:
+         }
+         return merged
+     }
++    val merge = keepShown(itemId, ::mergeItem)
+ 
+-    updateIndexedCatalogItem(itemId, ::mergeItem)
++    updateIndexedCatalogItem(itemId, merge)
+     clearEnrichmentFailure(itemId)
+ 
+-    applyEnrichmentToDisplayedRows(itemId, ::mergeItem)
++    applyEnrichmentToDisplayedRows(itemId, merge)
+ 
+     findCatalogItemById(itemId)?.let { enriched ->
+         _lastEnrichedPreview.value = enriched
+@@ -1025,11 +1032,12 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta)
+         seasonCount = seasonCount ?: currentItem.seasonCount,
+         trailerYtIds = if (incomingTrailerYtIds.isNotEmpty()) incomingTrailerYtIds else currentItem.trailerYtIds
+     )
++    val merge = keepShown(itemId, ::mergeItem)
+ 
+-    updateIndexedCatalogItem(itemId, ::mergeItem)
++    updateIndexedCatalogItem(itemId, merge)
+     clearEnrichmentFailure(itemId)
+ 
+-    applyEnrichmentToDisplayedRows(itemId, ::mergeItem)
++    applyEnrichmentToDisplayedRows(itemId, merge)
+     findCatalogItemById(itemId)?.let { enriched ->
+         _lastEnrichedPreview.value = enriched
+         addEnrichedPreview(itemId, enriched)
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
+index f32b304..fb34d8d 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
+@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
+ import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
+ import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
+ import com.nuvio.tv.domain.model.MetaPreview
++import com.nuvio.tv.nuvigo.StudyHome
+ import com.nuvio.tv.ui.components.LoadingIndicator
+ import com.nuvio.tv.ui.components.ContinueWatchingOptionsDialog
+ import com.nuvio.tv.LocalSidebarExpanded
+@@ -773,7 +774,7 @@ fun ModernHomeContent(
+                     // Exception: if enrichment already failed for this item, show addon data.
+                     // Also treat as pending when activeCarouselItem is null (row not yet resolved).
+                     val heroEnrichmentEnabled = uiState.heroEnrichmentEnabled
+-                    val enrichmentFailed = activeItemId != null && activeItemId in failedEnrichmentIds.value
++                    val enrichmentFailed = activeItemId != null && (activeItemId in failedEnrichmentIds.value || StudyHome.brings(activeItemId))
+                     val effectiveEnrichmentActive = activeCarouselItem == null || enrichmentActive ||
+                         (enrichedHero == null && activeItemId != null && heroEnrichmentEnabled && !enrichmentFailed)
+                     

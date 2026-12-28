@@ -44,7 +44,7 @@ private fun place(new: List<String>, ours: List<String>, now: HomeCatalogSetting
     }
     val rows = order.mapIndexed { at, key -> item(key, now.preferences[key], at) }
     HomeCatalogSettingsRepository.applyFromRemote(SyncHomeCatalogPayload(now.showCatalogType, now.hideUnreleasedContent, rows))
-    // Nuvio takes two rows for the wide pictures at the top, and ours only have posters.
+    // Nuvio takes two rows for the wide pictures at the top, and those stay the ones that somebody has chosen.
     new.forEach { HomeCatalogSettingsRepository.setHeroSourceEnabled(it, false) }
 }
 

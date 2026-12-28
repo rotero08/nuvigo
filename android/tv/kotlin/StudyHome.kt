@@ -59,6 +59,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -143,12 +144,22 @@ internal class StudyHome(context: Context) {
             catalogName = row.name, type = ContentType.SERIES, items = row.metas.map(::preview), hasMore = false,
         )
 
+        @Volatile private var pictures: Pair<List<StudyAdvice.Row>, Set<String>> = emptyList<StudyAdvice.Row>() to emptySet()
+
+        /** Whether a title is in one of our rows and has its picture from there. */
+        fun brings(id: String): Boolean {
+            val rows = StudyAdvice.rows.value
+            if (pictures.first !== rows) pictures = rows to rows.flatMap { it.metas }.map(::preview).filter { it.background != null }.map { it.id }.toSet()
+            return id in pictures.second
+        }
+
         private fun preview(meta: JsonObject): MetaPreview {
             fun text(name: String) = (meta[name] as? JsonPrimitive)?.contentOrNull
             val type = text("type").orEmpty()
             return MetaPreview(
                 id = text("id").orEmpty(), type = ContentType.fromString(type), rawType = type, name = text("name").orEmpty(), poster = text("poster"),
-                posterShape = PosterShape.POSTER, background = null, logo = null, description = text("description"), releaseInfo = text("releaseInfo"),
+                posterShape = PosterShape.POSTER, background = text("background"), logo = text("logo"), description = text("description"),
+                releaseInfo = text("releaseInfo"),
                 imdbRating = null, genres = emptyList(),
             )
         }
@@ -205,6 +216,39 @@ internal fun HomeViewModel.orderStudyRows(addons: List<Addon>) {
     if (snapshotCatalogState().first == before) return
     putStudyRows()
     scheduleUpdateCatalogRows()
+}
+
+// ---- The large title on the home ----
+//
+// Nuvio shows nothing of a title until an addon has said all about it, which takes seconds with some. What is there
+// already is shown here, and the details are added to it.
+
+/** How long a title waits when its catalog has said enough to show it, in ms. */
+private const val PATIENCE = 700L
+
+/** Whether a title is shown without its details. Ours bring their picture and their text. */
+internal fun HomeViewModel.showsAtOnce(id: String) = StudyHome.brings(id) || id in failedEnrichmentIds.value
+
+/** While a title waits for its details. With TMDB, its texts can be in another language, so then it waits for those. */
+internal fun HomeViewModel.showSoon(item: MetaPreview) {
+    if (item.background.isNullOrBlank() || item.description.isNullOrBlank() || (currentTmdbSettings.enabled && currentTmdbSettings.modernHomeEnabled)) return
+    viewModelScope.launch {
+        delay(PATIENCE)
+        if (enrichingItemId.value != item.id) return@launch
+        markEnrichmentFailed(item.id)
+        setEnrichingItemId(null)
+    }
+}
+
+/** Puts the details into a title. When somebody looks at it already, its picture and its words stay, except for those that TMDB has translated. */
+internal fun HomeViewModel.keepShown(id: String, merge: (MetaPreview) -> MetaPreview): (MetaPreview) -> MetaPreview {
+    if (!showsAtOnce(id)) return merge
+    val translated = currentTmdbSettings.enabled && !currentTmdbSettings.language.startsWith("en")
+    return { item ->
+        val more = merge(item)
+        val kept = more.copy(background = item.background ?: more.background, logo = item.logo ?: more.logo)
+        if (translated) kept else kept.copy(name = item.name, description = item.description ?: more.description)
+    }
 }
 
 // ---- What Jiten says of a title ----

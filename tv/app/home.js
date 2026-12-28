@@ -88,7 +88,8 @@
       const row = said.get(addonBaseUrl.slice(BASE.length));
       if (!row) return { status: "error", message: "servers_failure_not_found" };
       const its = { addonId: ID + row.id, addonName: "Nuvigo" };
-      const items = skip ? [] : row.metas.map((meta) => ({ ...catalogRepository.mapMeta(meta), ...its, addonBaseUrl: "", catalogType: meta.type }));
+      // Those that bring a large picture are shown at once (heroReady, see the ninth patch).
+      const items = skip ? [] : row.metas.map((meta) => ({ ...catalogRepository.mapMeta(meta), ...its, addonBaseUrl: "", catalogType: meta.type, ...(meta.background && { heroReady: true }) }));
       return { status: "success", data: { ...its, addonBaseUrl, catalogId: CATALOG, catalogName: row.name, apiType: "series", items, isLoading: false, hasMore: false, currentPage: 0, supportsSkip: false, skipStep: 100, nextSkip: 0 } };
     };
 
@@ -100,7 +101,7 @@
       if (drawn?.length) careful("rows", arrange);
       return sortAndFilterRows.call(this, all, ...more);
     };
-    // The wide pictures of the other layouts are from rows that have some, unless somebody has chosen one of ours.
+    // The wide pictures of the other layouts stay those of the addons, unless somebody has chosen one of our rows.
     for (const name of ["collectHeroCandidates", "pickHeroItem"]) {
       const { [name]: choose } = home;
       home[name] = function (rows, ...more) {

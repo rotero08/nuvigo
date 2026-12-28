@@ -97,7 +97,7 @@ fn own(config: &Config) -> Value {
     let (r, home, titles) = (&config.recommendations, &config.stats.home, &config.stats.titles);
     let chosen = |all: &[(bool, &str)]| all.iter().filter(|one| one.0).map(|one| one.1.to_string()).collect::<Vec<_>>();
     json!({
-        "places": {"jiten": place("jiten"), "nihongotracker": place("nihongotracker"), "titles": place("titles")},
+        "places": {"jiten": place("jiten"), "nihongotracker": place("nihongotracker"), "titles": place("titles"), "pictures": place("pictures")},
         "keys": {"jiten": config.jiten.key.trim(), "nihongotracker": config.tracking.nihongotracker.key.trim()},
         "rows": {
             "on": japanese && r.enabled,
@@ -576,7 +576,7 @@ mod tests {
         let paths = crate::paths::Paths { config: folder.clone(), data: folder.clone(), cache: folder.clone(), run: folder.clone() };
         let app = App::new(paths, "http://127.0.0.1:1/x".into(), crate::nuvio::Nuvio::for_tests(crate::nuvio::Version::released("0.1.45")));
         let mut own = own(&parse("[recommendations]\nenabled = true\n[recommendations.rows]\nboth = false\neasy = true").unwrap().config);
-        own["places"] = json!({"jiten": "http://127.0.0.1:9/a", "nihongotracker": "http://127.0.0.1:9/b", "titles": "http://127.0.0.1:9/c"});
+        own["places"] = json!({"jiten": "http://127.0.0.1:9/a", "nihongotracker": "http://127.0.0.1:9/b", "titles": "http://127.0.0.1:9/c", "pictures": "http://127.0.0.1:9/d"});
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let rows = |fresh: bool| json!({"do": "rows", "own": own, "seen": [], "fresh": fresh});
         runtime.block_on(async {

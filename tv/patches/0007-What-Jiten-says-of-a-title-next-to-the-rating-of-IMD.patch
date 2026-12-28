@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 16:07:10 -0500
-Subject: [PATCH 7/8] What Jiten says of a title next to the rating of IMDb
+Subject: [PATCH 07/10] What Jiten says of a title next to the rating of IMDb
 
 The study tools have it for the large title of the home, a poster with the focus, the page of a title, and below posters.
 It is apart from the year, because Nuvio saves that with a title, in the library and in the account.
@@ -19,23 +19,23 @@ It is apart from the year, because Nuvio saves that with a title, in the library
  10 files changed, 31 insertions(+), 14 deletions(-)
 
 diff --git a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
-index 618fbee..b6ff902 100644
+index be84b6a..b60b63d 100644
 --- a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
 +++ b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
 @@ -270,7 +270,7 @@ export function createCatalogSeeAllScreenMethods02() {
+                 </div>
+                 ${
                    this.layoutPrefs?.posterLabelsEnabled !== false
-                     ? `
-                   <div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>
--                  <div class="seeall-card-year" dir="ltr">${escapeHtml(extractReleaseYear(item))}</div>
-+                  <div class="seeall-card-year" dir="ltr">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(extractReleaseYear(item))}</div>
-                 `
+-                    ? `<div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>`
++                    ? `<div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>${globalThis.NuvigoTV?.lineBelow?.(item) || ""}`
                      : ""
                  }
+               </article>
 diff --git a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
-index 035814e..ff366bb 100644
+index c329da3..db1c05a 100644
 --- a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
 +++ b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
-@@ -100,7 +100,7 @@ export function createFolderDetailScreenMethods03() {
+@@ -97,7 +97,7 @@ export function createFolderDetailScreenMethods03() {
              ${renderTitleStatusBadge(item, this.watchedTitleIds)}
            </div>
            <div class="seeall-card-title" dir="auto">${escapeHtml(item.name || "Untitled")}</div>
@@ -125,11 +125,11 @@ index 4f392b3..69f8d3b 100644
  }
  
 diff --git a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
-index 290ef56..d8a00a3 100644
+index 592e5e2..42c9945 100644
 --- a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
 +++ b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
-@@ -123,7 +123,8 @@ export function createPosterCardMarkup(
-     preferLandscapePoster ? "landscape" : "poster",
+@@ -126,7 +126,8 @@ export function createPosterCardMarkup(
+     shape,
      cardSettings
    );
 -  const subtitle = buildPosterSubtitle(normalized, layoutMode);
@@ -138,7 +138,7 @@ index 290ef56..d8a00a3 100644
    // Android's "always backdrop with logo" ignores supplied landscape artwork and
    // draws the backdrop with the clearlogo/title overlay instead.
    const ignoreLandscapePoster = (layoutMode === "modern" || preferLandscapePoster) && Boolean(cardSettings.alwaysShowLandscapeClearlogo);
-@@ -266,7 +267,7 @@ export function createPosterCardMarkup(
+@@ -273,7 +274,7 @@ export function createPosterCardMarkup(
                  ? `<img class="home-poster-landscape-logo" ${buildLazyImageAttributes(normalized.logo, { defer: deferPosterImages })} alt="" />`
                  : `<div class="home-poster-landscape-title">${escapeHtml(normalized.name || "Untitled")}</div>`
              }
@@ -147,7 +147,7 @@ index 290ef56..d8a00a3 100644
            </div>
          `
              : ""
-@@ -277,7 +278,7 @@ export function createPosterCardMarkup(
+@@ -284,7 +285,7 @@ export function createPosterCardMarkup(
            ? `
          <div class="home-poster-copy">
            <div class="home-poster-title" dir="auto">${escapeHtml(normalized.name || "Untitled")}</div>
@@ -195,28 +195,28 @@ index 67ddd5c..7f7d922 100644
            </div>
            <div class="home-modern-hero-secondary${display.secondaryHighlightText || display.badges.length || display.showImdbSecondary || display.languageText || display.mdbListMarkup ? "" : " is-empty"}">
 diff --git a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
-index 8cfd68d..f7abef6 100644
+index e2f95e2..bce2a2c 100644
 --- a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
 +++ b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
-@@ -387,7 +387,7 @@ export function createDiscoverScreenMethods01() {
-                        this.layoutPrefs?.posterLabelsEnabled !== false
-                          ? `
-                        <div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>
--                       <div class="seeall-card-year" dir="ltr">${escapeHtml(extractReleaseYear(item))}</div>
-+                       <div class="seeall-card-year" dir="ltr">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(extractReleaseYear(item))}</div>
-                      `
-                          : ""
-                      }
+@@ -390,7 +390,7 @@ export function createDiscoverScreenMethods01() {
+                              : ""
+                        }
+                      </div>
+-                     <div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>
++                     <div class="seeall-card-title" dir="${contentTextDirection(item.name)}">${escapeHtml(item.name || "Untitled")}</div>${globalThis.NuvigoTV?.lineBelow?.(item) || ""}
+                    </article>
+                  `;
+             })
 diff --git a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
-index 20a7212..a0b4b9a 100644
+index b7ebf86..a3f50c1 100644
 --- a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
 +++ b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
-@@ -339,7 +339,7 @@ export function createSearchScreenMethods02() {
-                     }
-                   </div>
-                   <div class="search-result-name" dir="${contentTextDirection(item.name || "Untitled")}">${escapeHtml(item.name || "Untitled")}</div>
--                  <div class="search-result-date">${escapeHtml(formatReleaseYear(item))}</div>
-+                  <div class="search-result-date">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(formatReleaseYear(item))}</div>
+@@ -373,7 +373,7 @@ export function createSearchScreenMethods02() {
+                   ${
+                     screen.layoutPrefs?.posterLabelsEnabled !== false
+                       ? `<div class="search-result-name" dir="${contentTextDirection(item.name || "Untitled")}">${escapeHtml(item.name || "Untitled")}</div>
+-                  <div class="search-result-date">${escapeHtml(formatReleaseYear(item))}</div>`
++                  <div class="search-result-date">${globalThis.NuvigoTV?.below?.(item) || escapeHtml(formatReleaseYear(item))}</div>`
+                       : ""
+                   }
                  </article>
-               `
-                 )

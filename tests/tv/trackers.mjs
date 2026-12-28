@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { addon } from "./addon.mjs";
-import { ACCOUNT, advised, cover, jiten, same, sameByImdb, titles } from "./jiten.mjs";
+import { ACCOUNT, advised, cover, jiten, picture, same, sameByImdb, titles } from "./jiten.mjs";
 
 export const KEY = "test-key-0001";
 export const TOKEN = "test-token-0001";
@@ -23,8 +23,10 @@ export async function trackers() {
     const { pathname, searchParams } = new URL(request.url, "http://x");
     const good = request.headers["x-api-key"] === KEY;
     if (pathname === "/asked") return say(200, own.asked);
-    own.asked.push(request.url);
+    if (searchParams.get("from") !== "addon") own.asked.push(request.url); // the pictures of the addon are here, too
     if (pathname.startsWith("/cover/")) return response.writeHead(200, { "Content-Type": "image/png" }).end(cover(pathname.slice(7, -4)));
+    const wide = pathname.startsWith("/pictures/") && picture(pathname.slice(9));
+    if (wide) return response.writeHead(200, { "Content-Type": "image/png", "Access-Control-Allow-Origin": "*" }).end(wide);
     if (pathname === "/titles") return own.listDown ? say(503, {}) : say(200, titles(base));
     if (pathname.startsWith("/jiten/")) {
       if (own.slow) await new Promise((done) => setTimeout(done, own.slow));
@@ -68,7 +70,7 @@ export async function trackers() {
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;
-  own.places = Object.fromEntries(["nihongotracker", "anilist", "arm", "anizip", "jiten", "titles"].map((name) => [name, `${base}/${name}`]));
+  own.places = Object.fromEntries(["nihongotracker", "anilist", "arm", "anizip", "jiten", "titles", "pictures"].map((name) => [name, `${base}/${name}`]));
   own.end = () => (server.closeAllConnections(), server.close());
   return own;
 }
