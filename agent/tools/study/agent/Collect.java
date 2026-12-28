@@ -40,11 +40,13 @@ public final class Collect {
         write(classes, Needs.STREAMS, "streams");
         write(classes, Needs.ADVICE, "advice");
         write(classes, Needs.HOME, "home");
+        write(classes, Needs.TITLE, "title");
         SettingsTransformer.change(SettingsTransformer.read(SettingsTransformer.SCREEN));
         BrandTransformer.check();
         StreamsTransformer.check();
         AdviceTransformer.check();
         HomeTransformer.check();
+        TitleTransformer.check();
         TrackingTransformer.check();
     }
 

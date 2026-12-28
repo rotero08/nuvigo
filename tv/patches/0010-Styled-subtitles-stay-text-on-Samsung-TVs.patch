@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 21:15:26 -0500
-Subject: [PATCH 10/10] Styled subtitles stay text on Samsung TVs
+Subject: [PATCH 10/11] Styled subtitles stay text on Samsung TVs
 
 Nuvio paints them with libass there, which looks better, but no word of a picture can be opened, and nothing knows where its lines are.
 ---

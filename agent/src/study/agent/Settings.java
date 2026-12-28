@@ -45,6 +45,7 @@ public final class Settings {
         Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, t) -> {
             if (!place(t, "study.advice.").isEmpty()) Advice.failed(t);
+            else if (!place(t, "study.title.").isEmpty()) TitleTransformer.failed(t);
             else if (ours(t) || shown && thread.getName().startsWith("AWT-EventQueue")) failed(t);
             if (before != null) {
                 before.uncaughtException(thread, t);

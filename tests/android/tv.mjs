@@ -215,6 +215,22 @@ async function home() {
     picture("home-title");
     press("BACK");
     await see(`${name}: Back leads to the home`, (texts) => has(texts, ROW) && has(texts, NUMBERS));
+    // The page of a title does not wait for a slow addon either.
+    await fetch(`${source.address}/late/45000`);
+    for (let i = 0; i < 3; i++) press("DPAD_RIGHT"), await sleep(400);
+    await sleep(2500);
+    const [about] = (await shown()).filter((t) => /^What happens in /.test(t));
+    press("DPAD_CENTER");
+    await sleep(1500);
+    picture("home-title-slow");
+    adb("shell", "settings", "put", "global", "animator_duration_scale", "0"); // it cannot look while something turns
+    await see(`${name}: the page of a title shows what is known of it at once, without buttons`, (texts) => texts.some((t) => t.startsWith(about)) && !has(texts, ROW) && !has(texts, "Part 1") && !has(texts, "Playback unavailable"), 15);
+    adb("shell", "settings", "put", "global", "animator_duration_scale", "1");
+    await fetch(`${source.address}/late/0`);
+    await see(`${name}: and the rest when the addon has answered`, (texts) => texts.some((t) => t.startsWith(about)) && (has(texts, "Part 1") || has(texts, "Playback unavailable")), 60);
+    picture("home-title-later");
+    press("BACK");
+    await see(`${name}: and Back leads to the home again`, (texts) => has(texts, ROW) && has(texts, NUMBERS));
   }
   ok("home: all that was asked is known", !services.wrong.length, services.wrong);
 

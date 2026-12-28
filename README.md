@@ -16,7 +16,7 @@ Japanese, Chinese, English, French, German and Spanish. Point at a word in the s
 [![Android, iPhone, iPad](https://img.shields.io/badge/Android_%C2%B7_iPhone_%C2%B7_iPad-1D1836?style=flat-square)](#on-phones)
 [![Samsung, LG, Android TV, Fire TV](https://img.shields.io/badge/Samsung_%C2%B7_LG_%C2%B7_Android_TV_%C2%B7_Fire_TV-1D1836?style=flat-square)](#on-a-samsung-tv)
 
-**On your phone, get it with**
+**On your phone or Android TV, get it with**
 
 <a href="https://delfostdev.github.io/nuvigo/obtainium/"><img src=".github/assets/badges/obtainium.png" height="40" alt="Get it on Obtainium"></a>
 <a href="https://komistore.app/app/?repo=delfostdev/nuvigo"><img src=".github/assets/badges/komi-store.png" height="40" alt="Get it on Komi Store"></a>

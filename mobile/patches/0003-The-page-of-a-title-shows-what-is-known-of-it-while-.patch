@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 01:35:28 -0500
+Subject: [PATCH 3/3] The page of a title shows what is known of it while an
+ addon is asked
+
+---
+ .../com/nuvio/app/features/details/MetaDetailsScreen.kt     | 4 +++-
+ .../kotlin/com/nuvio/app/features/home/HomeModels.kt        | 6 +++++-
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt
+index 7dd5eaf..724b93a 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt
+@@ -472,7 +472,9 @@ fun MetaDetailsScreen(
+         ) {
+             when {
+             displayedMeta == null && uiState.isLoading -> {
+-                NuvioLoadingIndicator(
++                com.nuvio.app.nuvigo.StudyWaiting(
++                    type = type,
++                    id = id,
+                     modifier = Modifier.align(Alignment.Center),
+                 )
+             }
+diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt
+index 382d110..bff2b31 100644
+--- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt
++++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt
+@@ -27,7 +27,11 @@ data class MetaPreview(
+     val ageRating: String? = null,
+     val language: String? = null,
+     val externalRatings: List<MetaExternalRating> = emptyList(),
+-)
++) {
++    init {
++        com.nuvio.app.nuvigo.StudySeen.saw(this)
++    }
++}
+ 
+ fun MetaPreview.stableKey(): String = "$type:$id"
+ 

@@ -1,0 +1,256 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 01:29:43 -0500
+Subject: [PATCH 11/11] The page of a title shows what is known of it while an
+ addon is asked
+
+---
+ css/components-43.css                         | 18 ++++++
+ js/data/local/seenTitles.js                   | 24 ++++++++
+ js/data/repository/catalogRepository.js       |  2 +
+ js/ui/screens/detail/detailKnownTitle.js      | 60 +++++++++++++++++++
+ .../screens/detail/detailKnownTitle.test.mjs  | 53 ++++++++++++++++
+ .../metaDetailsScreenMethods-02-mount.js      |  4 +-
+ .../libraryScreenMethods-07-activate-node.js  |  4 +-
+ 7 files changed, 163 insertions(+), 2 deletions(-)
+ create mode 100644 js/data/local/seenTitles.js
+ create mode 100644 js/ui/screens/detail/detailKnownTitle.js
+ create mode 100644 js/ui/screens/detail/detailKnownTitle.test.mjs
+
+diff --git a/css/components-43.css b/css/components-43.css
+index e8b63e6..da179d0 100644
+--- a/css/components-43.css
++++ b/css/components-43.css
+@@ -302,6 +302,24 @@
+   }
+ }
+ 
++/* A title that is known already waits for its buttons and episodes only. */
++.detail-known .series-primary-btn {
++  position: relative;
++  min-width: 0;
++  padding-left: 0;
++  padding-right: 0;
++  background: none;
++  box-shadow: none;
++  color: inherit;
++}
++
++.detail-known .player-loading-spinner-ring {
++  left: 0;
++  width: 48px;
++  height: 48px;
++  margin: -24px 0 0;
++}
++
+ .detail-loading-top {
+   margin-top: 260px;
+ }
+diff --git a/js/data/local/seenTitles.js b/js/data/local/seenTitles.js
+new file mode 100644
+index 0000000..965d675
+--- /dev/null
++++ b/js/data/local/seenTitles.js
+@@ -0,0 +1,24 @@
++// What catalogs have said about titles, for the page of a title: it draws this while an addon is asked for the rest.
++const MOST = 3000;
++const titles = new Map();
++const keyOf = (type, id) => `${type}:${id}`;
++
++/** How much there is to draw: the large picture, the text and the logo. */
++export const tells = (item) => (item?.background ? 4 : 0) + (item?.description ? 2 : 0) + (item?.logo ? 1 : 0);
++
++export function rememberTitle(item) {
++  if (!item?.id || !item.name || !tells(item)) {
++    return;
++  }
++  const key = keyOf(item.type || item.catalogType, item.id);
++  if (tells(titles.get(key)) > tells(item)) {
++    return;
++  }
++  titles.delete(key);
++  titles.set(key, item);
++  if (titles.size > MOST) {
++    titles.delete(titles.keys().next().value);
++  }
++}
++
++export const seenTitle = (type, id) => titles.get(keyOf(type, id)) || null;
+diff --git a/js/data/repository/catalogRepository.js b/js/data/repository/catalogRepository.js
+index fd60cb6..f2fcf67 100644
+--- a/js/data/repository/catalogRepository.js
++++ b/js/data/repository/catalogRepository.js
+@@ -1,3 +1,4 @@
++import { rememberTitle } from "../local/seenTitles.js";
+ import { MediaServerRepository, isMediaServerBase } from "../mediaserver/mediaServerRepository.js";
+ import { safeApiCall } from "../../core/network/safeApiCall.js";
+ import { selectCatalogEntries } from "../../core/util/catalogEntryMapper.js";
+@@ -122,6 +123,7 @@ class CatalogRepository {
+           addonName,
+           catalogType: type
+         }));
++        items.forEach(rememberTitle);
+ 
+         const hasMore = Boolean(supportsSkip && rawItemCount > 0);
+         const row = {
+diff --git a/js/ui/screens/detail/detailKnownTitle.js b/js/ui/screens/detail/detailKnownTitle.js
+new file mode 100644
+index 0000000..c491235
+--- /dev/null
++++ b/js/ui/screens/detail/detailKnownTitle.js
+@@ -0,0 +1,60 @@
++// The page of a title while Nuvio waits for an addon, which takes seconds with some: Nuvio's own header with what a
++// catalog has said, and a sign that turns where the buttons will be. It is only something to look at. It never becomes
++// `meta`: without its episodes a series would count as one with nothing watched.
++import { seenTitle, tells } from "../../../data/local/seenTitles.js";
++
++/** The fullest of all that is known about a title, or null if that is not worth to be drawn. */
++export function knownTitle(params, home, below = []) {
++  const { itemId, itemType = "movie" } = params || {};
++  const fits = (item) => item?.id === itemId && (item.type || item.catalogType || itemType) === itemType;
++  const rows = [].concat(...(home?.rows || []).map((row) => row?.result?.data?.items || [])); // no flatMap on the TVs of 2020
++  const found = [home?.heroItem, seenTitle(itemType, itemId), ...rows, ...(below || [])].filter(fits);
++  if (params?.fallbackBackground && params.fallbackTitle) {
++    found.push({ id: itemId, type: itemType, name: params.fallbackTitle, background: params.fallbackBackground });
++  }
++  const best = found.reduce((a, b) => (tells(b) > tells(a) ? b : a), null);
++  if (!best?.name || !(best.background || best.description)) {
++    return null;
++  }
++  // The poster stays out, as Nuvio would take it for the large picture and exchange it a moment later.
++  return { ...best, type: itemType, poster: "", landscapePoster: "", description: best.description || " ", trailers: [], trailerStreams: [] };
++}
++
++/** Draws it, and says whether there was something to draw. */
++export function renderKnownTitle(screen, { Router, isSeriesType, isRtlDetailLocale, escapeAttribute, renderLoadingIndicator }) {
++  const { episodes, trailerSource, meta: before } = screen;
++  try {
++    const meta = knownTitle(screen.params, Router.routes?.home, screen.moreLikeThisItems);
++    if (!meta) {
++      return false;
++    }
++    screen.episodes = [];
++    screen.meta = null;
++    const picture = escapeAttribute(String(meta.background || "").replace(/'/g, "%27"));
++    const movie = isSeriesType(meta.type) ? "" : " movie-detail";
++    screen.container.innerHTML = `
++        <div class="series-detail-shell detail-known${movie && `${movie}-shell`}${isRtlDetailLocale() ? " detail-rtl" : ""}" aria-busy="true">
++          <div class="series-detail-backdrop"${picture ? ` style="background-image:url('${picture}')"` : ""}></div>
++          <div class="series-detail-vignette"></div>
++          <div class="detail-bottom-shadow"></div>
++          <div class="series-detail-content${movie && `${movie}-content`}"><div>${screen.renderHeroSection({ meta, playLabel: "" })}</div></div>
++        </div>
++      `;
++    // Nothing in here can be reached yet.
++    screen.container.querySelector(".series-detail-actions").innerHTML =
++      `<div class="series-primary-btn" aria-hidden="true">${renderLoadingIndicator({ className: "player-loading-spinner-ring" })}</div>`;
++    // What only the addon knows, such as the length, has a line of its own. Its place stays free.
++    const facts = screen.container.querySelector(".detail-meta-stack");
++    if (facts && !facts.querySelector(".secondary:not(.nuvigo-line-of-title)")) {
++      facts.insertAdjacentHTML("beforeend", '<div class="detail-meta-row secondary">&nbsp;</div>');
++    }
++    return true;
++  } catch (error) {
++    console.warn("Nothing to show of a title before it is loaded", error);
++    return false;
++  } finally {
++    screen.episodes = episodes;
++    screen.trailerSource = trailerSource;
++    screen.meta = before;
++  }
++}
+diff --git a/js/ui/screens/detail/detailKnownTitle.test.mjs b/js/ui/screens/detail/detailKnownTitle.test.mjs
+new file mode 100644
+index 0000000..2a948a7
+--- /dev/null
++++ b/js/ui/screens/detail/detailKnownTitle.test.mjs
+@@ -0,0 +1,53 @@
++// The page of a title draws what a catalog has said while an addon is asked, and nobody takes that for the title itself.
++import assert from "node:assert/strict";
++import test from "node:test";
++import { rememberTitle, seenTitle } from "../../../data/local/seenTitles.js";
++import { knownTitle, renderKnownTitle } from "./detailKnownTitle.js";
++
++const full = { id: "tt1", type: "series", name: "Seen", background: "bg", description: "Text", logo: "logo", poster: "poster" };
++const params = { itemId: "tt1", itemType: "series", fallbackTitle: "Seen" };
++
++test("the fullest of all that is known is drawn, without its poster", () => {
++  rememberTitle(full);
++  rememberTitle({ id: "tt1", type: "series", name: "Less", background: "other" });
++  assert.equal(seenTitle("series", "tt1").name, "Seen");
++  const known = knownTitle(params, { rows: [{ result: { data: { items: [{ id: "tt1", type: "series", name: "Row", background: "row" }] } } }] });
++  assert.deepEqual([known.name, known.background, known.logo, known.poster], ["Seen", "bg", "logo", ""]);
++  assert.equal(knownTitle({ ...params, itemType: "movie" }, null), null);
++});
++
++test("a name and a poster alone are not worth it", () => {
++  rememberTitle({ id: "tt2", type: "movie", name: "Bare", poster: "poster" });
++  assert.equal(knownTitle({ itemId: "tt2", itemType: "movie", fallbackTitle: "Bare", fallbackPoster: "poster" }, {}), null);
++  assert.equal(knownTitle({ itemId: "tt2", itemType: "movie", fallbackTitle: "Bare", fallbackBackground: "wide" }, {}).background, "wide");
++});
++
++test("the screen holds nothing of it afterwards, also after a mistake", () => {
++  const internals = {
++    Router: { routes: { home: { heroItem: full } } },
++    isSeriesType: (type) => type === "series",
++    isRtlDetailLocale: () => false,
++    escapeAttribute: String,
++    renderLoadingIndicator: () => "<i></i>"
++  };
++  const actions = {};
++  const screen = {
++    params,
++    meta: "before",
++    episodes: ["before"],
++    container: { innerHTML: "", querySelector: (what) => (what === ".series-detail-actions" ? actions : null) },
++    renderHeroSection({ meta }) {
++      this.trailerSource = "mistaken";
++      return `${meta.name} ${this.episodes.length}`;
++    }
++  };
++  assert.equal(renderKnownTitle(screen, internals), true);
++  assert.match(screen.container.innerHTML, /Seen 0/);
++  assert.match(actions.innerHTML, /<i><\/i>/);
++  assert.deepEqual([screen.meta, screen.episodes, screen.trailerSource], ["before", ["before"], undefined]);
++  screen.renderHeroSection = () => {
++    throw new Error("changed");
++  };
++  assert.equal(renderKnownTitle(screen, internals), false);
++  assert.deepEqual([screen.meta, screen.episodes], ["before", ["before"]]);
++});
+diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
+index 04bbf00..52c2eca 100644
+--- a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
++++ b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
+@@ -1,5 +1,6 @@
+ import { detailShuffleSettings } from "./detailEpisodeShuffle.js";
+ import { nextShuffleVisit } from "../../../core/player/episodeShuffle.js";
++import { renderKnownTitle } from "./detailKnownTitle.js";
+ import * as internals from "./metaDetailsScreenContext.js";
+ 
+ export function createMetaDetailsScreenMethods02() {
+@@ -146,7 +147,8 @@ export function createMetaDetailsScreenMethods02() {
+         return;
+       }
+ 
+-      this.container.innerHTML = `
++      if (!renderKnownTitle(this, internals))
++        this.container.innerHTML = `
+           <div class="detail-loading-shell" aria-label="Loading detail">
+             <div class="detail-loading-top">
+               <div class="detail-loading-block detail-loading-poster"></div>
+diff --git a/js/ui/screens/library/libraryScreenMethods-07-activate-node.js b/js/ui/screens/library/libraryScreenMethods-07-activate-node.js
+index eb38ac7..83b7b2e 100644
+--- a/js/ui/screens/library/libraryScreenMethods-07-activate-node.js
++++ b/js/ui/screens/library/libraryScreenMethods-07-activate-node.js
+@@ -138,7 +138,9 @@ export function createLibraryScreenMethods07() {
+         Router.navigate("detail", {
+           itemId: node.dataset.itemId,
+           itemType: node.dataset.itemType || "movie",
+-          fallbackTitle: node.dataset.itemTitle || "Untitled"
++          fallbackTitle: node.dataset.itemTitle || "Untitled",
++          fallbackPoster: node.dataset.posterSrc || "",
++          fallbackBackground: node.dataset.backdropSrc || ""
+         });
+         return;
+       }

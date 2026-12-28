@@ -96,6 +96,10 @@ const HOME: &[(&str, &str)] = &[
     ("com/nuvio/app/features/home/HomeRepository", "publishCurrentState"),
 ];
 
+/// What the page of a title needs, to be there before an addon has answered.
+const TITLE: &[(&str, &str)] =
+    &[("com/nuvio/app/features/details/MetaDetailsScreenKt", "MetaDetailsScreen"), ("com/nuvio/app/features/home/MetaPreview", "getBanner")];
+
 const BRIDGE_SOURCE: &str = "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/player/desktop/NativePlayerBridge.kt";
 const PAGE_SOURCE: &str = "composeApp/src/desktopMain/resources/player-ui/ (controls.html, controls.js)";
 const NATIVE_SOURCE: &str = "composeApp/src/desktopMain/native/*/player_bridge.*";
@@ -242,6 +246,14 @@ const NEEDS: &[Need] = &[
         ours: "agent/src/study/agent/HomeTransformer.java, agent/home/Home.kt, mobile/kotlin/common/StudyStart.kt",
         theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/ (features/addons/AddonHttpClient.kt, features/home/HomeRepository.kt, features/catalog/CatalogData.kt)",
     },
+    Need {
+        name: "title",
+        vital: false,
+        expects: "what is known of a title from its poster, and the sign that turns on its page while an addon is asked, to draw Nuvio's own header there",
+        ours: "agent/src/study/agent/TitleTransformer.java, agent/title/Title.kt, mobile/kotlin/common/StudySeen.kt",
+        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/ (features/details/MetaDetailsScreen.kt, features/details/components/DesktopDetailHero.kt, \
+            DetailHero.kt, DetailMetaInfo.kt, features/home/HomeModels.kt)",
+    },
 ];
 
 /// Something the mod needs and did not find.
@@ -280,7 +292,7 @@ pub fn look(jars: &Path) -> Result<Vec<Flag>> {
     for file in &files {
         let mut jar = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(file)?))?;
         if jar.index_for_name(BRIDGE).is_some() {
-            return Ok(look_into(&mut jar, ["needs.txt", "needs-streams.txt", "needs-advice.txt", "needs-home.txt"].map(used_by)));
+            return Ok(look_into(&mut jar, ["needs.txt", "needs-streams.txt", "needs-advice.txt", "needs-home.txt", "needs-title.txt"].map(used_by)));
         }
     }
     let similar = files.iter().take(1).filter_map(|f| zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(f).ok()?)).ok());
@@ -304,7 +316,7 @@ fn used_by(part: &str) -> String {
     text
 }
 
-fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, [by_settings, by_streams, by_advice, by_home]: [String; 4]) -> Vec<Flag> {
+fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, [by_settings, by_streams, by_advice, by_home, by_title]: [String; 5]) -> Vec<Flag> {
     let mut flags = Vec::new();
     let mut read = |name: &str| {
         let mut bytes = Vec::new();
@@ -359,6 +371,7 @@ fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, [by_settings
     let mut streams = unlike(&by_streams);
     let mut advice = unlike(&by_advice);
     let mut home = unlike(&by_home);
+    let mut title = unlike(&by_title);
     let mut without = |parts: &[(&str, &str)]| -> Vec<String> {
         let gone = parts.iter().filter(|(class, part)| !read(&format!("{class}.class")).is_some_and(|bytes| has(&bytes, part)));
         gone.map(|(class, part)| format!("{part} in {class}")).collect()
@@ -378,6 +391,10 @@ fn look_into<R: Read + std::io::Seek>(jar: &mut zip::ZipArchive<R>, [by_settings
     home.extend(without(HOME));
     if !home.is_empty() {
         flags.push(Flag::new("home", format!("missing: {}", home.join(", "))));
+    }
+    title.extend(without(TITLE));
+    if !title.is_empty() {
+        flags.push(Flag::new("title", format!("missing: {}", title.join(", "))));
     }
     let gone = without(TRACKING);
     if !gone.is_empty() {
@@ -601,12 +618,12 @@ mod tests {
             ("player-ui/controls.js", b"chrome-hidden"),
         ];
         let mut changed_ones: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        for (class, part) in BRAND.iter().chain(STREAMS).chain(TRACKING).chain(ADVICE).chain(HOME) {
+        for (class, part) in BRAND.iter().chain(STREAMS).chain(TRACKING).chain(ADVICE).chain(HOME).chain(TITLE) {
             changed_ones.entry(format!("{class}.class")).or_default().extend([&(part.len() as u16).to_be_bytes(), part.as_bytes()].concat());
         }
         let ours = || changed_ones.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
         let used = "com/nuvio/Rows\n class\n static row (I)V\n method name ()V from java/lang/Enum\nkotlin/Unit\n static-field INSTANCE Lkotlin/Unit;\n";
-        let parts = |settings: &str| [settings.to_string(), used.to_string(), used.to_string(), used.to_string()];
+        let parts = |settings: &str| [settings.to_string(), used.to_string(), used.to_string(), used.to_string(), used.to_string()];
         assert_eq!(look_into(&mut jar(&whole.iter().copied().chain(ours()).collect::<Vec<_>>()), parts(used)), []);
         let changed: &[(&str, &[u8])] = &[
             (BRIDGE, b"\x01\x00\x0acreateView\x01\x00\x07dispose\x01\x00\x12subtitleTracksJson"),
@@ -616,15 +633,16 @@ mod tests {
         ];
         let rest = ours().filter(|(name, _)| !name.contains("ComposableSingletons") && !name.ends_with("StreamParser.class") && !name.ends_with("WatchProgressRepository.class") && !name.ends_with("ShelfComponentsKt.class") && !name.ends_with("AddonHttpClientKt.class"));
         let flags = look_into(&mut jar(&changed.iter().copied().chain(rest).collect::<Vec<_>>()), parts(&format!("{used}com/nuvio/Slider\n class\n")));
-        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, brand, streams, advice, home, tracking, page");
+        assert_eq!(names(&flags), "create, visible, addon-subtitles, updater, settings, brand, streams, advice, home, title, tracking, page");
         assert_eq!(flags.iter().filter(|f| f.vital()).count(), 2);
         assert_eq!(flags[4].found, "missing: com/nuvio/Rows.row, com/nuvio/Slider");
         assert_eq!(flags[5].found, "missing: Nuvio in com/nuvio/app/ComposableSingletons$MainKt");
         assert_eq!(flags[6].found, "missing: com/nuvio/Rows.row, parse in com/nuvio/app/features/streams/StreamParser");
         assert_eq!(flags[7].found, "missing: com/nuvio/Rows.row, NuvioViewAllPill in com/nuvio/app/core/ui/ShelfComponentsKt");
         assert!(flags[8].found.ends_with("httpGetTextWithHeaders in com/nuvio/app/features/addons/AddonHttpClientKt"));
-        assert!(flags[9].found.starts_with("missing: flushPlaybackProgress in com/nuvio/app/features/watchprogress/WatchProgressRepository"));
-        assert_eq!(flags[10].found, "only ui/player.html");
+        assert_eq!(flags[9].found, "missing: com/nuvio/Rows.row");
+        assert!(flags[10].found.starts_with("missing: flushPlaybackProgress in com/nuvio/app/features/watchprogress/WatchProgressRepository"));
+        assert_eq!(flags[11].found, "only ui/player.html");
     }
 
     #[test]
@@ -635,6 +653,7 @@ mod tests {
         assert!(used_by("needs-streams.txt").lines().any(|l| l.starts_with(" method loadEpisodeStreams (Ljava/lang/String;")));
         assert!(used_by("needs-advice.txt").lines().any(|l| l.starts_with(" static buildHomeCatalogDefinitions (Ljava/util/List;)")));
         assert!(used_by("needs-home.txt").lines().any(|l| l.starts_with(" static httpGetText (Ljava/lang/String;")));
+        assert!(used_by("needs-title.txt").lines().any(|l| l.starts_with(" static DesktopDetailHero (Lcom/nuvio/app/features/details/MetaDetails;")));
     }
 
     #[test]

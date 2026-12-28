@@ -5,7 +5,7 @@
     python3 tests/advice/check.py                          the newest Nuvio that the player check has downloaded
     python3 tests/advice/check.py --version 0.1.44-beta    another one of those
     python3 tests/advice/check.py --nuvio PATH             your own copy, as an unpacked folder
-    python3 tests/advice/check.py --only off rows          some of the checks: off, rows, moved, account, again, gone, key, numbers, title, switches
+    python3 tests/advice/check.py --only off rows          some of the checks: off, rows, moved, account, again, gone, key, numbers, title, waiting, switches
 
 Nuvio runs without an account, with a home and a display of its own. Its addon, Jiten and NihongoTracker are made up,
 and served by tests/tv/trackers.mjs, which needs Node. Pictures and logs are in target/advice-check.
@@ -172,9 +172,9 @@ def nothing_is_missing():
     check("no exception was thrown", not nuvio.said("at study.") and not nuvio.said("Exception in thread"), nuvio.said_in)
 
 
-def first(click=True):
+def first(click=True, name=ROW):
     """Clicks on the poster of the first title in the first row. When the mouse only rests there, Nuvio shows a preview."""
-    title = row(ROW)["box"]
+    title = row(name)["box"]
     card = min((n for n in nuvio.screen() if n["box"][1] > title[3] and n["box"][0] >= title[0] - 5 and (n["text"] or n["label"])), key=lambda n: (n["box"][0], n["box"][1]))
     nuvio.hands.move(int(card["box"][0]) + 60, int(title[3]) + 110)
     if click:
@@ -368,6 +368,39 @@ def title():
     picture("title-small")
 
 
+def waiting():
+    """The page of a title is there before the addon has said anything, also with everything of ours off."""
+    start("waiting", KEYS)
+    late = lambda ms: urllib.request.urlopen(f"{site['addon']}/late/{ms}", timeout=5).close()
+    episode = lambda: any("Part 1" in text for text in seen())
+    about = lambda: next((n for n in nuvio.screen() if "A quiet story" in n["text"]), None)
+    late(6000)
+    until(lambda: row(THEIRS) or onward(), 10)
+    time.sleep(1)
+    for size, name in ((None, "waiting"), (settings.NARROW, "waiting-small")):
+        if size:
+            nuvio.click("Back")
+            until(lambda: row("New"), 5)
+            nuvio.resize(size)
+            until(lambda: row("New") or onward(), 5)
+            time.sleep(1)
+        nuvio.hands.move(700, 60)
+        time.sleep(0.5)
+        first(name="New" if size else THEIRS)
+        opened = time.time()
+        check(f"the page has its text at once ({name})", until(lambda: nuvio.shows("Back") and about(), 3) and not episode(), seen)
+        print(f"      after {time.time() - opened:.1f} s", flush=True)
+        time.sleep(1.2)
+        before = about()["box"]
+        check(f"and no button that does nothing ({name})", not episode() and not any(n["text"].startswith("Play") for n in nuvio.screen() if n["box"][3] > 0 and "S1" in n["text"]), seen)
+        picture(name)
+        check(f"the episodes come with the addon ({name})", until(episode, 12), seen)
+        time.sleep(1)
+        picture(f"{name}-done")
+        print(f"      the text was at {before[:2]} and is at {about() and about()['box'][:2]}", flush=True)
+    nothing_is_missing()
+
+
 def switches():
     """Everything is switched on and off in Nuvio's settings while it runs."""
     start("switches", KEYS)
@@ -404,7 +437,7 @@ def switches():
     check("and the rows of the addon are as before", has(THEIRS, "New"), rows)
 
 
-ALL = {"off": off, "rows": recommended, "moved": moved, "account": account, "again": again, "gone": gone, "key": key, "numbers": numbers, "title": title, "switches": switches}
+ALL = {"off": off, "rows": recommended, "moved": moved, "account": account, "again": again, "gone": gone, "key": key, "numbers": numbers, "title": title, "waiting": waiting, "switches": switches}
 
 
 def main():

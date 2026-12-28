@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 16:49:14 -0500
-Subject: [PATCH 08/10] The home of the last time at every start
+Subject: [PATCH 08/11] The home of the last time at every start
 
 Nuvio keeps the rows of its home, to show them until its addons answer. On a real TV they were hardly ever seen: only when they were less than 12 hours old, when they were read within half a second in which the TV also draws, and when no addon was faster. Then they were gone again as soon as the first six rows had come, and one that did not come at all became an empty one. They were also only written after the very last row, which takes a minute with many addons.
 

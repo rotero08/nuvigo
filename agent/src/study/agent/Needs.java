@@ -25,8 +25,8 @@ import java.util.function.Function;
  * the "abstract" methods that ours bring for it.
  */
 final class Needs {
-    /** For the pages in Nuvio's settings, for the search ahead, for recommendations and numbers, and for the quick start of the home. */
-    static final String PAGES = "study/needs.txt", STREAMS = "study/needs-streams.txt", ADVICE = "study/needs-advice.txt", HOME = "study/needs-home.txt";
+    /** For the pages in Nuvio's settings, for the search ahead, for recommendations and numbers, for the quick start of the home, and for the page of a title. */
+    static final String PAGES = "study/needs.txt", STREAMS = "study/needs-streams.txt", ADVICE = "study/needs-advice.txt", HOME = "study/needs-home.txt", TITLE = "study/needs-title.txt";
 
     private final Function<String, byte[]> files;
     private final Map<String, Shape> shapes = new HashMap<>();

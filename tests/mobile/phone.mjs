@@ -323,6 +323,19 @@ async function advice() {
   picture("home-all");
   press("BACK");
   await see("home: Back leads to the home again", (texts) => has(texts, ROW) && has(texts, NUMBERS));
+  // The page of a title does not wait for a slow addon. This one has not been opened yet.
+  await fetch(`${source.address}/late/20000`);
+  nodes = await shown();
+  const name = at(nodes, ROW);
+  adb("shell", "input", "tap", String(name[0] + 420), String(at(nodes, NUMBERS)[3] + 150));
+  await sleep(4000); // until its picture is there, on a slow virtual phone
+  picture("home-title-slow");
+  await see("home: the page of a title shows what is known of it at once, without buttons", (texts) => has(texts, /^What happens in /) && !has(texts, ROW) && !has(texts, /Part 1/) && !has(texts, "Playback unavailable"), 8);
+  await fetch(`${source.address}/late/0`);
+  await see("home: and the rest when the addon has answered", (texts) => has(texts, /^What happens in /) && (has(texts, /Part 1/) || has(texts, "Playback unavailable")), 40);
+  picture("home-title-later");
+  press("BACK");
+  await see("home: and Back leads to the home once more", (texts) => has(texts, ROW) && has(texts, NUMBERS));
   await swipe([0.5, 0.8], [0.5, 0.45], 700);
   await see("home: the row for somebody's level is the next one", (texts) => texts.indexOf(LEVEL) > texts.indexOf(ROW), 20);
   picture("home-rows");

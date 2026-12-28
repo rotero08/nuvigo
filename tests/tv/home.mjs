@@ -82,6 +82,39 @@ async function slow(check, { source, into }) {
   const theirs = await next(whole);
   times.push(theirs.took);
   check.ok("one of the addon's own row waits for a moment, and not for all of it", theirs.right && theirs.took < 2300, theirs);
+
+  // The page of a title does not wait for it either. What cannot be reached yet is not shown as if it could.
+  const page = () =>
+    tv.js(`(() => {
+      const shell = document.querySelector("#detail .series-detail-shell"), of = (what) => shell?.querySelector(what), top = (what) => Math.round(of(what)?.getBoundingClientRect().top ?? -1);
+      return { waits: Boolean(document.querySelector("#detail .detail-known")), text: of(".detail-synopsis-preview")?.textContent.trim() ?? "", picture: of(".series-detail-backdrop")?.style.backgroundImage ?? "", logo: of(".series-detail-logo")?.src ?? "",
+        reach: document.querySelectorAll("#detail .focusable").length, episodes: document.querySelectorAll("#detail .series-episode-card").length, at: [top(".detail-hero-brand"), top(".series-detail-description")] };
+    })()`);
+  await late(4000);
+  await unknown("test.addon_series_popular");
+  const { id } = await next(whole);
+  const opened = Date.now();
+  await tv.key("ok");
+  let known = await page();
+  while (!known.waits && Date.now() - opened < 3000) {
+    await sleep(25);
+    known = await page();
+  }
+  const took = Date.now() - opened;
+  await sleep(700); // until its logo has its size
+  known = await page();
+  check.ok("the page of a title shows what is known of it at once", known.waits && known.text && known.picture.includes(id) && known.logo.includes(id) && took < 1200, { took, ...known });
+  check.ok("and nothing there can be pressed yet", !known.reach && !known.episodes, known);
+  await tv.picture("page-waits");
+  await tv.until(`document.querySelectorAll("#detail .focusable").length > 3`, 12, "the page with its buttons").catch(() => {});
+  await sleep(500);
+  const done = await page();
+  check.ok("the buttons and episodes come with the addon, and the rest stays where it is", !done.waits && done.episodes && done.at.every((y, i) => Math.abs(y - known.at[i]) < 3), [known, done]);
+  await tv.picture("page-done");
+  await tv.key("back");
+  await tv.until(`${ROUTER}.getCurrent() === "home"`, 5, "the home");
+  check.page = `the page of a title is there after ${took} ms`;
+
   await late(0);
   await into(key("level"));
   await unknown(key("level"));
@@ -298,7 +331,7 @@ export async function home(check, { folder, fromPhone, settings }) {
     await start();
     at = Date.now();
     await see("and a start does not wait for that addon, neither for ours nor for its own rows of the last time", (s) => s.rows.join() === all.rows.join() && s.own.both >= 5 && s.own.easy >= 5, 1.5);
-    check.times = `${check.slow}, other rows ${byKey} ms after the key, and all of them ${Date.now() - at} ms after a start`;
+    check.times = `${check.slow}, ${check.page}, other rows ${byKey} ms after the key, and all of them ${Date.now() - at} ms after a start`;
     await start(SLOW);
     await see("not on a slow TV either", (s) => s.rows.join() === all.rows.join() && s.own.both >= 5 && s.own.easy >= 5, 1.5);
     // After a few seconds Nuvio gives up on it, and would show empty rows.

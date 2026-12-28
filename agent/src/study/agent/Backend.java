@@ -21,6 +21,9 @@ final class Backend {
     /** Whether the home starts with what the addons said the last time. The program gives a folder for that. */
     static final boolean HOME = System.getenv("STUDY_TOOLS_KEPT") != null;
 
+    /** Whether the page of a title shows at once what is known of it. */
+    static final boolean TITLE = !"off".equals(System.getenv("STUDY_TOOLS_TITLE"));
+
     private Backend() {}
 
     static boolean configure() {

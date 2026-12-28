@@ -71,7 +71,7 @@ pub async fn run(paths: &Paths, nuvio: &Nuvio, arguments: &[String], tools: bool
         nuvio.set(&mut command, "STUDY_TOOLS_IPC", &ipc);
         // Parts on Nuvio's own pages that do not work in this version.
         let flags = State::load(paths).flags.remove(&nuvio.version.to_string()).unwrap_or_default();
-        for (flag, part) in [("settings", "STUDY_TOOLS_SETTINGS"), ("advice", "STUDY_TOOLS_ADVICE")] {
+        for (flag, part) in [("settings", "STUDY_TOOLS_SETTINGS"), ("advice", "STUDY_TOOLS_ADVICE"), ("title", "STUDY_TOOLS_TITLE")] {
             if flags.iter().any(|f| f.name == flag) {
                 nuvio.set(&mut command, part, "off");
             }

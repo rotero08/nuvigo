@@ -34,6 +34,11 @@ public final class Agent {
                 inst.addTransformer(home, false);
                 home.start();
             }
+            if (Backend.TITLE) {
+                TitleTransformer title = new TitleTransformer();
+                inst.addTransformer(title, false);
+                title.start();
+            }
             if (Backend.ADVICE) {
                 AdviceTransformer advice = new AdviceTransformer();
                 inst.addTransformer(advice, false);

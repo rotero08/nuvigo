@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 16:07:10 -0500
-Subject: [PATCH 07/10] What Jiten says of a title next to the rating of IMDb
+Subject: [PATCH 07/11] What Jiten says of a title next to the rating of IMDb
 
 The study tools have it for the large title of the home, a poster with the focus, the page of a title, and below posters.
 It is apart from the year, because Nuvio saves that with a title, in the library and in the account.
