@@ -461,6 +461,97 @@ const parts = {
     check.ok("forward goes forward", seen >= 253 && seen < 263, seen);
   },
 
+  /** What the TV leaves out of the sound after a pause is there, because it goes back while the words are read. */
+  async sound(check) {
+    const { tv } = check;
+    check.ok("it is on for a TV that leaves something out", await tv.js("NuvigoTV.settings.again"));
+    for (const [name, wait] of [["read", 900], ["closed at once", 0]]) {
+      await tv.js("__tv.keys = 2500; 0");
+      await check.line(2, 1.6);
+      await tv.js("__tv.speed = 1; __tv.calls.length = 0; 0");
+      await check.keys("up");
+      await tv.until(`__tv.state === "PAUSED" && NuvigoTV.state.open`, 2, "the video to wait");
+      const line = await tv.js("NuvigoTV.state.line.text");
+      await sleep(wait);
+      const stood = (await tv.js("NuvigoTV.state.line.start")) + 1.6;
+      check.ok(`${name}: the words of the line stay`, (await tv.js("NuvigoTV.state.line?.text")) === line);
+      const began = Date.now();
+      await check.keys("back");
+      await tv.until(`__tv.state === "PLAYING"`, 3, "the video to go on");
+      const took = Date.now() - began;
+      const from = await tv.js(`__tv.at / 1000`);
+      check.ok(`${name}: it goes on from an earlier place`, from <= stood - 0.3 && from > stood - 8, [from, stood]);
+      if (wait) check.ok("and at once", took < 200, took);
+      await check.see(`${name}: without the controls`, (s) => !s.open && !s.controls);
+    }
+    // Somebody who had paused the video themselves finds it as it was.
+    await tv.js("__tv.keys = 0; 0");
+    await check.line(2);
+    await tv.js("NuvigoTV.player().togglePause({ focusControls: false }); NuvigoTV.player().setControlsVisible(false); __tv.calls.length = 0; NuvigoTV.open(); 0");
+    await sleep(400);
+    await check.keys("back");
+    await sleep(300);
+    check.ok("a video that was waiting already stays where it is", (await tv.js(`__tv.state === "PAUSED" && !__tv.calls.some(([name]) => name === "seekTo")`)));
+  },
+
+  /** Somebody who learns nothing has Nuvio as it is, and nothing is loaded for them. */
+  async none(check) {
+    const { tv } = check;
+    await tv.until("NuvigoTV.ready", 10, "the study tools");
+    const preferred = () => tv.js(`NuvigoTV.shared("data/local/playerSettingsStore").PlayerSettingsStore.get().subtitleStyle.preferredLanguage`);
+    check.ok("it is the first choice", (await tv.js("NuvigoTV.settings.language")) === "none");
+    check.ok("nothing is loaded", await tv.js(`!NuvigoTV.dictionary && !performance.getEntriesByType("resource").some((r) => /forms-|jiten|nihongo/i.test(r.name))`), await tv.js(`[Boolean(NuvigoTV.dictionary), ...performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /forms-|jiten|nihongo/i.test(n))]`));
+    check.ok("Nuvio chooses its own subtitles", (await preferred()) === "en", await preferred());
+    await tv.js("NuvigoTV.player().setControlsVisible(false); 0");
+    await check.keys("up");
+    await check.see("up is Nuvio's own", (s) => !s.open && !s.panel && s.controls);
+    const buttons = await tv.js("NuvigoTV.player().getControlDefinitions().map((c) => c.action).filter((a) => /nuvigo/.test(a))");
+    check.ok("there is no button of ours", !buttons.length, buttons);
+    await tv.js("NuvigoTV.player().openSubtitleDialog(); 0");
+    await sleep(300);
+    check.ok("and Nuvio's menu has no second subtitle", await tv.js(`NuvigoTV.player().subtitleDialogVisible && !document.querySelector(".nuvigo-tabs")`));
+    await tv.picture("menu");
+    await tv.js("NuvigoTV.player().closeSubtitleDialog?.(); 0");
+    await check.keys("back");
+    const rows = () => tv.js(`(NuvigoTV.panel.open(), [...document.querySelectorAll(".nuvigo-panel h3, .nuvigo-panel .nuvigo-row")].map((n) => n.innerText.split(String.fromCharCode(10))[0]).join("|"))`);
+    const few = await rows();
+    check.ok("the settings have the language and what is left", /Language you learn/.test(few) && /Tracking/.test(few) && !/Dictionaries|Second subtitle|Recommendations/.test(few), few);
+    await tv.picture("settings");
+    await tv.js("NuvigoTV.panel.close(); 0");
+
+    // Everything comes with a language, without a restart.
+    await check.set({ language: "ja" });
+    const problems = await tv.js(`(async () => { const item = { id: "JMdict", url: location.origin + "/dictionaries/JMdict.zip", bytes: 1e6 }; await NuvigoTV.download(item); NuvigoTV.set("hints", 3); return item.problem ?? ""; })()`);
+    check.ok("a dictionary can be added", !problems, problems);
+    check.ok("Nuvio chooses the subtitles of the language", (await preferred()) === "ja", await preferred());
+    // The next video begins with them. In this one somebody chooses them.
+    await tv.js(`{ const p = NuvigoTV.player(); p.applySubtitleEntry(p.collectSubtitleOptionItems().find((o) => o.languageKey === "ja").entry); } 0`);
+    await tv.until("NuvigoTV.lines.at(-1)?.tokens", 6, "the first line of a subtitle that was switched on");
+    await sleep(500);
+    await check.line(0);
+    await check.keys("up");
+    await check.see("up opens the words now", (s) => s.open && s.word === "困っている");
+    await check.set({ language: "none" });
+    await check.see("and without a language they are gone", (s) => !s.open);
+    await tv.js(`if (__tv.state !== "PLAYING") NuvigoTV.player().togglePause({ focusControls: false }); NuvigoTV.player().setControlsVisible(false); 0`);
+    await sleep(800);
+    await check.keys("up");
+    await check.see("up is Nuvio's own again", (s) => !s.open && s.controls);
+    check.ok("so are the subtitles", (await preferred()) === "en", await preferred());
+
+    const again = async () => {
+      await tv.js("location.reload(); 0");
+      await sleep(300);
+      await tv.until("globalThis.NuvigoTV?.ready", 15, "the app to start again");
+      return tv.js("NuvigoTV.settings.language");
+    };
+    check.ok("that stays after a restart, whatever dictionaries there are", (await again()) === "none");
+    await tv.js(`localStorage.removeItem("nuvigo.study"); 0`);
+    check.ok("dictionaries from before there was a choice are Japanese", (await again()) === "ja");
+    await tv.js(`localStorage.setItem("nuvigo.study", '{"skip":true}'); 0`);
+    check.ok("and so are settings", (await again()) === "ja");
+  },
+
   /** A dictionary that has only the shorter word tells what it knows: 存分 for 存分に. */
   async shorter(check) {
     const { tv } = check;
@@ -602,8 +693,13 @@ const parts = {
     await with_({ again: true });
     for (const [keys, jumps] of LG ? [[0, 1]] : [[0, 1], [2500, 2]]) {
       await check.line(2);
+      const said = await tv.js(`__tv.keys = ${keys}; __tv.calls.length = 0; NuvigoTV.lines.at(-1).start`);
       await check.keys("up");
-      const said = await tv.js(`__tv.keys = ${keys}; __tv.calls.length = 0; NuvigoTV.state.line.start`);
+      const there = await check.see("again: the words are open while it goes back", (s) => s.open && s.tv === "PAUSED" && !s.controls && s.popup);
+      await tv.until(`__tv.now() / 1000 < ${said}`, 3, "the video to go back");
+      await sleep(300);
+      const later = await check.look();
+      check.ok("again: nothing moves meanwhile", later.open && later.tv === "PAUSED" && later.word === there.word && later.box?.top === there.box?.top, [there, later]);
       await check.keys("ok");
       await tv.until(`__tv.calls.some(([name]) => name === "play")`, 4, "the video to go on");
       const [from, times] = await tv.js(`[__tv.now() / 1000, __tv.calls.filter(([name]) => name === "seekTo").length]`);
@@ -1392,6 +1488,8 @@ const starts = {
   menuass: { subtitles: "lines.ass", more: [["english.srt", "eng"]] },
   twofile: { subtitles: null, more: [["english.srt", "eng"]], dictionary: false, before: INSIDE.replace(/\];\n/, `, { index: 3, type: "TEXT", extra_info: '{"track_num":"1","track_lang":"eng","subtitle_type":"-1","fourCC":"text/plain"}' }];\n`) },
   jumps: { dictionary: false },
+  sound: { settings: { language: "ja" } },
+  none: { settings: null, dictionary: false },
   inside: { subtitles: null, before: INSIDE },
   page: { video: false },
   services: { video: false, dictionary: false },
@@ -1404,15 +1502,15 @@ const starts = {
 };
 
 async function run(name) {
-  const { subtitles, language, more, video = true, files: extra = {}, dictionary = true, before = "", load = DICTIONARIES } = starts[name] ?? {};
+  const { subtitles, language, more, video = true, files: extra = {}, dictionary = true, before = "", load = DICTIONARIES, settings } = starts[name] ?? {};
   const pictures = mkdtempSync(path.join(tmpdir(), "nuvigo-check-"));
   const began = Date.now();
   let check = { name, passed: 0, failed: [] };
   let tv;
   try {
-    tv = await Tv.open({ folder, chromium: CHROMIUM, files: { ...files, ...archives, ...extra }, pictures, before: typeof before === "function" ? await before() : before });
+    tv = await Tv.open({ folder, chromium: CHROMIUM, files: { ...files, ...archives, ...extra }, pictures, before: typeof before === "function" ? await before() : before, settings });
     check = new Check(name, tv);
-    if (video) await play(tv, { subtitles, language, more });
+    if (video) await play(tv, { subtitles, language, more, chosen: settings !== null });
     else await tv.until(`Boolean(globalThis.__NUVIO_SHARED_MODULES__?.["js/ui/navigation/routerState.js"]) && !document.getElementById("nuvio-startup-splash")`, 20, "Nuvio to start");
     if (dictionary) {
       await tv.until("NuvigoTV.ready", 10, "the study tools");
@@ -1442,7 +1540,7 @@ async function run(name) {
 const wanted = process.argv.slice(2);
 for (const name of wanted) if (!parts[name]) throw new Error(`there is no part ${name}: ${Object.keys(parts).join(", ")}`);
 // Samsung's own player and its links from a launcher.
-const SAMSUNG = ["jumps", "inside", "twofile", "links"];
+const SAMSUNG = ["sound", "jumps", "inside", "twofile", "links"];
 const names = wanted.length ? wanted : Object.keys(parts).filter((name) => !LG || !SAMSUNG.includes(name));
 // Two at a time, and the one that measures time alone.
 const SERVICE_PARTS = ["phone", "adding", "tracking", "services", "home"]; // they need the TV's service, and there is one port for it

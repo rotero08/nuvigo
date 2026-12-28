@@ -62,7 +62,7 @@ pub fn tree(config: &Config) -> Value {
     serde_json::to_value(config).unwrap_or_default()
 }
 
-static DEFAULTS: LazyLock<Value> = LazyLock::new(|| tree(&Config::default()));
+static DEFAULTS: LazyLock<Value> = LazyLock::new(|| tree(&crate::config::parse(crate::config::DEFAULT).expect("default config is valid").config));
 
 pub fn at<'a>(tree: &'a Value, setting: &str) -> Option<&'a Value> {
     let mut here = tree;
@@ -240,7 +240,14 @@ pub fn describe(facts: &Facts) -> Vec<Page> {
 /// What the pages draw: without what has no use now.
 pub fn visible(facts: &Facts) -> Vec<Page> {
     let mut pages = describe(facts);
+    if !facts.config.learns() {
+        let rest = ["lookup", "player", "anilist", "updates"];
+        pages.retain(|page| rest.contains(&page.id));
+    }
     for page in &mut pages {
+        if !facts.config.learns() {
+            page.groups.retain(|group| !["pointer", "playback", "scope", "list", "nuvio", "ocr"].contains(&group.id));
+        }
         page.groups.iter_mut().for_each(|group| group.items.retain(|item| !item.hidden));
         page.groups.retain(|group| !group.items.is_empty());
     }
@@ -252,14 +259,14 @@ impl Describe<'_> {
         let c = &self.facts.config.search;
         let held = c.method == SearchMethod::Modifier || c.nested == Nested::Modifier;
         let spaced = c.language.spaced();
-        let languages: Vec<(&str, &str)> = Language::ALL.iter().map(|l| (l.code(), l.name())).collect();
+        let languages: Vec<(&str, &str)> = std::iter::once(&Language::Nothing).chain(&Language::ALL).map(|l| (l.code(), l.name())).collect();
         Page::new("lookup", "Looking words up", "The language you learn, and how a word is picked", "search")
             .group(
                 "language",
                 "Language",
                 vec![
                     self.choice("search.language", "Language you learn", &languages)
-                        .note("Its words are looked up, with the dictionaries and recordings for it, in the first or the second subtitle: whichever is in this language."),
+                        .note(if self.facts.config.learns() { "Its words are looked up, with the dictionaries and recordings for it, in the first or the second subtitle: whichever is in this language." } else { "Choose one to look up words in the subtitles, make cards and more. With None, everything for learning is off." }),
                 ],
             )
             .group(
@@ -283,11 +290,12 @@ impl Describe<'_> {
                 "While a video plays",
                 vec![
                     self.switch("search.while-playing", "Look words up during playback")
-                        .note("The video pauses when the popup opens. Otherwise words are looked up while it is paused."),
-                    self.switch("search.pause-on-hover", "Pause at the subtitle").note("The video pauses when the pointer goes to the subtitle."),
-                    self.switch("search.resume-after-hover", "Go on afterwards")
-                        .note("The video continues when the pointer leaves the subtitle.")
-                        .only_if(c.pause_on_hover),
+                        .note("The video pauses when the popup opens, and goes on when you leave it. Otherwise words are looked up while it is paused.")
+                        .only_if(!c.keep_playing),
+                    self.switch("search.pause-on-hover", "Pause at the subtitle")
+                        .note("The video pauses when the pointer goes to the subtitle, and goes on when it leaves.")
+                        .only_if(!c.keep_playing),
+                    self.switch("search.keep-playing", "Never pause").note("The video goes on while you look words up."),
                 ],
             )
             .group(

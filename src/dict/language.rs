@@ -21,11 +21,15 @@ pub enum Language {
     German,
     #[serde(rename = "es")]
     Spanish,
+    /// Somebody only wants to watch.
+    #[serde(rename = "none")]
+    Nothing,
 }
 
 use Language::*;
 
 impl Language {
+    /// Those that can be learned.
     pub const ALL: [Language; 6] = [Chinese, English, French, German, Japanese, Spanish];
 
     pub fn code(self) -> &'static str {
@@ -36,6 +40,7 @@ impl Language {
             French => "fr",
             German => "de",
             Spanish => "es",
+            Nothing => "none",
         }
     }
 
@@ -47,6 +52,7 @@ impl Language {
             French => "French",
             German => "German",
             Spanish => "Spanish",
+            Nothing => "None",
         }
     }
 
@@ -72,14 +78,15 @@ impl Language {
             French => ("eau", ""),
             German => ("Wasser", ""),
             Spanish => ("agua", ""),
+            Nothing => ("", ""),
         }
     }
 
     pub fn rules(self) -> &'static Deinflector {
-        static ALL: [OnceLock<Deinflector>; 6] = [const { OnceLock::new() }; 6];
+        static ALL: [OnceLock<Deinflector>; 7] = [const { OnceLock::new() }; 7];
         ALL[self as usize].get_or_init(|| match self {
             Japanese => Deinflector::new(include_str!("../../assets/deinflect/japanese.json")),
-            Chinese => Deinflector::default(),
+            Chinese | Nothing => Deinflector::default(),
             English => Deinflector::new(include_str!("../../assets/deinflect/english.json")),
             French => Deinflector::new(include_str!("../../assets/deinflect/french.json")),
             German => Deinflector::new(include_str!("../../assets/deinflect/german.json")),

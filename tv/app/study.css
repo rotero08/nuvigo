@@ -1,6 +1,8 @@
 /* The words of a subtitle and their popup, for a TV that is three metres away. */
 .nuvigo-choosing:not(.nuvigo-live):not(.nuvigo-in-second) #playerHtmlSubtitles, .nuvigo-choosing:not(.nuvigo-live):not(.nuvigo-in-second) #playerAssSubtitles, .nuvigo-in-second:not(.nuvigo-live) .nuvigo-second:not(.nuvigo-line), .nuvigo-choosing .player-controls-overlay, .nuvigo-choosing .player-pause-overlay { visibility: hidden !important; }
 .nuvigo-choosing :focus-visible { outline: none !important; }
+/* The video goes back while the words are read, and nobody waits for that. */
+.nuvigo-choosing #playerBufferingSpinner, .nuvigo-choosing #playerLoadingOverlay { visibility: hidden !important; }
 
 /* The colours and shapes of the popup on a computer, in assets/web/study.css. */
 .nuvigo-words {

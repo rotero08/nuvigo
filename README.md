@@ -100,7 +100,7 @@ curl -fLo nuvigo https://github.com/delfostdev/nuvigo/releases/latest/download/n
 chmod +x nuvigo && ./nuvigo install
 ```
 
-Then start **Nuvigo** from the menu, choose *Language you learn* under *Study tools > Looking words up* in the settings, open a video with subtitles in it and point at a word. It comes without dictionaries. The first time, you are offered a free one for your language, and you can add your own in the settings. Updates come from here and install themselves.
+Then start **Nuvigo** from the menu. At first no language is chosen, and it is a Nuvio for watching. To learn, choose *Language you learn* under *Study tools > Looking words up* in the settings, open a video with subtitles in it and point at a word. It comes without dictionaries. The first time, you are offered a free one for your language, and you can add your own in the settings. Updates come from here and install themselves.
 
 `./nuvigo doctor` checks the setup, Anki included, and `./nuvigo uninstall` removes it. On Windows and macOS, only automatic checks have used it so far. If something is off there, please open an [issue](https://github.com/delfostdev/nuvigo/issues).
 
@@ -109,7 +109,7 @@ Then start **Nuvigo** from the menu, choose *Language you learn* under *Study to
 There is a version for Samsung TVs with Tizen, made from [Nuvio's TV app](https://github.com/NuvioMedia/NuvioTVSmart). Press **Up** while a subtitle in the language you learn is on the screen: the first word is marked, with a short popup, and the arrows go from word to word. A phone or a mouse can be the pointer instead. *Subtitles* in the settings adds a second one, in another language, at the other end of the picture, and can hide either of them until you press **Up**. There are no Anki cards on the TV.
 
 1. Switch on [developer mode](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) on the TV, with the address of your computer.
-2. Download the file that ends in `.wgt` from the [TV release](https://github.com/delfostdev/nuvigo/releases/tag/tv), and install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung). It takes the place of Nuvio's own app, so if that is on the TV, remove it first.
+2. Download the file that ends in `.wgt` from the [TV release](https://github.com/delfostdev/nuvigo/releases/tag/tv), and install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung). It is an app of its own, so Nuvio can stay. Whoever has a Nuvigo from before 1.8.303 removes that one, which had the ID of Nuvio, and adds the dictionaries again.
 3. Choose *Language you learn* under *Study tools* in the app's settings, then open *Dictionaries* there. Free ones are a download, and *Add dictionaries* shows an address where a phone or a computer sends your own Yomitan files to the TV.
 
 After that it updates itself from here. It has been tried on one TV so far, an S90F from 2025.
@@ -190,7 +190,7 @@ Three things are worth a look at the start: your language under *Looking words u
 
 | Page | What you can choose there |
 | --- | --- |
-| **Looking words up** | The language you learn. Whether pointing is enough or a key has to be held, and for how long. Words are looked up while the video is paused, and here you can allow it during playback, or let the video pause when you point at the subtitle. Looking up words inside definitions. |
+| **Looking words up** | The language you learn. Whether pointing is enough or a key has to be held, and for how long. Words are looked up while the video is paused, and here you can allow it during playback, have it never pause, or let the video pause when you point at the subtitle. Looking up words inside definitions. |
 | **Popup** | Size, dark, black or light, colors and fonts, and what is in it: conjugation, tags, frequencies, pitch accents. The word can be read aloud when it opens. |
 | **Subtitles** | Cutting out parts like names or sound effects, joining lines, copying each line, and a pause at the end of every line. |
 | **First and second subtitle** | For each one on its own: always there, only when you point at its place, or only when paused, and blurred until you point at it if you like. Place, size, font, colors, outline, and furigana. The second one is a translation, in the first of your languages that a video has. Whenever the first one is not in the language you learn, the second one is. |

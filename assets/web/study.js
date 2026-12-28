@@ -310,7 +310,11 @@ const setLine = (slot, text) => {
   s.text = text;
   s.ruby = null;
   s.hits = [];
-  if (popup.origin?.slot === slot) closePopup();
+  if (popup.origin?.slot === slot) {
+    // While the video goes on, the next line comes before anybody has read the popup of this one.
+    if (popup.fleeting && config.search["keep-playing"]) popup.origin.slot = null;
+    else closePopup();
+  }
   rest.key = null;
   draw(s);
   layout();
@@ -572,7 +576,7 @@ const allowed = spot => {
   const c = config.search;
   if (spot.query !== undefined) return c.nested === "hover" || (c.nested === "modifier" && modifierHeld());
   if (spot.source) return c.method === "hover" || modifierHeld();
-  if (!paused && !c["while-playing"]) return false;
+  if (!paused && !c["while-playing"] && !c["keep-playing"]) return false;
   return c.method === "hover" || modifierHeld();
 };
 
@@ -626,11 +630,14 @@ const lookUp = async (spot, found = find(spot)) => {
     popup.source.mark(data.terms[0]?.start ?? spot.index, data.terms[0]?.length || 1);
     return replaceView(data);
   }
-  if (!paused) {
+  if (!paused && !config.search["keep-playing"]) {
     pausedByUs = true;
     tell("pause", { value: true });
   }
   openPopup(data, spot);
+  // Without a key it lives as long as the pointer stays, and that may have left in the meantime.
+  popup.fleeting = !spot.click && config.search.method === "hover" && !modifierHeld();
+  letGo();
 };
 
 /** The characters from `index` on that a word covers. Line breaks inside it do not count. */
@@ -657,6 +664,35 @@ const openPopup = (data, spot) => {
   popup.origin = { slot: spot.slot, x: pointer.x, anchor: s.node.getBoundingClientRect(), line: s.chars[spot.index]?.getBoundingClientRect() };
   replaceView(data);
 };
+
+/** The pointer is on its way from a word to its popup, or back. */
+const onTheWay = () => {
+  const word = popup.origin?.line;
+  if (!word) return false;
+  const there = popup.node.getBoundingClientRect();
+  const [from, to] = there.bottom <= word.top + 2 ? [word.top, there.bottom] : [word.bottom, there.top];
+  const part = from === to ? 0 : (pointer.y - from) / (to - from);
+  if (part < -0.1 || part > 1.1) return false;
+  const between = (a, b) => a + (b - a) * Math.min(1, Math.max(0, part));
+  return pointer.x >= between(word.left, there.left) - 24 && pointer.x <= between(word.right, there.right) + 24;
+};
+/** What keeps a popup open that nobody has asked for with a key. */
+const isHeld = () => pointer.inside && (within(popup.node.getBoundingClientRect(), pointer.x, pointer.y, 4) || Object.values(subs).some(isOver));
+let leaving = 0;
+/** The popup of a word goes as soon as the pointer has left it, and the video goes on. When somebody has paused the video themselves, it stays. */
+const letGo = () => {
+  const goes = () => popup.open && popup.fleeting && (pausedByUs || !paused) && !popup.input && !popup.source && !menu.open && !panel.open && !snip.open && !isHeld();
+  if (!goes()) {
+    window.clearTimeout(leaving);
+    leaving = 0;
+  } else if (!leaving) {
+    leaving = window.setTimeout(() => {
+      leaving = 0;
+      if (goes()) closePopup();
+    }, pointer.inside && onTheWay() ? 450 : 90);
+  }
+};
+
 const start = () => {
   closeMenu();
   for (const s of Object.values(subs)) mark(s, []);
@@ -664,6 +700,7 @@ const start = () => {
   popup.source = null;
   popup.open = true;
   popup.sample = false;
+  popup.fleeting = false;
   popup.input = null;
   popup.views = [];
   popup.node.classList.add("open");
@@ -693,9 +730,11 @@ const closePopup = () => {
   popup.body.replaceChildren();
   for (const s of Object.values(subs)) mark(s, []);
   if (!panel.node.contains(above.root.activeElement)) nuvio.focus({ preventScroll: true });
-  if (pausedByUs && paused && !Object.values(subs).some(isOver)) resume();
+  if (pausedByUs && paused && !waitsAtLine()) resume();
   layout();
 };
+/** With this setting the video waits for as long as the pointer is on a subtitle. */
+const waitsAtLine = () => config.search["pause-on-hover"] && !config.search["keep-playing"] && Object.values(subs).some(isOver);
 const resume = () => {
   pausedByUs = false;
   tell("pause", { value: false });
@@ -2643,6 +2682,7 @@ window.addEventListener("pointermove", event => {
   if (!was || was[0] !== pointer.x || was[1] !== pointer.y) {
     layout();
     hoverPause();
+    if (!event.buttons) letGo();
     consider(event.buttons ? null : spotAt(event.clientX, event.clientY, mine, !mine && onControls(event)));
   }
 }, true);
@@ -2652,6 +2692,7 @@ const leave = () => {
   pointer.inside = false;
   consider(null);
   hoverPause();
+  letGo();
   layout();
 };
 document.documentElement.addEventListener("pointerleave", leave);
@@ -2662,9 +2703,8 @@ const hoverPause = () => {
   const over = Object.values(subs).some(isOver);
   if (over === wasOver) return;
   wasOver = over;
-  if (!config.search["pause-on-hover"]) return;
-  if (over && !paused) {
-    pausedByUs = config.search["resume-after-hover"];
+  if (waitsAtLine() && !paused) {
+    pausedByUs = true;
     tell("pause", { value: true });
   } else if (!over && pausedByUs && paused && !popup.open) {
     resume();
@@ -2822,7 +2862,7 @@ window.addEventListener("auxclick", event => {
   if (event.button !== 1 || !config?.search["middle-click"] || !overSubtitle(event)) return;
   event.stopImmediatePropagation();
   const spot = spotAt(event.clientX, event.clientY, false, false);
-  if (spot) lookUp(spot);
+  if (spot) lookUp({ ...spot, click: true });
 }, true);
 
 window.addEventListener("contextmenu", event => {

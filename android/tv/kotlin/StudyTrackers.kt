@@ -25,6 +25,9 @@ internal object StudyAccounts {
 
     val anilist = MutableStateFlow(Account())
     val nihongotracker = MutableStateFlow(Account())
+
+    /** Without a language to learn, NihongoTracker has nothing to do here. */
+    val learns = MutableStateFlow(false)
     private val all = mapOf("anilist" to anilist, "nihongotracker" to nihongotracker)
     private var read = false
 
@@ -34,6 +37,14 @@ internal object StudyAccounts {
         if (read) return
         read = true
         for ((name, account) in all) account.value = Account(kept(context).getBoolean(name, false), kept(context).getString("$name text", "").orEmpty())
+        // Before there was a choice, everybody learned a language.
+        learns.value = kept(context).getBoolean("learns", kept(context).contains("nihongotracker"))
+    }
+
+    fun learn(context: Context, now: Boolean) {
+        read(context)
+        learns.value = now
+        kept(context).edit().putBoolean("learns", now).apply()
     }
 
     /** The page leaves out whose account it is until it has asked. */
@@ -77,7 +88,9 @@ internal fun AniListRow() {
 @Composable
 internal fun StudyTrackersCard() {
     StudyAccounts.read(LocalContext.current)
+    val learns by StudyAccounts.learns.collectAsState()
     val account by StudyAccounts.nihongotracker.collectAsState()
+    if (!learns) return
     SettingsGroupCard(title = "Study tool trackers", subtitle = "What you have watched to learn the language, and when a video counts as watched") {
         AccountRow("NihongoTracker", "Log what you have watched, while you learn Japanese", account, null, "tracking")
     }

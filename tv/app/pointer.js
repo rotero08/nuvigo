@@ -2,6 +2,7 @@
 (() => {
   "use strict";
   const study = (globalThis.NuvigoTV ??= {});
+  const wanted = () => (study.learns() ? study.settings.pointer : "off");
   const inside = (r, x, y, by = 0) => x >= r.left - by && x <= r.right + by && y >= r.top - by && y <= r.bottom + by;
   let leaving = 0;
 
@@ -32,7 +33,7 @@
   }
 
   function mouse(event) {
-    if (study.settings.pointer !== "mouse" || !study.inPlayer()) return;
+    if (wanted() !== "mouse" || !study.inPlayer()) return;
     if (event.type === "mousemove") point(event.clientX, event.clientY);
     if (!study.state.open) return;
     event.stopImmediatePropagation();
@@ -54,7 +55,7 @@
         return take(body);
       },
       wait() {
-        if (study.settings.pointer !== "phone") return null;
+        if (wanted() !== "phone") return null;
         const now = Date.now();
         return now - phone.seen < 4000 ? (now - phone.quick < 3000 ? 40 : 200) : 900;
       },
@@ -69,7 +70,7 @@
   function retry() {
     clearTimeout(phone.timer);
     phone.timer = setTimeout(() => {
-      if (study.settings.pointer !== "phone" || phone.address) return;
+      if (wanted() !== "phone" || phone.address) return;
       if (study.inPlayer()) connect().catch(() => {}).then(retry);
       else retry();
     }, 5000);
@@ -137,12 +138,12 @@
   study.pointerChanged = () => {
     clearTimeout(phone.timer);
     phone.address = "";
-    if (study.settings.pointer === "phone") connect().catch(() => {}).then(retry);
+    if (wanted() === "phone") connect().catch(() => {}).then(retry);
     else study.endPage();
   };
 
   study.startPointer = () => {
     for (const type of ["mousemove", "mousedown", "mouseup", "click", "wheel", "pointermove", "pointerdown", "pointerup"]) addEventListener(type, mouse, true);
-    study.whenLoaded("player", () => study.settings.pointer === "phone" && study.pointerChanged());
+    study.whenLoaded("player", () => wanted() === "phone" && study.pointerChanged());
   };
 })();

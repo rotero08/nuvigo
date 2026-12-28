@@ -55,7 +55,7 @@
 
   let told = "";
   function look() {
-    const list = study.settings.second ? fitting() : [];
+    const list = study.settings.second && study.learns() ? fitting() : [];
     // It stays the same one while the list grows, unless a better kind is found.
     const track = list.find((t) => t.id === now.choice) ?? list.find((t) => t.id === now.id && t.source === list[0].source) ?? list[0];
     if ((track?.id ?? "") !== now.id) {

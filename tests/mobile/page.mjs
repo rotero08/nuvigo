@@ -40,9 +40,9 @@ window.asked = []; window.recording = () => null; {
 const IPHONE = `${KOTLIN} window.links = []; { const { tell, ask } = NuvigoApp; delete window.NuvigoApp; window.webkit = { messageHandlers: { nuvigo: { postMessage([what, name, json]) { what === "tell" ? tell(name, json) : what === "ask" ? ask(Number(name), json) : links.push([Number(name), json]); } } } }; }`;
 const SCREENS = { landscape: [851, 393], portrait: [393, 851] };
 
-async function open(query, turn, before = KOTLIN) {
+async function open(query, turn, before = KOTLIN, settings = undefined) {
   const [width, height] = SCREENS[turn];
-  const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: {}, pictures, before });
+  const tv = await Tv.open({ folder: path.join(made, "page"), chromium: CHROMIUM, files: {}, pictures, before, settings });
   await tv.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true, screenWidth: width, screenHeight: height, screenOrientation: { type: turn === "portrait" ? "portraitPrimary" : "landscapePrimary", angle: turn === "portrait" ? 0 : 90 } });
   await tv.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   await tv.send("Page.navigate", { url: `${tv.address}/index.html${query}` });
@@ -105,6 +105,32 @@ const LINE = `document.querySelector(".nuvigo-line .player-html-subtitle-glyphs"
 const row = (title) => `[...document.querySelectorAll(".nuvigo-row")].find((r) => r.querySelector("b").textContent === ${JSON.stringify(title)})`;
 
 const parts = {
+  /** Somebody who has just installed it learns nothing yet, and has Nuvio as it is. */
+  async none() {
+    let tv = await open("", "landscape", KOTLIN, null);
+    try {
+      const told = (await tv.js("said")).filter(([name]) => name === "language");
+      ok("at the first start no language is learned, and Nuvio hears it", JSON.stringify(told) === '[["language",{"before":"none","now":"none"}]]', told);
+      await tv.js(`Nuvigo.look({ size: 0.07, bottom: 0.09, color: "#ffffff", bold: false }); Nuvigo.clock(60000, true); Nuvigo.video(${JSON.stringify(VIDEO)}); Nuvigo.line(${JSON.stringify(LINES[0])}); 0`);
+      await sleep(900);
+      ok("a line has nothing to tap", await tv.js("!last.words && !last.open && !last.zones?.length"), await tv.js("last"));
+      ok("and nothing is loaded", await tv.js(`!NuvigoTV.dictionary && !performance.getEntriesByType("resource").some((r) => /forms-/.test(r.name))`));
+      await tv.close();
+      tv = await open("?page=main", "portrait", KOTLIN, null);
+      await tv.js(`Nuvigo.safe(0.04); Nuvigo.settings("main"); 0`);
+      await state(tv, "s.open");
+      const few = await text(tv, ".nuvigo-panel");
+      ok("the settings have the language and tracking", /Language you learn[^]*Tracking[^]*AniList/.test(few) && !/Dictionaries|Anki\b|Second|NihongoTracker|Recommend|Buttons/.test(few), few);
+      await tv.picture("none");
+      const list = `${row("Language you learn")}.querySelector("select")`;
+      await tv.js(`{ const s = ${list}; s.value = '"ja"'; s.onchange(); } 0`);
+      ok("with a language they are all there at once", (await tv.until(`/Dictionaries/.test(document.querySelector(".nuvigo-panel").innerText)`, 3, "the rest of the settings").then(() => true, () => false)));
+      ok("nothing went wrong", !tv.problems.length, tv.problems);
+    } finally {
+      await tv.close();
+    }
+  },
+
   async settings() {
     const tv = await open("?page=main", "portrait");
     try {
@@ -118,7 +144,7 @@ const parts = {
       ok("a tap changes a switch", (await tv.js("NuvigoTV.settings.pause")) === !pause);
       await tap(tv, row("Pause the video"));
       const list = `${row("Language you learn")}.querySelector("select")`;
-      ok("a list of values is the phone's own", (await tv.js(`${list}.options.length`)) === 6);
+      ok("a list of values is the phone's own", (await tv.js(`${list}.options.length`)) === 7);
       await tv.js(`{ const s = ${list}; s.value = '"de"'; s.onchange(); } 0`);
       ok("and changes the setting", (await tv.js("NuvigoTV.settings.language")) === "de");
       await tv.js(`{ const s = ${list}; s.value = '"ja"'; s.onchange(); } 0`);

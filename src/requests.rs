@@ -461,7 +461,7 @@ async fn play(app: &Arc<App>, r: &Value) -> Result<Value> {
 }
 
 /// Only settings that have a key or a button in the player.
-fn set(app: &App, setting: &str, value: &Value) -> Result<()> {
+fn set(app: &Arc<App>, setting: &str, value: &Value) -> Result<()> {
     const NUMBERS: [&str; 4] = ["subtitle.primary.size", "subtitle.primary.offset", "subtitle.secondary.size", "subtitle.secondary.offset"];
     const SWITCHES: [&str; 5] =
         ["subtitle.pause-at-end", "subtitle.primary.furigana", "subtitle.secondary.furigana", "subtitle-list.ignore-whitespace", "subtitle-list.search-seeks"];
@@ -475,7 +475,7 @@ fn set(app: &App, setting: &str, value: &Value) -> Result<()> {
     app.change_setting(setting, value)
 }
 
-fn next_profile(app: &App) -> Result<Value> {
+fn next_profile(app: &Arc<App>) -> Result<Value> {
     let config = app.config();
     let names: Vec<&String> = config.anki.profiles.keys().collect();
     let at = names.iter().position(|n| **n == config.anki.profile).map_or(0, |i| i + 1);

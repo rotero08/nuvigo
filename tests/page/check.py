@@ -116,12 +116,15 @@ def switches(page):
     page.saved("the space bar turns it back", "search.middle-click", False)
     page.hands.key("Return")
     page.saved("so does Enter", "search.middle-click", True)
-    page.click("Go on afterwards")
-    report("a dimmed switch cannot be used", not until(lambda: page.program.saved("search", "resume-after-hover") is not True, 0.8))
-    page.click("Pause at the subtitle")
+    page.click("Never pause")
+    page.saved("one switch can make another one useless", "search.keep-playing", True)
     time.sleep(0.8)
-    page.click("Go on afterwards")
-    page.saved("it wakes up with what it needs", "search.resume-after-hover", False)
+    page.click("Pause at the subtitle")
+    report("a dimmed switch cannot be used", not until(lambda: page.program.saved("search", "pause-on-hover") is not False, 0.8))
+    page.click("Never pause")
+    time.sleep(0.8)
+    page.click("Pause at the subtitle")
+    page.saved("it wakes up with what it needs", "search.pause-on-hover", True)
 
 
 @check
@@ -199,7 +202,7 @@ def texts(page):
 @check
 def lines(page):
     page.start("Second subtitle")
-    page.click("Languages")
+    page.click("Translation")
     page.clear()
     page.write("es")
     page.hands.key("Return")

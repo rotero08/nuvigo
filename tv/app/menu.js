@@ -118,6 +118,10 @@
     const title = player.uiRefs?.subtitleDialog?.querySelector(".player-dialog-title");
     if (!title) return;
     let tabs = title.querySelector(".nuvigo-tabs");
+    if (!study.learns()) {
+      title.classList.remove("nuvigo-with-tabs");
+      return void tabs?.remove();
+    }
     if (!tabs) {
       title.classList.add("nuvigo-with-tabs");
       tabs = study.make("div", "nuvigo-tabs", title);
@@ -152,6 +156,7 @@
 
   /** Says whether the key was for the tabs. */
   function tabKey(code) {
+    if (!study.learns()) return false;
     if (!view.onTabs) {
       if (code !== KEY.up || !atTheTop()) return false;
       view.onTabs = true;

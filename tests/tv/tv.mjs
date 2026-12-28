@@ -81,7 +81,7 @@ function standIn(lgTv) {
   window.tizen = {
     application: {
       getCurrentApplication: () => ({
-        appInfo: { id: "NuvioTV001.NuvioTV", packageId: "NuvioTV001", version: "0" },
+        appInfo: { id: "NuvigoTV01.Nuvigo", packageId: "NuvigoTV01", version: "0" },
         getRequestedAppControl: () => (tv.control ? { appControl: tv.control } : null),
         exit: () => (tv.exited += 1),
         hide() {},
@@ -204,8 +204,11 @@ function serve(folder, extra) {
 }
 
 export class Tv {
-  /** Opens the app from an unpacked package. `files` are answers of the server by their path. */
-  static async open({ folder, chromium, files = {}, pictures, slow = 1, before = "" }) {
+  /**
+   * Opens the app from an unpacked package. `files` are answers of the server by their path. `settings` are those of the
+   * study tools at the first start, or null for somebody who has just installed the app.
+   */
+  static async open({ folder, chromium, files = {}, pictures, slow = 1, before = "", settings = { language: "ja", again: false } }) {
     const tv = new Tv();
     Object.assign(tv, { pictures, problems: [], files, waiting: new Map(), id: 0 });
     tv.server = await serve(folder, files);
@@ -235,7 +238,7 @@ export class Tv {
     await tv.send("Page.enable");
     await tv.send("Runtime.enable");
     if (slow > 1) await tv.send("Emulation.setCPUThrottlingRate", { rate: slow });
-    await tv.send("Page.addScriptToEvaluateOnNewDocument", { source: lower(`(${standIn})(${LG});${before}`) });
+    await tv.send("Page.addScriptToEvaluateOnNewDocument", { source: lower(`(${standIn})(${LG});${settings ? `try { localStorage.getItem("nuvigo.study") ?? localStorage.setItem("nuvigo.study", ${JSON.stringify(JSON.stringify(settings))}); } catch (_) {}` : ""}${before}`) });
     await tv.send("Page.navigate", { url: `${tv.address}/index.html` });
     return tv;
   }

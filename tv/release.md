@@ -1,6 +1,7 @@
 Nuvigo for Samsung TVs with Tizen (`.wgt`) and LG TVs with webOS (`.ipk`), version @VERSION@.
 
-- **Install it** from a computer in the same network: see [Nuvigo on a Samsung TV](https://github.com/delfostdev/nuvigo#on-a-samsung-tv), where it takes the place of Nuvio's own app, or [on an LG TV](https://github.com/delfostdev/nuvigo#on-an-lg-tv). `FullHD` is for LG TVs that are not 4K.
+- **Install it** from a computer in the same network: see [Nuvigo on a Samsung TV](https://github.com/delfostdev/nuvigo#on-a-samsung-tv) or [on an LG TV](https://github.com/delfostdev/nuvigo#on-an-lg-tv). `FullHD` is for LG TVs that are not 4K.
+- **On Samsung TVs it is an app of its own since 1.8.303**, next to Nuvio. A Nuvigo from before still gets updates in Nuvio's place. To change, install this file, add your dictionaries again and remove the old one.
 - **Updates** come by themselves from here. They can be turned off in the settings, under About.
 - **Dictionaries** are not included. "Study tools" in the settings says how to add them.
 

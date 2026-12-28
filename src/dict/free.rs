@@ -73,6 +73,7 @@ pub fn starter(language: Language, explained: &str) -> Offer {
             title: "CC-CEDICT",
             about: "CC-CEDICT, for words and for single characters, in English.".into(),
         },
+        Nothing => Offer { names: Vec::new(), title: "", about: String::new() },
         _ => {
             // The whole one would be 112 MB, and it is not written for learners.
             if (language, code) == (English, "en") {

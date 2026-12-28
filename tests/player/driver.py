@@ -224,7 +224,9 @@ class Played:
         pass
 
     def move(self, x, y):
-        self.js(f"input.move({x - 3}, {y}), input.move({x}, {y}), 0")
+        # One after the other, as with a real pointer: the page has to hear of the first before the second.
+        self.js(f"input.move({x - 3}, {y}), 0")
+        self.js(f"input.move({x}, {y}), 0")
 
     def button(self, button, down):
         self.js(f"input.button({button - 1}, {str(down).lower()}), 0")

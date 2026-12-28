@@ -286,6 +286,15 @@ def point(i, slot="primary"):
     return until(lambda: js("popup.open"))
 
 
+def aside():
+    """Puts the pointer where neither the popup nor a line is, however large the window is."""
+    nuvio.hands.move(*js("""(() => {
+      const near = [popup.node, subs.primary.node, subs.secondary.node].map(n => n.getBoundingClientRect());
+      const free = ([x, y]) => near.every(b => x < b.left - 20 || x > b.right + 20 || y < b.top - 20 || y > b.bottom + 20);
+      return [[0.5, 0.35], [0.02, 0.42], [0.85, 0.35], [0.5, 0.15], [0.02, 0.15]].map(([x, y]) => [Math.round(innerWidth * x), Math.round(innerHeight * y)]).find(free);
+    })()"""))
+
+
 def setting(path):
     value = tomllib.loads(read(nuvio.config))
     for name in path.split("."):
@@ -725,7 +734,7 @@ def search_box():
 
 
 def settings():
-    configure("\n[search]\npause-on-hover = true\nresume-after-hover = true\n")
+    configure("\n[search]\npause-on-hover = true\n")
     check("a change in the settings file works at once", js("config.search['pause-on-hover']"))
     nuvio.hands.move(640, 250)
     pause(False)
@@ -735,6 +744,33 @@ def settings():
     key("Escape")
     nuvio.hands.move(640, 250)
     check("leaving it goes on", until(lambda: nuvio.get("pause") is False))
+    seek(14)
+    check("the popup of a word at the pointer opens while the video waits", point(0) and nuvio.get("pause") is True)
+    go("middle(popup.node.getBoundingClientRect())")
+    time.sleep(0.7)
+    check("it stays while the pointer is in it", js("popup.open") and nuvio.get("pause") is True)
+    aside()
+    check("it goes when the pointer leaves it, and the video goes on", until(lambda: not js("popup.open") and nuvio.get("pause") is False, 1.5), lambda: (js("popup.open"), nuvio.get("pause")))
+    configure("\n[search]\npause-on-hover = true\nmethod = \"modifier\"\n")
+    seek(14)
+    js("Object.defineProperty(pointer, 'shift', { get: () => true, set() {}, configurable: true }), 0")
+    check("with a key the popup opens", point(0) and nuvio.get("pause") is True)
+    js("Object.defineProperty(pointer, 'shift', { value: false, writable: true, configurable: true, enumerable: true }), 0")
+    aside()
+    time.sleep(0.7)
+    check("and stays where it is without the pointer", js("popup.open") and nuvio.get("pause") is True)
+    nuvio.hands.click()
+    check("a click next to it closes it, and the video goes on", until(lambda: not js("popup.open") and nuvio.get("pause") is False, 1.5), lambda: (js("popup.open"), nuvio.get("pause")))
+    time.sleep(0.5)
+    check("the same click does not pause it again", nuvio.get("pause") is False)
+    configure("\n[search]\npause-on-hover = true\nkeep-playing = true\n")
+    seek(14)
+    check("a word can be looked up without a pause", point(0) and nuvio.get("pause") is False)
+    check("and its popup stays when the line is gone", until(lambda: not js("subs.primary.text"), 5) and js("popup.open"), lambda: js("[subs.primary.text, popup.open]"))
+    aside()
+    check("until the pointer leaves", until(lambda: not js("popup.open"), 1.5) and nuvio.get("pause") is False)
+    pause(True)
+    seek(14)
     nuvio.config.write_text(nuvio.settings + "\n[subtitle]\nsize = 3\n", encoding="utf-8")
     check("mistakes are told", until(lambda: js("[...toasts.children].some(t => t.textContent.includes('config.toml'))")))
     configure()
@@ -1092,6 +1128,25 @@ def languages():
     nuvio.run("dict", "remove", "Made-up English")
 
 
+def no_language():
+    """Whoever learns nothing has Nuvio as it is, and gets everything back at once."""
+    configure('\n[search]\nlanguage = "none"\n')
+    seek(14)
+    time.sleep(0.3)
+    check("without a language Nuvio draws the subtitles", until(lambda: nuvio.get("sub-visibility") is True), lambda: nuvio.get("sub-visibility"))
+    check("and there is nothing of ours in the player", js("!below.root.querySelector('.shown') && !button.isConnected && !gear.isConnected && !subs.primary.text"))
+    key("Ctrl+r")
+    time.sleep(0.4)
+    check("its keys do nothing", not js("popup.open"))
+    key("Ctrl+comma")
+    check("the settings have only what is left", until(lambda: js("panel.about?.pages.map(p => p.id).join()") == "lookup,player,anilist,updates"), lambda: js("panel.about?.pages.map(p => p.id).join()"))
+    picture("no-language")
+    js("panel.close(), 0")
+    configure()
+    check("with a language it is all there again", until(lambda: nuvio.get("sub-visibility") is False and js("button.isConnected && subs.primary.text.startsWith('食べ')")) and point(0) and js("view().name") == "食べる", lambda: js("[subs.primary.text, view()?.name]"))
+    key("Escape")
+
+
 def flags():
     result = nuvio.run("repair", "--check", *nuvio.chosen())
     raised = [line.strip() for line in result.stdout.splitlines() if line.startswith("  ")]
@@ -1214,7 +1269,7 @@ def tracking():
     check("without a setting there is no button", until(lambda: not js("logger.isConnected")))
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, words_in_second, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, tracking, flags, updates, installing]
+CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, words_in_second, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, no_language, tracking, flags, updates, installing]
 
 
 def start_again():

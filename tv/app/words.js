@@ -126,7 +126,7 @@
 
   /** Keeps a line that has just been drawn, and looks its words up. */
   function remember(box) {
-    if (!shown(box) || !dictionary) return;
+    if (!shown(box) || !dictionary || !study.learns() || back?.open) return;
     forget();
     if (second() && box !== second()) return;
     const { text } = read(box);
@@ -146,8 +146,13 @@
   }
 
   function watch() {
+    if (!study.learns()) return;
     for (const box of boxes()) {
-      if (watched.get(box.id)?.box === box) continue;
+      if (watched.get(box.id)?.box === box) {
+        // A subtitle that is switched on is written before it is shown, and then nothing is said to have changed.
+        if (!lines.length) remember(box);
+        continue;
+      }
       watched.get(box.id)?.observer.disconnect();
       let waiting = false;
       const observer = new MutationObserver(() => {
@@ -187,7 +192,7 @@
     if (typeof setAvPlaySubtitleTrack !== "function") return;
     controller.setAvPlaySubtitleTrack = function (index, options = {}) {
       const track = this.avplaySubtitleTracks?.find((t) => Number(t.avplayTrackIndex) === Number(index));
-      const unknown = track && options.renderMode !== "html" && !player.getEmbeddedSubtitleTrackForAvPlayTrack?.(track, index);
+      const unknown = track && study.learns() && options.renderMode !== "html" && !player.getEmbeddedSubtitleTrackForAvPlayTrack?.(track, index);
       const text = unknown && /^text\//i.test(track.codec ?? "");
       return setAvPlaySubtitleTrack.call(this, index, text ? { ...options, renderMode: "html" } : options);
     };
@@ -219,7 +224,7 @@
   /** There is a line, but no dictionary to look it up in. */
   function empty() {
     forget();
-    return Boolean(dictionary) && !dictionary.using.main && recent(lines[lines.length - 1]);
+    return Boolean(dictionary) && study.learns() && !dictionary.using.main && recent(lines[lines.length - 1]);
   }
 
   /** The first times that somebody wants to look up a word without a dictionary, they see how to get one. */
@@ -282,7 +287,10 @@
     requestAnimationFrame(() =>
       setTimeout(() => {
         if (state.layer !== layer || !inPlayer()) return;
-        if (study.settings.pause && !state.paused && !paused()) player.togglePause({ focusControls: false });
+        if (study.settings.pause && !state.paused) {
+          if (!paused()) player.togglePause({ focusControls: false });
+          if (study.settings.again) goBack(line);
+        }
         settle();
       }),
     );
@@ -410,24 +418,54 @@
   };
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
+  // The way back to the start of a line: `open` while its words are, and `done` when the video is there.
+  let back = null;
+  const LEAST = 1; // second before the place where it stood, which is more than the TV leaves out of the sound
+
+  // How many seconds before the line it asks for. The TV takes the next key picture, which can be behind the line, and
+  // one more jump takes seconds. So what was enough for this video is where it begins the next time.
+  const LEADS = [1, 4, 11];
+  let lead = 0;
+
   /**
-   * Plays the line again. The TV only starts at a key picture, the next one after the place that it is asked for.
-   * When that is past the start of the line, it is asked for a place further back.
+   * Goes back to the start of the line while its words are read, so that nobody waits for it afterwards. The TV only
+   * starts at a key picture, the next one after the place that it is asked for. When that is too late, it is asked for
+   * a place further back.
    */
+  function goBack(line) {
+    if (back && back.line.start <= line.start) return Object.assign(back, { open: state.open });
+    const own = (back = { line, open: state.open });
+    const stood = seconds();
+    const enough = Math.max(line.start + 0.3, stood - LEAST);
+    own.done = (async () => {
+      for (; lead < LEADS.length; lead++) {
+        const to = Math.max(0, line.start - LEADS[lead]);
+        player.suppressControlsForHiddenSeek?.(3000);
+        if (player.seekPlaybackSeconds?.(to) === false) break;
+        const end = Date.now() + 5000;
+        do await wait(40);
+        while (jumping() && Date.now() < end);
+        if (back !== own || !inPlayer() || seconds() < enough || !to) break;
+        // Somebody waits now. Nothing is missing from here on.
+        if (!state.open && seconds() <= stood - 0.3) break;
+      }
+      lead = Math.min(lead, LEADS.length - 1);
+      if (back === own && inPlayer()) settle();
+    })();
+    return own;
+  }
+
+  /** Plays the line again. */
   async function again(line) {
-    const { start } = line;
     state.returning = true;
     settle();
-    for (const back of [1, 4, 11]) {
-      player.suppressControlsForHiddenSeek?.(3000);
-      if (player.seekPlaybackSeconds?.(Math.max(0, start - back)) === false) break;
-      const end = Date.now() + 5000;
-      do await wait(120);
-      while (jumping() && Date.now() < end);
-      if (state.open || !inPlayer() || seconds() < start + 0.3) break;
-    }
+    const own = goBack(line);
+    own.open = false;
+    await own.done;
     state.returning = false;
-    if (!state.open && inPlayer()) goOn();
+    if (state.open || back !== own) return;
+    back = null;
+    if (inPlayer()) goOn();
   }
 
   // ---- The popup ----
@@ -715,11 +753,31 @@
       ask.send();
     });
 
+  /** The first language since the start. */
+  async function begin() {
+    const language = study.learned();
+    const own = new study.Dictionary(await rules(), study.store.read);
+    const list = await study.store.list();
+    if (dictionary || !study.learns()) return;
+    if (language !== study.learned()) return begin();
+    study.dictionary = dictionary = own;
+    study.dictionaries = list;
+    await own.use(list);
+    study.redraw();
+    for (const { box } of watched.values()) remember(box);
+    setTimeout(() => own.warm().catch(() => {}), 4000);
+    setTimeout(() => study.store.tidy().catch((error) => study.report("tidy", error)), 20000);
+  }
+
   /** Another language is learned now. */
   study.languageChanged = async () => {
-    if (!dictionary) return;
     close({ resume: false });
     lines.length = 0;
+    if (!study.learns()) {
+      await dictionary?.use([]);
+      return study.redraw();
+    }
+    if (!dictionary) return begin();
     const language = study.learned();
     const next = await rules();
     if (language !== study.learned()) return;
@@ -741,6 +799,8 @@
       const { cleanup } = player;
       player.cleanup = function () {
         close({ resume: false });
+        back = null;
+        lead = 0;
         return cleanup.apply(this, arguments);
       };
       setInterval(() => {
@@ -750,15 +810,13 @@
         if (state.open && !study.settings.pause && BUSY_NOW.some((name) => player[name]?.() === true)) close({ resume: false });
       }, 700);
     });
-    const own = new study.Dictionary(await rules(), study.store.read);
-    const list = await study.store.list();
-    study.dictionary = dictionary = own;
-    study.dictionaries = list;
-    await own.use(list);
+    if (study.unasked) {
+      // Dictionaries from before there was a choice are Japanese, too.
+      if (!study.learns() && (await study.store.list()).length) study.set("language", "ja");
+      else if (study.android) study.preferSubtitles("none", study.learned());
+    }
+    if (study.learns()) await begin();
     study.ready = true;
     study.redraw();
-    for (const { box } of watched.values()) remember(box);
-    setTimeout(() => own.warm().catch(() => {}), 4000);
-    setTimeout(() => study.store.tidy().catch((error) => study.report("tidy", error)), 20000);
   };
 })();

@@ -122,6 +122,8 @@ fn convert_values(old: &BTreeMap<String, String>, anki: &Value, text: &str) -> R
         };
     }
 
+    // It is only for Japanese.
+    set!("search.language", Some("ja"));
     set!("search.method", one_of("search/method", &["hover", "modifier"]));
     set!("search.modifier", one_of("search/modifier", &["alt", "ctrl", "shift", "super"]));
     set!("search.delay", number("search/delay").map(|d| d as i64));
@@ -129,7 +131,6 @@ fn convert_values(old: &BTreeMap<String, String>, anki: &Value, text: &str) -> R
     // With "hide-bar" Memento's subtitles are only there while paused, so there is nothing left to pause.
     let pauses = on("search/hover-pause").map(|p| p && on("search/hide-bar") != Some(true));
     set!("search.pause-on-hover", pauses);
-    set!("search.resume-after-hover", pauses.filter(|p| *p).map(|_| false));
     set!("popup.auto-play-audio", on("search/auto-play-audio"));
     set!("popup.glossary-style", one_of("search/list-result", &["bullets", "lines", "pipes"]));
     set!("popup.show-checkboxes", on("search/show-anki-glossary-checkbox"));
@@ -458,7 +459,7 @@ mod tests {
         assert_eq!(c.subtitle.secondary.style.visibility, Visibility::Always);
         assert_eq!(c.subtitle.remove, ["[(]([^)]*)[)]"]);
         assert_eq!(c.popup.glossary_style, GlossaryStyle::Pipes);
-        assert!(c.search.pause_on_hover && !c.search.resume_after_hover);
+        assert!(c.search.pause_on_hover && c.learns());
         assert!(text.contains("add-card = \"Ctrl+Delete\"") && text.contains("find = \"Ctrl+Comma\""));
         assert_eq!((c.anki.url.as_str(), c.anki.profiles.len(), c.media.audio_pad_end), ("http://localhost:8766", 2, 0.5));
         let first = &c.anki.profiles["Default"];

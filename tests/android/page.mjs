@@ -381,6 +381,15 @@ try {
   const told = (await said()).filter(([name]) => name === "language");
   ok("Nuvio hears which language is learned, for its choice of subtitles", JSON.stringify(told) === '[["language",{"before":"ja","now":"de"}]]', told);
   ok("then a Japanese line has no words", await state("!s.words"), await tv.js("last"));
+  await tv.js(`NuvigoTV.set("second", true); NuvigoTV.set("language", "none"); 0`);
+  const without = await said();
+  ok("without a language Nuvio takes its own", JSON.stringify(without.filter(([name]) => name === "language")) === '[["language",{"before":"de","now":"none"}]]', without);
+  ok("and nothing is looked up or drawn by us", (await state("!s.words && !s.open && !s.first")) && (await tv.js("!NuvigoTV.second.id && !NuvigoTV.dictionary.using.main")), await tv.js("last"));
+  await tv.js(`Nuvigo.settings("main"); 0`);
+  await state("s.open");
+  const few = await tv.js(`document.querySelector(".nuvigo-panel").innerText`);
+  ok("the settings have the language and tracking", /Language you learn[^]*None[^]*Tracking[^]*AniList/.test(few) && !/Dictionaries|Anki\b|Second|NihongoTracker|Recommend/.test(few), few);
+  await tv.picture("none");
   ok("nothing went wrong in the scripts", !tv.problems.length && !(await tv.js("NuvigoTV.problems ?? null")), [tv.problems, await tv.js("NuvigoTV.problems ?? null")]);
 } catch (error) {
   ok("it runs to the end", false, error.message);

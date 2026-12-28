@@ -101,7 +101,7 @@ async function tracking() {
   await see("Nuvio's page for tracking opens", (texts) => texts.includes("MDBList"), 40);
   await sleep(1500);
   for (let i = 0; i < 3; i++) press("DPAD_DOWN"), await sleep(400);
-  await see("AniList is one of its services, before the trackers of the study tools", (texts) => texts.indexOf("AniList") > texts.indexOf("MDBList") && texts.findIndex((t) => /^study tool trackers$/i.test(t)) > texts.indexOf("AniList"));
+  await see("AniList is one of its services, and without a language to learn there is nothing for the study tools", (texts) => texts.indexOf("AniList") > texts.indexOf("MDBList") && !texts.includes("NihongoTracker"));
   picture("tracking");
   press("DPAD_CENTER");
   await connectTo(APP);
@@ -110,11 +110,11 @@ async function tracking() {
   picture("tracking-anilist");
   ok("one press on AniList shows the code to connect it", true);
   // No account: the name is made up, and nobody is asked for it.
-  await js(`NuvigoTV.accountOf = async () => "lister"; NuvigoTV.set("trackToken", "made-up-token"); NuvigoTV.connections(); NuvigoTV.anilistState(); 0`);
+  await js(`NuvigoTV.set("language", "ja"); NuvigoTV.accountOf = async () => "lister"; NuvigoTV.set("trackToken", "made-up-token"); NuvigoTV.connections(); NuvigoTV.anilistState(); 0`);
   await until(`/lister/.test(NuvigoTV.anilistState().text)`, 5, "the account");
   await sleep(700);
   await js("NuvigoTV.closeCode(0); 0");
-  await see("then Nuvio's page is there again, and says whose list it is", (texts) => texts.includes("Connected as lister") && texts.includes("NihongoTracker"));
+  await see("then Nuvio's page is there again, and says whose list it is", (texts) => texts.includes("Connected as lister") && texts.indexOf("NihongoTracker") > texts.indexOf("AniList"));
   picture("tracking-connected");
   press("DPAD_DOWN");
   await sleep(500);
@@ -153,7 +153,7 @@ async function home() {
   const large = (texts) => texts.some((t, i) => BESIDE.test(t) && texts[i - 1] === "Jiten");
 
   const all = { adviceOn: true, homeStats: true, titleStats: true };
-  const chosen = await set({ trackKey: KEY, jitenKey: JITEN_KEY, ...all });
+  const chosen = await set({ language: "ja", trackKey: KEY, jitenKey: JITEN_KEY, ...all });
   await set({ adviceOn: false, homeStats: false, titleStats: false });
   await open("MODERN");
   await see("home: Nuvio's own rows are there", (texts) => has(texts, /^Popular/), 60);
@@ -329,6 +329,8 @@ const parts = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass"];
 /** Words in a video, with a free dictionary. */
 async function player() {
   await play(parts[0]);
+  ok("a new app learns no language", (await js("NuvigoTV.settings.language")) === "none", await js("NuvigoTV.settings.language"));
+  await js("NuvigoTV.set('language', 'ja'); 0");
   await js("NuvigoTV.set('explained', 3); NuvigoTV.set('hints', 3); 0");
   const problem = await js(`(async () => { const item = globalThis.item = { id: "JMdict", url: "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip", bytes: 2e7 }; await NuvigoTV.download(item); return item.problem || ""; })()`, 240).catch(async (error) => `${error.message}: ${await js("JSON.stringify(item)")}`);
   ok("JMdict downloads from the internet", problem === "", problem);

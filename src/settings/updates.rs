@@ -172,7 +172,7 @@ pub fn copy_prompt(app: &App) -> Result<()> {
 }
 
 /// Everything as in the default file, also when the file has mistakes. Answers with where the old one is, if it was different.
-pub fn start_over(app: &App) -> Result<Option<String>> {
+pub fn start_over(app: &Arc<App>) -> Result<Option<String>> {
     let _one = app.changing();
     let file = app.paths.config_file();
     // As it is: a file in another encoding cannot be read as text, and has to be kept all the same.

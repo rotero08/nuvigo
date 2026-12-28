@@ -35,6 +35,9 @@ internal object StudyAccounts {
     var nihongotracker by mutableStateOf(kept("nihongotracker"))
         private set
 
+    /** Without a language to learn, NihongoTracker has nothing to do here. */
+    var learns by mutableStateOf(StudyNow.LEARNED != "none")
+
     private fun kept(name: String) = studyKept("$name on").let { Account(it == "true", studyKept("$name text")) }
 
     /** The page leaves out whose account it is until it has asked. */
@@ -81,7 +84,7 @@ internal fun AniListCard(modifier: Modifier) {
 
 /** The trackers of the study tools, below those services. It opens the page that "Study tools" has, too. */
 internal fun LazyListScope.studyTrackers(isTablet: Boolean) = item {
-    SettingsSection(title = "Study tool trackers", isTablet = isTablet) {
+    if (StudyAccounts.learns) SettingsSection(title = "Study tool trackers", isTablet = isTablet) {
         SettingsGroup(isTablet = isTablet) {
             val account = StudyAccounts.nihongotracker
             SettingsNavigationRow(

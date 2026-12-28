@@ -469,11 +469,15 @@
   const connect = (service, about) => ({ id: `connect:${service}`, title: `Connect ${service}`, about, act: () => void study.showAccounts(service) });
   const away = (service, key) => ({ id: `off:${service}`, title: `Disconnect ${service}`, about: `The key is taken off the ${study.here}`, act: () => study.set(key, "") });
 
-  study.trackingRow = () => ({ id: "tracking", title: "Tracking", about: `${NT}, and when a video counts as watched`, value: keyOf(NT) ? "On" : "Off", to: "tracking" });
+  study.trackingRow = () =>
+    study.learns()
+      ? { id: "tracking", title: "Tracking", about: `${NT}, and when a video counts as watched`, value: keyOf(NT) ? "On" : "Off", to: "tracking" }
+      : { id: "tracking", title: "Tracking", about: `When an episode counts as watched, for ${AL}`, value: keyOf(AL) ? "On" : "Off", to: "tracking" };
   /** On a page of the study tools, and in Nuvio's own "Tracking" below its services. */
   study.trackingRows = () => {
-    const rows = [{ group: NT }];
-    if (study.learned() !== "ja") rows.push({ info: `${NT} is only for Japanese`, about: `You learn ${study.language().name} now` });
+    const rows = study.learns() ? [{ group: NT }] : [];
+    if (!study.learns()) ;
+    else if (study.learned() !== "ja") rows.push({ info: `${NT} is only for Japanese`, about: `You learn ${study.language().name} now` });
     else if (!own("trackKey")) rows.push(connect(NT, study.phone ? "Logs what you have watched" : "Logs what you have watched. You send your key from a phone or a computer"));
     else {
       rows.push({ info: account(NT), about: `If ${NT} imports your list from AniList, connect only one of the two here, or each episode counts twice there` }, { key: "trackLog", title: `Log in ${NT}`, values: onOff });
@@ -481,7 +485,7 @@
       rows.push({ key: "trackSound", title: "Only with Japanese sound", values: onOff }, { key: "trackPrivate", title: "Private logs", about: "Others cannot see them", values: onOff }, away(NT, "trackKey"));
     }
     rows.push(
-      { group: `When it counts, for ${NT} and AniList` },
+      { group: study.learns() ? `When it counts, for ${NT} and AniList` : `When it counts, for ${AL}` },
       { key: "trackAt", title: "A video counts as watched", about: "Nuvio knows the outro of many episodes", values: [["outro", "At its outro"], ["percent", "At a percentage"]] },
       { key: "trackPercent", title: own("trackAt") === "outro" ? "If the outro is not known" : "At this percentage", values: [50, 60, 70, 75, 80, 85, 90, 95].map((n) => [n, `${n} %`]) },
       { key: "trackButton", title: "Button in the player", about: "Logs what you have watched so far, or the whole episode", values: onOff },

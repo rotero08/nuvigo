@@ -168,7 +168,7 @@ impl App {
     }
 
     /// Changes the text of the config file. As a preview only the player follows, and the file stays as it is.
-    fn change_config(&self, preview: bool, change: impl FnOnce(&Facts, &str) -> Result<String>) -> Result<()> {
+    fn change_config(self: &Arc<Self>, preview: bool, change: impl FnOnce(&Facts, &str) -> Result<String>) -> Result<()> {
         let _one = self.changing();
         let file = self.paths.config_file();
         config::ensure(&file)?;

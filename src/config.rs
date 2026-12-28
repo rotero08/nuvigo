@@ -82,7 +82,7 @@ section!(Search {
     middle_click: bool,
     while_playing: bool,
     pause_on_hover: bool,
-    resume_after_hover: bool,
+    keep_playing: bool,
     nested: Nested,
     max_length: usize,
     max_results: usize,
@@ -299,7 +299,7 @@ pub struct Loaded {
 }
 
 /// Settings of older versions that nobody needs any more. They can stay in the file, and nobody is told about them.
-const GONE: [(&str, &str); 2] = [("search", "secondary"), ("recommendations", "by")];
+const GONE: [(&str, &str); 3] = [("search", "secondary"), ("search", "resume-after-hover"), ("recommendations", "by")];
 
 pub fn parse(text: &str) -> Result<Loaded> {
     // The defaults are the default file itself, so the two can never disagree.
@@ -311,6 +311,8 @@ pub fn parse(text: &str) -> Result<Loaded> {
         }
     }
     let known = merged.clone();
+    // Until version 0.9 a file could be without this line, and everybody learned something.
+    merged["search"]["language"] = Language::Japanese.code().into();
     overlay(&mut merged, user, "");
 
     let mut warnings = Vec::new();
@@ -372,11 +374,31 @@ impl Config {
         self.anki.profiles.get(&self.anki.profile)
     }
 
+    /// Somebody learns a language. Otherwise Nuvio is left as it is.
+    pub fn learns(&self) -> bool {
+        self.search.language != Language::Nothing
+    }
+
+    /// The settings as the page in the player gets them: without a language, all that is for learning is off.
+    pub fn at_rest(mut self) -> Self {
+        if self.learns() {
+            return self;
+        }
+        self.subtitle.enabled = false;
+        self.subtitle.pause_at_end = false;
+        self.anki.enabled = false;
+        self.player.hide_pause_screen = false;
+        self.player.button = false;
+        self.player.settings_button = false;
+        self.keys.retain(|name, _| ["open-config", "mpv"].contains(&name.as_str()));
+        self
+    }
+
     /// What the second subtitle is chosen from by itself, next to a first one in the language `first`: what is learned
     /// whenever the first one is in another language, and otherwise a translation. An empty list is for nothing.
     pub fn second_languages(&self, first: &str) -> Vec<String> {
         let (translations, learned) = (&self.subtitle.secondary.languages, self.search.language);
-        if translations.is_empty() {
+        if translations.is_empty() || !self.learns() {
             return Vec::new();
         }
         if is_in(first, learned) == Some(false) {
@@ -528,8 +550,22 @@ mod tests {
     }
 
     #[test]
+    fn without_a_language_there_is_only_nuvio() {
+        // Whoever installs it only watches at first. A file from before there was this choice goes on as it was.
+        assert!(!parse(DEFAULT).unwrap().config.learns());
+        assert_eq!(parse("[popup]\nwidth = 700").unwrap().config.search.language, Language::Japanese);
+        let c = parse("[search]\nlanguage = \"none\"\n[keys]\nopen-config = \"F2\"\n[keys.mpv]\n\"g\" = \"screenshot\"").unwrap().config;
+        assert!(c.second_languages("eng").is_empty());
+        let page = c.clone().at_rest();
+        assert!(c.subtitle.enabled && !page.subtitle.enabled && !page.anki.enabled && !page.player.button);
+        assert!(page.keys.contains_key("open-config") && page.commands().count() == 1 && !page.keys.contains_key("search"));
+        let learning = Config::default();
+        assert_eq!(learning.keys.len(), learning.clone().at_rest().keys.len());
+    }
+
+    #[test]
     fn settings_that_are_gone_can_stay() {
-        assert!(parse("[search]\nsecondary = true\n[recommendations]\nby = \"each\"").unwrap().warnings.is_empty());
+        assert!(parse("[search]\nsecondary = true\nresume-after-hover = false\n[recommendations]\nby = \"each\"").unwrap().warnings.is_empty());
     }
 
     #[test]

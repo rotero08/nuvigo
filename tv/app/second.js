@@ -23,6 +23,7 @@
   const now = { video: "", id: "", language: "", title: "", source: null, screen: null, node: null, start: 0, end: 0, loading: null, wait: 0, failed: new Set(), choice: null, since: 0, delay: 0 };
   study.second = now;
 
+  const wants = () => study.settings.second && study.learns();
   const number = (value) => (value === null || value === undefined || value === "" ? NaN : Number(value));
 
   /** Where the text of a track is, or null when we cannot get it. */
@@ -184,7 +185,7 @@
       const before = video ? kept().find((k) => k.video === videoId()) : null;
       Object.assign(now, { video, choice: before?.chosen ? before.id : null, since: Date.now(), delay: 0 });
     }
-    if (!video || !study.settings.second) return now.id ? stop() : undefined;
+    if (!video || !wants()) return now.id ? stop() : undefined;
     const main = document.getElementById("playerHtmlSubtitles");
     if (!main) return;
     const list = tracks();
@@ -329,7 +330,7 @@
       }
       let told = false;
       setInterval(() => {
-        if (!study.settings.second && !now.id) return;
+        if (!wants() && !now.id) return;
         try {
           look();
         } catch (error) {

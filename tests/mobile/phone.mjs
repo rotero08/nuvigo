@@ -116,9 +116,19 @@ const tapNode = async (nodes, text) => {
 };
 
 async function play(kind) {
-  start(`http://10.0.2.2:${port}/${kind}.mkv`);
-  await connectTo(APP);
-  await until("globalThis.NuvigoTV?.ready && document.readyState === 'complete'", 30, "the study tools");
+  const open = async () => {
+    start(`http://10.0.2.2:${port}/${kind}.mkv`);
+    await connectTo(APP);
+    await until("globalThis.NuvigoTV?.ready && document.readyState === 'complete'", 30, "the study tools");
+  };
+  await open();
+  if ((await js("NuvigoTV.settings.language")) === "none") {
+    // A new app learns no language. The web view saves a setting some seconds later.
+    ok("a new app learns no language, and has nothing of ours over the video", !(await js("Boolean(document.querySelector('.nuvigo-popup, .nuvigo-line'))")));
+    await js("NuvigoTV.set('language', 'ja'); 0");
+    await sleep(8000);
+    await open();
+  }
   await until(`!${LINE}.classList.contains('hidden')`, 40, "the subtitle");
   await sleep(1000);
 }

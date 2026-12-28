@@ -27,6 +27,7 @@ import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
+import com.nuvio.tv.data.local.SubtitleLanguageOption
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -263,7 +264,10 @@ internal class Study(private val context: Context) {
                 change(State(it.optBoolean("open"), it.optBoolean("choosing"), it.optBoolean("words"), it.optBoolean("first"), it.optBoolean("away"), it.optBoolean("log"), it.optString("button")))
             }
             "second" -> (value as JSONObject).let { choose(Second(it.optString("id"), it.optLong("delay"))) }
-            "language" -> (value as JSONObject).let { prefer(it.getString("before"), it.getString("now")) }
+            "language" -> (value as JSONObject).let {
+                StudyAccounts.learn(context, it.getString("now") != "none")
+                prefer(it.getString("before"), it.getString("now"))
+            }
             "accounts" -> StudyAccounts.hear(context, value as JSONObject)
             "advice" -> StudyAdvice.hear(json)
             "play" -> onPlay(value as Boolean)
@@ -272,12 +276,14 @@ internal class Study(private val context: Context) {
         }
     }
 
-    /** Nuvio chooses subtitles in the language that is learned, unless somebody has told it to take another one. */
+    /** Nuvio chooses subtitles in the language that is learned, unless somebody has told it to take another one. Without one it takes its own. */
     private fun prefer(before: String, now: String) = slow.execute {
         runCatching {
             val settings = EntryPointAccessors.fromApplication(context.applicationContext, StudySettings::class.java).player()
             runBlocking {
-                if (settings.playerSettings.first().subtitleStyle.preferredLanguage == before) settings.setSubtitlePreferredLanguage(now)
+                val style = settings.playerSettings.first().subtitleStyle
+                val untouched = if (before == "none") style.isPreferredLanguageSystemDefault else style.preferredLanguage == before
+                if (untouched) settings.setSubtitlePreferredLanguage(if (now == "none") SubtitleLanguageOption.DEVICE else now)
             }
         }.onFailure { Log.w(TAG, "the language of subtitles", it) }
     }

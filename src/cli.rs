@@ -386,6 +386,9 @@ fn dictionaries(paths: &Paths, task: DictTask) -> Result<()> {
         DictTask::Get { names } => {
             let settings = load(paths);
             let names = if names.is_empty() { dict::free::starter(settings.search.language, &settings.dictionaries.explained_in).names } else { names };
+            if names.is_empty() {
+                bail!("Say first which language you learn: search.language in {}", paths.config_file().display());
+            }
             let say = |text: String| if text.starts_with("Added") { println!("\r\x1b[K{text}") } else { progress(&text) };
             runtime()?.block_on(dict::free::get(&app::http_client(), paths, &names, &say))?;
         }

@@ -31,7 +31,7 @@ ROOT = HERE.parent
 WORK = ROOT / "target/tv"
 UPSTREAM = "NuvioMedia/NuvioTVSmart"
 WRITTEN_FOR = "1.8.3"  # the release that the patches were made with
-APP = "NuvioTV001.NuvioTV"  # launchers know the app by this
+APP = "NuvigoTV01.Nuvigo"  # an app of its own, next to Nuvio
 LG = ("space.nuvio.webos", "space.nuvigo.webos")  # there it is an app of its own, next to Nuvio
 PARTS = ["convert.js", "store.js", "dictionary.js", "languages.js", "words.js", "hide.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "tracking.js", "advice.js", "stats.js", "titles.js", "home.js", "start.js"]
 NOBODY = ["-c", "user.name=build", "-c", "user.email=build@localhost", "-c", "commit.gpgsign=false"]

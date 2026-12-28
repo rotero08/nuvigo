@@ -59,7 +59,7 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 
 ## Languages
 
-`Language` in `src/dict/language.rs` and `LANGUAGES` in `tv/app/languages.js` are the languages that can be learned. `assets/deinflect/` has the rules for forms, made from Yomitan's source by `tools/update-deinflection.mjs`, and `assets/dictionaries.json` the free dictionaries, for every version.
+`Language` in `src/dict/language.rs` and `LANGUAGES` in `tv/app/languages.js` are the languages that can be learned. The first choice is none, and then Nuvio is as it is: nothing is looked up, drawn or loaded, and only AniList is left (`Config::at_rest`, `study.learns`). Settings from before there was a choice have no language in them and mean Japanese. `assets/deinflect/` has the rules for forms, made from Yomitan's source by `tools/update-deinflection.mjs`, and `assets/dictionaries.json` the free dictionaries, for every version.
 
 - Most forms are found through the dictionary: those of Wiktionary have an entry for each form, with the tag `non-lemma`, that points to its word. Whether a word is a noun or a pronoun stands in its tags, and in `rules` only for a few kinds.
 - A usual word has a long entry, and that is the only hint at how usual it is. So "est" is être before it is the east.
@@ -149,7 +149,7 @@ The stand-in is `chrome-headless-shell` 120, the TV's own version, from Chrome f
 
 **Publishing**: `.github/workflows/tv.yml` runs for every change in `tv/` and twice a day. When Nuvio's TV app or our part is newer than the release `tv` and everything passes, it replaces the files of that release. Its title is the version, which is where the TVs look: 1.8.102 is our second one with Nuvio 1.8.1. Its last line says what it was made of. The release `tv` is never "latest", because Nuvigo for computers looks there. A new Nuvio that fails opens an issue, and TVs keep what they have. `.github/report.py` writes that issue for the TV, Android TV and phone versions, with the lines of the log that matter, also when a job hung until its time limit. `GITHUB_RUN_ID=RUN GH_REPO=… GH_TOKEN=… python3 .github/report.py "TV version" 1.8.2 "" --dry` prints the same for any run. TVs install updates by themselves unless that is switched off under About.
 
-**Installing**: `apps2samsung-cli install PACKAGE --tv IP --samsung-cert --partner --own-id`. Without `--own-id` it puts a second app next to the first, as it goes by the name. The ID stays `NuvioTV001.NuvioTV`, because launchers look for it, and an update in place keeps the account and the settings.
+**Installing**: `apps2samsung-cli install PACKAGE --tv IP --samsung-cert --partner --own-id`. Without `--own-id` it puts a second app next to the first, as it goes by the name. The ID is `NuvigoTV01.Nuvigo`, so it stands next to a normal Nuvio. Until 1.8.302 it had Nuvio's own, `NuvioTV001.NuvioTV`. Samsung takes the ID only from the installer, so those copies keep it, and still get every update. Settings and dictionaries belong to an ID and do not move to another by themselves.
 
 A video that is played on a real TV lands in "Continue watching" of the account, whatever ID it has. Tests there first replace `watchProgressRepository.saveProgress` with a function that does nothing.
 
@@ -163,6 +163,7 @@ What a TV does and the stand-in may not show:
 - After a jump it waits until `PLAYER_BUFFER_FOR_RESUME` is full, ten seconds of video by default. The value counts only when it is set before `prepareAsync`, and the TV keeps it for later videos and starts of the app. How far it reads ahead does not depend on it.
 - Its list of tracks does not say where in the file they are. `getEmbeddedSubtitleTrackForAvPlayTrack` finds the one in Nuvio's own list, a few seconds after the start.
 - Subtitles inside of a file are read by Nuvio's service on the TV, one request for each line. Addresses of addons forward to the file, and the service competes with the player for the connection, so each request that is saved counts.
+- After a pause it leaves out a moment of the sound, although its clock goes on where it stood. So *Play the line again* is on there: the video goes back while the words are read, because a jump takes two to four seconds, and only then goes on at once (`goBack` in `words.js`). How far back it has to ask is remembered for each video, as every jump more is seconds more.
 - Subtitles from inside a file come once, with their time and a zero at the end, and that time goes on during a pause.
 - An app that runs already gets a new link without an `appcontrol` event.
 - Class names without `nuvigo-` meet Nuvio's own styles.

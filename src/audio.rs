@@ -323,6 +323,7 @@ mod commons {
             Language::French => "fra",
             Language::German => "deu",
             Language::Spanish => "spa",
+            Language::Nothing => "",
         }
     }
 

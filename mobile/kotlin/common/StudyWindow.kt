@@ -134,7 +134,7 @@ internal object StudyWindow {
 /** What the study tools have among the player's own buttons. */
 @Composable
 internal fun studyActions(): List<PlayerControlAction> = listOfNotNull(
-    PlayerControlAction("Study tools", { StudyWindow.open("main") }, icon = Icons.Rounded.Translate),
+    if (StudyNow.LEARNED != "none") PlayerControlAction("Study tools", { StudyWindow.open("main") }, icon = Icons.Rounded.Translate) else null,
     if (StudyWindow.log) PlayerControlAction("Log this video", { StudyWindow.showLog() }, icon = Icons.AutoMirrored.Rounded.PlaylistAddCheck) else null,
 )
 

@@ -93,7 +93,7 @@ export const INSIDE = `__tv.tracks = [{ index: 0, type: "VIDEO", extra_info: '{"
 __tv.texts = ${JSON.stringify(LINES.map((line, i) => [at(i), at(i) + SHOWN, line]))};`;
 
 /** Opens the player with the video, and waits until it plays. `subtitles` is null for those inside of the file. */
-export async function play(tv, { subtitles, language = "jpn", more = [] } = {}) {
+export async function play(tv, { subtitles, language = "jpn", more = [], chosen = true } = {}) {
   await tv.until(`Boolean(globalThis.__NUVIO_SHARED_MODULES__?.["js/ui/navigation/routerState.js"] && document.querySelector("#app, .screen, body > div"))`, 20, "Nuvio to start");
   await tv.until(`!document.getElementById("nuvio-startup-splash")`, 20, "the first screen");
   const url = `${tv.address}/video.mkv`;
@@ -101,7 +101,7 @@ export async function play(tv, { subtitles, language = "jpn", more = [] } = {}) 
   await tv.js(`globalThis.__NUVIO_SHARED_MODULES__["js/ui/navigation/routerState.js"].Router.navigate("player", ${JSON.stringify({ streamUrl: url, itemId: "tt0000001", videoId: "tt0000001", itemType: "movie", itemTitle: "Test", playerTitle: "Test", streamCandidates: [candidate] })}); 0`);
   await tv.until(`__tv.state === "PLAYING"`, 15, "the video to play");
   // On an LG, Nuvio asks the file for its own subtitles first.
-  if (LG && subtitles !== null && language === "jpn") await tv.until(`NuvigoTV.player()?.selectedAddonSubtitleId`, 12, "Nuvio to choose the subtitle");
+  if (LG && chosen && subtitles !== null && language === "jpn") await tv.until(`NuvigoTV.player()?.selectedAddonSubtitleId`, 12, "Nuvio to choose the subtitle");
   await tv.js(`document.head.insertAdjacentHTML("beforeend", "<style>#player{background:#000 url(/scene.jpg) center/cover!important}#avPlayerObject{display:none!important}</style>"); 0`);
 }
 

@@ -12,16 +12,17 @@
 
   // What left and right pass over, to show what is meant.
   const SMALL = { ja: "は, を, に", zh: "的, 了, 吗", en: "the, of, to", fr: "le, de, à", de: "der, zu, mit", es: "el, de, a" };
-  const LEARN = { key: "language", title: "Language you learn", about: "The words of its subtitles are looked up", values: Object.entries(study.languages).map(([code, { name }]) => [code, name]) };
+  const LEARN = { key: "language", title: "Language you learn", get about() { return study.learns() ? "The words of its subtitles are looked up" : "With one, the words of its subtitles can be looked up"; }, values: [["none", "None"], ...Object.entries(study.languages).map(([code, { name }]) => [code, name])] };
   const TRANSLATIONS = [["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["nl", "Dutch"], ["pl", "Polish"], ["ru", "Russian"], ["tr", "Turkish"], ["ar", "Arabic"], ["id", "Indonesian"], ["vi", "Vietnamese"], ["th", "Thai"], ["ko", "Korean"], ["zh", "Chinese"], ["ja", "Japanese"]];
   const EXPLAINED = { key: "explainedIn", title: "Explained in", about: "The language of the dictionaries below", get values() { return study.explainedIn(); } };
+  const SWALLOWS = !study.android && Boolean(globalThis.webapis?.avplay); // Samsung's player, when it goes on after a pause
   const OPTIONS = [
     { group: "Choosing words" },
     { key: "button", title: "Button on the remote", about: "Marks the first word of the subtitle", values: [["up", "Up"], ["down", "Down"], ["off", "None"]], when: () => !phone },
     { key: "start", title: "Start with", about: "The word that is marked first", values: [["first", "The first word"], ["rare", "The rarest word"]], when: () => !phone },
     { key: "skip", title: () => (study.learned() === "ja" ? "Skip particles" : "Skip small words"), about: () => `Left and right pass over ${SMALL[study.learned()]} and the like`, values: yes, when: () => !phone },
     { key: "pause", title: "Pause the video", about: "Otherwise it goes on while you look up words, and your line moves up for the next one", values: yes },
-    { key: "again", title: "Play the line again", about: "After looking up a word, the video goes back to the start of the line", values: yes, when: () => study.settings.pause },
+    { key: "again", title: "Play the line again", about: () => (SWALLOWS ? "After looking up a word. Without it, the TV leaves out a moment of the sound when the video goes on" : "After looking up a word, the video goes back to the start of the line"), values: yes, when: () => study.settings.pause },
     { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]], when: () => !phone },
     { action: "phone", title: "Connect a phone", about: "Shows a code to scan", when: () => !phone && study.settings.pointer === "phone" },
     { group: "Subtitles" },
@@ -35,7 +36,7 @@
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { language: "ja", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "",
+  const DEFAULTS = { language: "none", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: SWALLOWS, pointer: "off", size: "medium", meanings: 3, showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "",
     adviceOn: false, adviceBoth: true, adviceLikely: true, adviceSeen: false, adviceBeginner: false, adviceEasy: false, adviceAverage: false, adviceHard: false, adviceExpert: false, adviceLevel: "auto", adviceHarder: 0, adviceFrom: "jiten", adviceAnime: true, adviceDramas: true, adviceFilms: true, homeStats: false, statsLevel: true, statsStreak: true, statsWeek: true, statsTotal: false, statsWords: false,
     titleStats: false, titleDifficulty: true, titleKnown: true, titleWords: false, titleSpeed: false, titleTime: false, titlePosters: true, jitenKey: "" };
 
@@ -43,6 +44,12 @@
   try {
     saved = JSON.parse(localStorage.getItem(STORE)) ?? {};
   } catch (_) {}
+  // Whoever has used the study tools before there was a choice learns Japanese.
+  study.unasked = !saved.language;
+  if (study.unasked) {
+    saved.language = Object.keys(saved).length ? "ja" : "none";
+    localStorage.setItem(STORE, JSON.stringify(saved));
+  }
   study.settings = { ...DEFAULTS, ...saved };
   study.set = (key, value) => {
     const before = study.settings[key];
@@ -56,16 +63,18 @@
     if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.(key);
     if (key === "language" && value !== before) {
       study.secondChanged?.("secondLanguage");
+      study.pointerChanged?.();
       careful(study.languageChanged?.());
       careful(study.preferSubtitles?.(before, value));
     }
   };
 
-  /** Nuvio chooses subtitles in this language by itself, unless somebody has told it to take another one. */
+  /** Nuvio chooses subtitles in this language by itself, unless somebody has told it to take another one. Without one it takes its own. */
   study.preferSubtitles = (before, now) => {
+    const nuvios = (code) => (code === "none" ? "en" : code);
     const store = study.shared("data/local/playerSettingsStore")?.PlayerSettingsStore;
     const style = store?.get?.()?.subtitleStyle;
-    if (style?.preferredLanguage === before) store.set({ subtitleLanguage: now, subtitleStyle: { ...style, preferredLanguage: now } });
+    if (style?.preferredLanguage === nuvios(before)) store.set({ subtitleLanguage: nuvios(now), subtitleStyle: { ...style, preferredLanguage: nuvios(now) } });
   };
 
   // ---- The pages ----
@@ -93,6 +102,7 @@
 
   const pages = {
     main() {
+      if (!study.learns()) return [{ group: "Language" }, LEARN, { group: "What you watch" }, study.trackingRow()];
       const on = own().filter((d) => d.on).length;
       const about = own().length ? "Choose, sort, add and delete them" : "There are none yet. Add them here";
       return [{ group: "Language" }, LEARN, { group: "Dictionaries" }, { id: "dictionaries", title: "Dictionaries", about, value: own().length ? `${on} on` : "None", to: "dictionaries" }, ...OPTIONS.flatMap((o) => (o.id === "track" ? [o, ...(study.second.rows?.() ?? [])] : [o])).filter((o) => !o.when || o.when()).map(told), { group: "What you watch" }, study.trackingRow(), study.adviceRow(), ...(study.more?.() ?? [])];
@@ -176,7 +186,10 @@
     return ids.includes(to) ? to : ids[0];
   }
   const idOf = (option) => option.key ?? option.id ?? option.action;
-  const rows = () => pages[view.page]();
+  const rows = () => {
+    if (!study.learns() && !["main", "tracking", "anilist", "log"].includes(view.page)) view.page = "main";
+    return pages[view.page]();
+  };
 
   /** What is chosen of its values. */
   study.chosen = (option) => (option.key === "secondLanguage" ? study.translation() : study.settings[option.key]);
@@ -267,7 +280,7 @@
     html += drawRows(screen, rows, own, (option) => move(go(option.to, option.dictionary)));
     const problem = study.problems?.length && !study.dictionary ? screen.renderInformationRow({ title: "The dictionaries cannot be read", subtitle: study.problems[0] }) : "";
     return (
-      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: texts[view.page] ?? `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
+      screen.renderSectionHeader({ id: SECTION, label: titles[view.page], subtitle: !study.learns() ? "For the subtitles of a language that you learn" : texts[view.page] ?? `${view.page === "main" ? "Look up" : "For"} the words of ${study.language().name} subtitles` }) +
       `<div class="settings-group-card settings-group-card-fill"><div class="settings-stack">${problem}${html}</div></div>`
     );
   }
@@ -317,7 +330,7 @@
       return found;
     };
     return parts()
-      .map(({ title }, at) => card(at ? title : "Study tool trackers", at ? "" : "What you have watched to learn the language", draw(() => parts()[at]?.rows ?? [])))
+      .map(({ title }, at) => card(at || !study.learns() ? title : "Study tool trackers", at || !study.learns() ? "" : "What you have watched to learn the language", draw(() => parts()[at]?.rows ?? [])))
       .join("");
   });
 
@@ -473,8 +486,8 @@
       const at = list.findIndex((c) => c.action === "subtitleDialog") + 1;
       if (at && (study.current() || study.empty())) list.splice(at, 0, { action: "nuvigoWords", icon: `${study.folder}/words.svg`, useMask: true, title: "Look up words" });
       const more = list.findIndex((c) => c.action === "more");
-      if (more >= 0) list.splice(more, 0, { action: "nuvigoSettings", icon: "assets/icons/sidebar_settings.svg", useMask: true, title: "Study tools" });
-      const settings = list.findIndex((c) => c.action === "nuvigoSettings");
+      if (more >= 0 && study.learns()) list.splice(more, 0, { action: "nuvigoSettings", icon: "assets/icons/sidebar_settings.svg", useMask: true, title: "Study tools" });
+      const settings = study.learns() ? list.findIndex((c) => c.action === "nuvigoSettings") : more;
       if (settings >= 0 && study.settings.trackButton) list.splice(settings, 0, { action: "nuvigoLog", icon: `${study.folder}/log.svg`, useMask: true, title: "Log this video" });
       return list;
     };

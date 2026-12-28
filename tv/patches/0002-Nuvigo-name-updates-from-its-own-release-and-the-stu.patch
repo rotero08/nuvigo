@@ -9,11 +9,11 @@ Subject: [PATCH 02/11] Nuvigo: name, updates from its own release, and the
  js/core/update/tizenSelfUpdate.js             |  2 +-
  js/core/update/tizenSelfUpdate.test.mjs       | 35 +++++++++++++++----
  .../update/tizenSelfUpdateBehavior.test.mjs   |  2 +-
- scripts/package-tizen.mjs                     |  7 ++--
+ scripts/package-tizen.mjs                     | 13 ++++---
  scripts/test-phone-config.mjs                 |  6 +++-
  scripts/tizen-update-loader.js                |  4 +--
  services/phone-config.cjs                     | 13 ++++++-
- 8 files changed, 61 insertions(+), 17 deletions(-)
+ 8 files changed, 64 insertions(+), 20 deletions(-)
 
 diff --git a/js/core/update/appUpdateService.js b/js/core/update/appUpdateService.js
 index 5f4eeec..dbca5cf 100644
@@ -165,18 +165,31 @@ index 0232169..bef24c2 100644
    assert.equal(automaticUpdatesEnabled(), true);
    assert.equal(loader.get().autoInstall, true);
 diff --git a/scripts/package-tizen.mjs b/scripts/package-tizen.mjs
-index 918e68b..1566bfc 100644
+index 918e68b..794068b 100644
 --- a/scripts/package-tizen.mjs
 +++ b/scripts/package-tizen.mjs
-@@ -23,7 +23,7 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
+@@ -23,9 +23,9 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
  );
  const requireFromRoot = createRequire(import.meta.url);
  
 -const appName = "Nuvio";
+-const defaultTizenPackageId = "NuvioTV001";
+-const defaultTizenAppId = "NuvioTV001.NuvioTV";
 +const appName = "Nuvigo";
- const defaultTizenPackageId = "NuvioTV001";
- const defaultTizenAppId = "NuvioTV001.NuvioTV";
++const defaultTizenPackageId = "NuvigoTV01";
++const defaultTizenAppId = "NuvigoTV01.Nuvigo";
  const defaultWidgetUri = "https://nuvio.tv";
+ const tizenEngineFsServiceRelativePath = "services/tizen/enginefs-service.js";
+ const tizenEngineFsRuntimeDirRelativePath = "services/tizen/runtime";
+@@ -140,7 +140,7 @@ function buildConfigXml({
+ `
+     : "";
+   return `<?xml version="1.0" encoding="UTF-8"?>
+-<widget xmlns:tizen="http://tizen.org/ns/widgets" xmlns="http://www.w3.org/ns/widgets" id="${defaultWidgetUri}" version="${version}" viewmodes="maximized">
++<widget xmlns:tizen="http://tizen.org/ns/widgets" xmlns="http://www.w3.org/ns/widgets" id="https://github.com/delfostdev/nuvigo" version="${version}" viewmodes="maximized">
+   <access origin="*" subdomains="true"/>
+   <tizen:application id="${appId}" package="${packageId}" required_version="${compatibilityPolicy.tizenInstallMinimumVersion}"/>
+   <author href="${defaultWidgetUri}">Nuvio</author>
 @@ -153,7 +153,7 @@ ${serviceFeature}  <icon src="icon.png"/>
  ${filesystemPrivileges}${applicationLaunchPrivilege}  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>

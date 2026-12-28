@@ -69,7 +69,7 @@ export async function debug(ip, app) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [ip, app = "NuvioTV001.NuvioTV"] = process.argv.slice(2);
+  const [ip, app = "NuvigoTV01.Nuvigo"] = process.argv.slice(2);
   if (!ip) throw new Error("which TV? node tests/tv/device.mjs IP [APP]");
   mkdirSync(PICTURES, { recursive: true });
   writeFileSync(path.join(PICTURES, "open"), await debug(ip, app));

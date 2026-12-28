@@ -68,6 +68,7 @@
   for (const name in BUTTONS) if (BUTTONS[name].about) study.settings[keyOf(name)] ??= true;
   const { more } = study;
   study.more = () => {
+    if (!study.learns()) return [];
     const rows = Object.entries(BUTTONS).filter(([, { about, card }]) => about && (!card || study.settings.anki));
     return [{ group: "Buttons beside a word" }, ...rows.map(([name, { title, about }]) => ({ key: keyOf(name), title, about, values: study.onOff })), ...more()];
   };

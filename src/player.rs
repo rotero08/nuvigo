@@ -129,6 +129,15 @@ impl State {
     }
 }
 
+/// The page draws the subtitles, and not Nuvio.
+fn draws(config: &Config) -> bool {
+    config.learns() && config.subtitle.enabled && config.subtitle.hide_native
+}
+
+fn pauses(config: &Config) -> bool {
+    config.learns() && config.subtitle.pause_at_end
+}
+
 pub struct Player {
     pub id: u32,
     pub mpv: Arc<Client>,
@@ -176,7 +185,7 @@ impl Player {
         player.apply_mpv_settings(&app.config()).await;
         for (i, property) in OBSERVED.iter().enumerate() {
             // The position changes with every frame, so it is only followed when it is needed.
-            if *property != "time-pos" || app.config().subtitle.pause_at_end {
+            if *property != "time-pos" || pauses(&app.config()) {
                 let _ = player.mpv.command(json!(["observe_property", i + 1, property])).await;
             }
         }
@@ -354,7 +363,8 @@ impl Player {
     }
 
     async fn line_changed(self: &Arc<Self>, app: &Arc<App>, config: &Arc<Config>, slot: Slot, data: &Value) {
-        let text = clean(data.as_str().unwrap_or_default(), &config.subtitle);
+        // Nobody needs the lines when nothing is learned.
+        let text = if config.learns() { clean(data.as_str().unwrap_or_default(), &config.subtitle) } else { String::new() };
         {
             let mut state = self.state.lock().unwrap();
             if state.lines[slot as usize].text == text {
@@ -436,7 +446,7 @@ impl Player {
     pub async fn keep_native_hidden(&self, app: &App) {
         let config = app.config();
         // Without a page to draw them, mpv is the only one that can.
-        let ours = config.subtitle.enabled && config.subtitle.hide_native && app.connected.load(Ordering::Relaxed) > 0;
+        let ours = draws(&config) && app.connected.load(Ordering::Relaxed) > 0;
         let (wanted, image) = {
             let state = self.state.lock().unwrap();
             let image = |slot: usize| state.selected[slot].and_then(|id| state.tracks.iter().find(|t| t.id == id)).is_some_and(|t| t.image);
@@ -457,7 +467,7 @@ impl Player {
         self.state.lock().unwrap().wanted = visible;
         app.send(&json!({"type": "visible", "visible": visible}));
         self.keep_native_hidden(app).await;
-        config.subtitle.enabled && config.subtitle.hide_native && app.connected.load(Ordering::Relaxed) > 0
+        draws(&config) && app.connected.load(Ordering::Relaxed) > 0
     }
 
     pub async fn config_changed(self: &Arc<Self>, app: &Arc<App>) {
@@ -467,7 +477,7 @@ impl Player {
         app.send(&tracks_message(app, &self.state.lock().unwrap()));
         let i = OBSERVED.iter().position(|p| *p == "time-pos").unwrap_or_default() + 1;
         let _ = self.mpv.command(json!(["unobserve_property", i])).await;
-        if config.subtitle.pause_at_end {
+        if pauses(&config) {
             let _ = self.mpv.command(json!(["observe_property", i, "time-pos"])).await;
         }
         // The text may be cleaned differently now.
@@ -481,7 +491,7 @@ impl Player {
 
     /// Stops right before the line disappears, once per line.
     async fn maybe_stop(&self, config: &Config, position: Option<f64>) {
-        let Some(position) = position.filter(|_| config.subtitle.pause_at_end) else { return };
+        let Some(position) = position.filter(|_| pauses(config)) else { return };
         let end = {
             let mut state = self.state.lock().unwrap();
             let Some(last) = state.position.replace(position) else { return };
@@ -530,7 +540,7 @@ impl Player {
             Second::Auto => self.state.lock().unwrap().second_languages(&config),
         };
         let unseen = app.connected.load(Ordering::Relaxed) == 0;
-        if unseen || !config.subtitle.enabled || !config.subtitle.secondary.enabled || languages.is_empty() {
+        if unseen || !config.learns() || !config.subtitle.enabled || !config.subtitle.secondary.enabled || languages.is_empty() {
             return;
         }
         let track = {

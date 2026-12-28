@@ -9,6 +9,11 @@ use std::io::Write;
 use std::ops::Deref;
 use std::path::PathBuf;
 
+/// The default file of somebody who learns Japanese. Without a language there are only a few pages.
+fn learning() -> String {
+    DEFAULT.replace("language = \"none\"", "language = \"ja\"")
+}
+
 /// A running program. Its folder goes when this is dropped.
 struct Home {
     folder: PathBuf,
@@ -169,7 +174,7 @@ async fn a_preview_is_never_saved() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_by_hand_reaches_open_pages() {
-    let home = home("by-hand", DEFAULT);
+    let home = home("by-hand", &learning());
     tokio::spawn(home.app.clone().watch());
     let mut pushed = home.pages.subscribe();
     let first = home.done(json!({"do": "get"})).await["settings"]["revision"].clone();
@@ -179,7 +184,7 @@ async fn a_change_by_hand_reaches_open_pages() {
     let waiting = tokio::spawn(async move { handle(&app, &json!({"do": "get", "after": first})).await });
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!waiting.is_finished());
-    home.write(&DEFAULT.replace("width = 500", "width = 612"));
+    home.write(&learning().replace("width = 500", "width = 612"));
     let answer = tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap().unwrap();
     assert_eq!((&item(&answer, "popup.width")["value"], &item(&answer, "popup.width")["changed"]), (&json!(612), &json!(true)));
     let mut kinds = Vec::new();
@@ -230,7 +235,7 @@ async fn a_file_with_mistakes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn dictionaries_come_and_go() {
-    let home = home("dictionaries", DEFAULT);
+    let home = home("dictionaries", &learning());
     let order = "dictionaries.order";
     for (title, frequencies) in [("Words [2026-12-01]", false), ("Common", true)] {
         let file = dictionary(&home.folder, title, frequencies);
@@ -264,7 +269,7 @@ async fn dictionaries_come_and_go() {
 #[tokio::test(flavor = "multi_thread")]
 async fn anki_is_asked_in_the_background() {
     let port = anki(0).await;
-    let on = |port: u16| DEFAULT.replace("enabled = false\nurl = \"http://127.0.0.1:8765\"", &format!("enabled = true\nurl = \"http://127.0.0.1:{port}\""));
+    let on = |port: u16| learning().replace("enabled = false\nurl = \"http://127.0.0.1:8765\"", &format!("enabled = true\nurl = \"http://127.0.0.1:{port}\""));
     let home = home("anki", &on(port));
     let first = home.done(json!({"do": "get"})).await;
     let after = first["settings"]["revision"].clone();
@@ -321,7 +326,7 @@ async fn anki_is_asked_in_the_background() {
 #[tokio::test(flavor = "multi_thread")]
 async fn memento_is_taken_over() {
     let developer = "\n[developer]\nproject = \"/source\"\n";
-    let home = home("memento", &format!("{}{developer}", DEFAULT.replace("width = 500", "width = 600")));
+    let home = home("memento", &format!("{}{developer}", learning().replace("width = 500", "width = 600")));
     let before = home.text();
     let folder = home.folder.join("old");
     std::fs::create_dir_all(&folder).unwrap();
@@ -354,7 +359,7 @@ fn words(value: &Value, out: &mut Vec<String>) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_developer_gets_the_prompt() {
-    let text = DEFAULT.replace("path = \"\"", "path = \"/not/here\"");
+    let text = learning().replace("path = \"\"", "path = \"/not/here\"");
     let home = home("flags", &text);
     let quiet = home.done(json!({"do": "get"})).await;
     assert!(!items(&quiet).iter().any(|i| i["id"] == "updates.broken" || i["id"] == "updates.repair"));
@@ -385,7 +390,7 @@ async fn only_a_developer_gets_the_prompt() {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_real_look_counts() {
     use crate::config::UpdateMode::Off;
-    let home = home("look", DEFAULT);
+    let home = home("look", &learning());
     crate::update::look(&home, Off, Off, &|_| {}).await;
     assert_eq!(item(&home.done(json!({"do": "get"})).await, "updates.check")["note"], "Last time: not yet.");
 }
@@ -393,7 +398,7 @@ async fn only_a_real_look_counts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn newer_versions_are_offered() {
     use crate::update::Outcome::{Available, Current, Ready, Waiting};
-    let home = home("versions", DEFAULT);
+    let home = home("versions", &learning());
     let new = || "0.1.46-beta".to_string();
     let look = async |own, nuvio| {
         home.keep_found(updates::Found { own: Some(own), nuvio: Some(nuvio) });
@@ -419,7 +424,7 @@ async fn newer_versions_are_offered() {
 #[ignore = "writes what the program answers to the file named in SETTINGS_SAMPLE, to look at the pages without Nuvio"]
 async fn sample() {
     let port = anki(0).await;
-    let text = DEFAULT.replace("enabled = false\nurl = \"http://127.0.0.1:8765\"", &format!("enabled = true\nurl = \"http://127.0.0.1:{port}\""));
+    let text = learning().replace("enabled = false\nurl = \"http://127.0.0.1:8765\"", &format!("enabled = true\nurl = \"http://127.0.0.1:{port}\""));
     let text = text.replace("path = \"\"", "path = \"/not/here\"").replace("[keys.mpv]\n", "[keys.mpv]\n\"Ctrl+Shift+S\" = \"screenshot\"\n");
     let home = home("sample", &format!("colour = 1\n{text}"));
     let fonts = [("Noto Sans CJK JP", true), ("Noto Serif CJK JP", true), ("DejaVu Sans", false), ("Liberation Serif", false)];
@@ -447,7 +452,7 @@ async fn sample() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_way_back_from_anilist_is_open_once_and_for_who_was_asked() {
-    let home = home("anilist", DEFAULT);
+    let home = home("anilist", &learning());
     assert!(!home.asked_anilist(""));
     let page = home.anilist_page().unwrap();
     let (web, code) = page.split_once("#to=127.0.0.1:1/anilist/").unwrap();
@@ -456,4 +461,19 @@ async fn the_way_back_from_anilist_is_open_once_and_for_who_was_asked() {
     // The next press takes the place of this one.
     let next = home.anilist_page().unwrap();
     assert!(!home.asked_anilist(code) && home.asked_anilist(next.rsplit('/').next().unwrap()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_language_there_are_few_pages() {
+    let home = home("language", "[search]\nlanguage = \"ja\"\n");
+    dictionary(&home.paths.dictionaries(), "Mine", false);
+    let pages = |answer: &Value| answer["settings"]["pages"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(pages(&home.done(json!({"do": "get"})).await).len() > 10);
+    let answer = home.done(json!({"do": "set", "id": "search.language", "value": "none"})).await;
+    assert_eq!(pages(&answer), ["lookup", "player", "anilist", "updates"]);
+    assert_eq!(item(&answer, "search.language")["changed"], Value::Null);
+    assert!(home.text().contains("language = \"none\"") && !home.config().learns());
+    assert_eq!(home.page_config()["subtitle"]["enabled"], false);
+    let answer = home.done(json!({"do": "set", "id": "search.language", "value": "ja"})).await;
+    assert!(pages(&answer).len() > 10 && home.page_config()["subtitle"]["enabled"] == true);
 }

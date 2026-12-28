@@ -17,11 +17,14 @@
     de: { name: "German", codes: /^(de|deu|ger)(-|_|$)/i, tag: "de", spaced: true },
     es: { name: "Spanish", codes: /^(es|spa)(-|_|$)/i, tag: "es", spaced: true },
   };
+  const NONE = { name: "None", codes: /^$/, tag: "" };
   study.languages = LANGUAGES;
-  study.learned = () => (LANGUAGES[study.settings?.language] ? study.settings.language : "ja");
-  study.language = () => LANGUAGES[study.learned()];
+  /** Whether a language is learned at all. Without one Nuvio is as it is: nothing is looked up, loaded or shown. */
+  study.learns = () => Boolean(LANGUAGES[study.settings?.language]);
+  study.learned = () => (study.learns() ? study.settings.language : "none");
+  study.language = () => LANGUAGES[study.learned()] ?? NONE;
   /** Whether a dictionary is for words of the language that is learned. Those from before there were several are Japanese. */
-  study.fits = (d) => (d.of ?? "ja") === study.learned() || d.of === "";
+  study.fits = (d) => study.learns() && ((d.of ?? "ja") === study.learned() || d.of === "");
   /** What a track says about its language: true, false, or null when it says nothing. */
   study.inLearned = (code) => (/^[a-z]{2,3}(-|_|$)/i.test(code ?? "") && !/^und/i.test(code) ? study.language().codes.test(code) : null);
 

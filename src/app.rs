@@ -98,6 +98,8 @@ pub struct App {
     pub library: Library,
     /// Dictionaries of an older version are being made ready.
     renewing: AtomicBool,
+    /// The dictionaries were opened, or will be with the start. Without a language to learn they stay closed.
+    opened: AtomicBool,
     pub audio: Audio,
     config: RwLock<Arc<Config>>,
     /// The text of the config file that is in use, and the mistakes in the file.
@@ -167,6 +169,7 @@ impl App {
             next_lookup: AtomicU64::new(1),
             clipboard: Mutex::new(None),
             renewing: AtomicBool::new(false),
+            opened: AtomicBool::new(true),
             page_worked: AtomicBool::new(false),
             player_worked: AtomicBool::new(false),
             closing: Notify::new(),
@@ -279,7 +282,7 @@ impl App {
 
     /// The settings the page needs, plus names it cannot know.
     pub fn page_config(&self) -> Value {
-        let config = self.config();
+        let config = Config::clone(&self.config()).at_rest();
         let free = crate::dict::free::starter(config.search.language, &config.dictionaries.explained_in);
         let css = Some(config.popup.custom_css.trim()).filter(|p| !p.is_empty()).and_then(|p| std::fs::read_to_string(expand(p)).ok());
         json!({
@@ -319,7 +322,13 @@ impl App {
     }
 
     /// Opens the dictionaries at the start. Those of older versions follow one after the other.
+    /// Without a language to learn they stay closed: the start is quicker, and nothing takes memory.
     pub fn open_dictionaries(&self) {
+        let learns = self.config().learns();
+        self.opened.store(learns, Ordering::Relaxed);
+        if !learns {
+            return;
+        }
         let folder = self.paths.dictionaries();
         let show = || {
             self.reload_dictionaries();
@@ -347,12 +356,21 @@ impl App {
     }
 
     /// Uses the text that the config file has now.
-    pub fn use_config(&self, loaded: config::Loaded) {
+    pub fn use_config(self: &Arc<Self>, loaded: config::Loaded) {
         let problems: Vec<Message> = loaded.warnings.iter().map(|w| ("warning", format!("config.toml: {w}"))).collect();
         let before = std::mem::replace(&mut *self.file.lock().unwrap(), (loaded.text.clone(), problems.clone()));
         let previewed = self.preview.lock().unwrap().take().is_some();
         if previewed || before.0 != loaded.text {
+            let first = loaded.config.learns() && !self.opened.swap(true, Ordering::Relaxed);
+            if first {
+                // Before anybody hears of the language, or the first word would find nothing.
+                self.reload_dictionaries();
+            }
             *self.config.write().unwrap() = Arc::new(loaded.config);
+            if first {
+                let (app, there) = (self.clone(), tokio::runtime::Handle::try_current().ok());
+                there.inspect(|there| drop(there.spawn_blocking(move || app.open_dictionaries())));
+            }
             self.send_config();
             self.written.notify_one();
         } else if before.1 != problems {
@@ -368,7 +386,7 @@ impl App {
     }
 
     /// Reads the config file. Answers with what the user has to know about it. After a mistake the settings from before stay.
-    pub fn read_config(&self) -> Vec<Message> {
+    pub fn read_config(self: &Arc<Self>) -> Vec<Message> {
         let _one = self.changing();
         let before = self.problems();
         match config::load(&self.paths.config_file()) {
@@ -386,7 +404,7 @@ impl App {
     }
 
     /// Changes one value in the config file, for keys like "larger text".
-    pub fn change_setting(&self, setting: &str, value: toml_edit::Value) -> Result<()> {
+    pub fn change_setting(self: &Arc<Self>, setting: &str, value: toml_edit::Value) -> Result<()> {
         let _one = self.changing();
         let file = self.paths.config_file();
         config::ensure(&file)?;

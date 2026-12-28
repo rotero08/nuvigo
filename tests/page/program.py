@@ -35,7 +35,7 @@ class Program:
         # What would be opened on the desktop is only written down.
         self.script(home / "bin/xdg-open", f'echo "$1" >> "{home}/opened"')
         self.anki, self.site = standins.Anki(), standins.Site()
-        text = (ROOT / "assets/default-config.toml").read_text(encoding="utf-8")
+        text = (ROOT / "assets/default-config.toml").read_text(encoding="utf-8").replace('language = "none"', 'language = "ja"')
         for old, new in OWN.items():
             assert text.count(old) == 1, f"the default file has another {old!r}"
             text = text.replace(old, new.replace("{anki}", str(self.anki.port)).replace("{nuvio}", str(place)))

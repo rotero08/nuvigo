@@ -111,15 +111,6 @@ diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.k
 index 21ffe3c..6da85a6 100644
 --- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 +++ b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
-@@ -1155,7 +1155,7 @@ class PlayerSettingsDataStore @Inject constructor(
-                         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O,
-                 subtitleStyle = run {
-                     val resolvedPreferredLanguage = resolveSubtitlePreferredLanguage(
--                        prefs[subtitlePreferredLanguageKey],
-+                        prefs[subtitlePreferredLanguageKey] ?: "ja",
-                         prefs[subtitleSecondaryLanguageKey]
-                     )
-                     SubtitleStyleSettings(
 @@ -1164,7 +1164,7 @@ class PlayerSettingsDataStore @Inject constructor(
                          secondaryPreferredLanguage = prefs[subtitleSecondaryLanguageKey]
                              ?.let(::normalizeSelectableLanguageCode)
