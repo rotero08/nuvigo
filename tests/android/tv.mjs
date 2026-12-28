@@ -215,9 +215,9 @@ async function home() {
     picture("home-title");
     press("BACK");
     await see(`${name}: Back leads to the home`, (texts) => has(texts, ROW) && has(texts, NUMBERS));
-    // The page of a title does not wait for a slow addon either.
+    // The page of a title does not wait for a slow addon either. Nuvio has asked for the first ones already.
     await fetch(`${source.address}/late/45000`);
-    for (let i = 0; i < 3; i++) press("DPAD_RIGHT"), await sleep(400);
+    for (let i = 0; i < 6; i++) press("DPAD_RIGHT"), await sleep(400);
     await sleep(2500);
     const [about] = (await shown()).filter((t) => /^What happens in /.test(t));
     press("DPAD_CENTER");

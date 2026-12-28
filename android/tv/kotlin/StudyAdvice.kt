@@ -90,10 +90,12 @@ internal object StudyAdvice {
     private val titles = StudyTitles(scope) { decks -> percents(answer(mapOf("do" to JsonPrimitive("known"), "decks" to JsonArray(decks.map(::JsonPrimitive)), "fresh" to JsonPrimitive(true)))) }
 
     fun hear(text: String) {
-        val new = Json.parseToJsonElement(text) as JsonObject
-        if (new == said.value) return
-        adviceKeep("settings", text)
-        take(new)
+        work {
+            val new = Json.parseToJsonElement(text) as JsonObject
+            if (new == said.value) return@work
+            adviceKeep("settings", text)
+            take(new)
+        }
     }
 
     private fun take(new: JsonObject) {
@@ -286,6 +288,8 @@ internal object StudyAdvice {
 
     // This is the last thing here, because it needs everything above.
     init {
-        take(runCatching { Json.parseToJsonElement(adviceKept("settings")) as JsonObject }.getOrDefault(NOTHING))
+        // Not here and now: often it is Compose that asks first, in the middle of drawing. What is written then is seen by nobody
+        // else until the drawing is done, so `begin` found nothing switched on and never loaded the list.
+        work { take(runCatching { Json.parseToJsonElement(adviceKept("settings")) as JsonObject }.getOrDefault(NOTHING)) }
     }
 }
