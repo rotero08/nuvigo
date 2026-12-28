@@ -95,7 +95,7 @@ index fd60cb6..f2fcf67 100644
          const row = {
 diff --git a/js/ui/screens/detail/detailKnownTitle.js b/js/ui/screens/detail/detailKnownTitle.js
 new file mode 100644
-index 0000000..c491235
+index 0000000..2cccb2d
 --- /dev/null
 +++ b/js/ui/screens/detail/detailKnownTitle.js
 @@ -0,0 +1,60 @@
@@ -147,7 +147,7 @@ index 0000000..c491235
 +    // What only the addon knows, such as the length, has a line of its own. Its place stays free.
 +    const facts = screen.container.querySelector(".detail-meta-stack");
 +    if (facts && !facts.querySelector(".secondary:not(.nuvigo-line-of-title)")) {
-+      facts.insertAdjacentHTML("beforeend", '<div class="detail-meta-row secondary">&nbsp;</div>');
++      facts.insertAdjacentHTML("beforeend", '<div class="detail-meta-row secondary"><span>&nbsp;</span></div>');
 +    }
 +    return true;
 +  } catch (error) {
