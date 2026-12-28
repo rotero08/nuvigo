@@ -1105,7 +1105,7 @@ const parts = {
 
       // Only its end, and then by hand.
       await plays("tt0000001:2:4", { itemType: "series", season: 2, episode: 4, playerTitle: "Test series" }, 0);
-      await run(0, 200);
+      await run(0, 200, 60); // for longer than the two seconds between two looks, or its start is not seen
       await run(1340, 1380, 20);
       check.ok("a jump to the end is no episode", own.sent.length === 1 && own.list[102].progress === 3, [own.sent, own.list]);
       const buttons = () => tv.js(`NuvigoTV.player().getControlDefinitions().map((c) => c.action).join()`);

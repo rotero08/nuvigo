@@ -151,6 +151,8 @@ function standIn(lgTv) {
     value("error", () => null);
     value("buffered", range);
     value("seekable", range);
+    // There is no video at the address. The browser says so whenever it has found out, and Nuvio would show that error.
+    addEventListener("error", (event) => event.isTrusted && ours(event.target) && event.stopImmediatePropagation(), true);
     does("canPlayType", () => "probably");
     does("load", open);
     does("play", async (video) => {
@@ -168,10 +170,15 @@ function standIn(lgTv) {
     });
     setInterval(() => tv.state === "PLAYING" && document.getElementById("videoPlayer") && say(document.getElementById("videoPlayer"), "timeupdate"), 250);
     window.webOSSystem = window.PalmSystem = { identifier: "space.nuvigo.webos 1", deviceInfo: JSON.stringify({ platformVersionMajor: 6, platformVersion: "6.0.0", modelName: "TEST" }), platformBack: () => (tv.exited += 1), windowOrientation: "", launchParams: "{}", stageReady() {}, activate() {} };
+    const knows = {
+      "space.nuvigo.webos.plugin.service/ping": { returnValue: true, protocolVersion: 1, serviceVersion: 1, runtimeVersion: "test", quickjsVersion: "test", workerSupport: true, maxConcurrency: 10, memoryTier: "bounded", jsPluginCapability: true, networkBoundary: true, port: 2721 },
+      // Until Nuvio knows what is in the file, it asks again and again and chooses no subtitle.
+      "space.nuvigo.webos.service/tracks": { returnValue: true, tracks: [{ id: 1, type: "video", codec: "h264" }, { id: 2, type: "audio", codec: "aac", language: "jpn" }] },
+    };
     window.PalmServiceBridge = class {
       call(address, text) {
         tv.calls.push([address, [text]]);
-        const right = address.includes("space.nuvigo.webos.plugin.service/ping") ? { returnValue: true, protocolVersion: 1, serviceVersion: 1, runtimeVersion: "test", quickjsVersion: "test", workerSupport: true, maxConcurrency: 10, memoryTier: "bounded", jsPluginCapability: true, networkBoundary: true, port: 2721 } : { returnValue: false, errorCode: -1, errorText: "no services here" };
+        const right = Object.entries(knows).find(([name]) => address.endsWith(name))?.[1] ?? { returnValue: false, errorCode: -1, errorText: "no services here" };
         setTimeout(() => this.onservicecallback?.(JSON.stringify(right)), 5);
       }
       cancel() {}
