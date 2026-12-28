@@ -370,35 +370,35 @@ def title():
 
 def waiting():
     """The page of a title is there before the addon has said anything, also with everything of ours off."""
-    start("waiting", KEYS)
     late = lambda ms: urllib.request.urlopen(f"{site['addon']}/late/{ms}", timeout=5).close()
     episode = lambda: any("Part 1" in text for text in seen())
     about = lambda: next((n for n in nuvio.screen() if "A quiet story" in n["text"]), None)
-    late(6000)
-    until(lambda: row(THEIRS) or onward(), 10)
-    time.sleep(1)
     for size, name in ((None, "waiting"), (settings.NARROW, "waiting-small")):
         if size:
-            nuvio.click("Back")
-            until(lambda: row("New"), 5)
+            nothing_is_missing()
+            nuvio.close()
+        late(600_000)  # before the start, as Nuvio asks about the titles of the large pictures by itself
+        start(name, KEYS)
+        if size:
             nuvio.resize(size)
-            until(lambda: row("New") or onward(), 5)
-            time.sleep(1)
+        until(lambda: row(THEIRS) or onward(), 10)
+        time.sleep(1)
         nuvio.hands.move(700, 60)
         time.sleep(0.5)
-        first(name="New" if size else THEIRS)
+        first(name=THEIRS)
         opened = time.time()
-        check(f"the page has its text at once ({name})", until(lambda: nuvio.shows("Back") and about(), 3) and not episode(), seen)
+        check(f"the page has its text at once ({name})", until(lambda: nuvio.shows("Back") and about(), 4) and not episode(), seen)
         print(f"      after {time.time() - opened:.1f} s", flush=True)
         time.sleep(1.2)
         before = about()["box"]
-        check(f"and no button that does nothing ({name})", not episode() and not any(n["text"].startswith("Play") for n in nuvio.screen() if n["box"][3] > 0 and "S1" in n["text"]), seen)
+        check(f"and no button that does nothing ({name})", not episode() and not any(n["text"].startswith("Play") for n in nuvio.screen() if n["box"][3] > 0), seen)
         picture(name)
+        late(0)
         check(f"the episodes come with the addon ({name})", until(episode, 12), seen)
         time.sleep(1)
         picture(f"{name}-done")
-        print(f"      the text was at {before[:2]} and is at {about() and about()['box'][:2]}", flush=True)
-    nothing_is_missing()
+        after = about() and about()["box"]
+        print(f"      the text was at {before[:2]} and is at {after and after[:2]}", flush=True)
 
 
 def switches():

@@ -1,6 +1,6 @@
 // An addon with two rows and the pages of their titles, so that Nuvio has a home in the checks. The titles are made up.
 // After /silence/popular that row does not answer any more, after /silence both, and after /speech they do again.
-// After /late/3000 it takes three seconds to say all about a title. After /christmas/on it begins with two rows more,
+// After /late/3000 it takes three seconds to say all about a title, and /late/0 brings what is still on its way at once. After /christmas/on it begins with two rows more,
 // which are gone after /christmas/off, as with the addon that most people have.
 import { createServer } from "node:http";
 import { DECKS } from "./jiten.mjs";
@@ -13,6 +13,7 @@ export async function addon(base) {
   const rows = { popular: DECKS.slice(20, 44), new: DECKS.slice(4, 20).reverse(), christmas: DECKS.slice(44, 52), winter: DECKS.slice(52, 60) };
   let silent = [];
   let late = 0;
+  const under = new Map(); // answers on their way
   let christmas = false;
   let waiting = []; // what was asked in the meantime. A browser asks one address for only a few things at the same time
   const server = createServer((request, response) => {
@@ -20,7 +21,12 @@ export async function addon(base) {
     const say = (value) => response.writeHead(value ? 200 : 404, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }).end(JSON.stringify(value ?? {}));
     if (what === "manifest.json") return say({ id: "test.addon", version: "1.0.0", name: "Test", description: "For the checks", types: ["movie", "series"], idPrefixes: ["tt", "tmdb"], resources: ["catalog", "meta"], catalogs: [...(christmas ? CHRISTMAS : []), { type: "series", id: "popular", name: "Popular", extra: [{ name: "search" }] }, { type: "series", id: "new", name: "New" }] });
     if (what === "silence") return (silent = type ? [type] : ["popular", "new"]), say({});
-    if (what === "late") return (late = Number(type)), say({});
+    if (what === "late") {
+      late = Number(type);
+      if (!late) for (const [timer, answer] of under) clearTimeout(timer), answer();
+      if (!late) under.clear();
+      return say({});
+    }
     if (what === "christmas") return (christmas = type === "on"), say({});
     if (what === "speech") {
       silent = [];
@@ -33,7 +39,10 @@ export async function addon(base) {
     const deck = DECKS.find((d) => of(d).id === id?.slice(0, -5) && !d.sequel);
     if (what !== "meta" || !deck) return say(null);
     const videos = Array.from({ length: 6 }, (_, i) => ({ id: `${of(deck).id}:1:${i + 1}`, title: `Part ${i + 1}`, season: 1, episode: i + 1, released: `${deck.year}-04-0${i + 1}T00:00:00.000Z` }));
-    setTimeout(say, late, { meta: { ...of(deck), type, runtime: "24 min", country: "Japan", ...(type === "series" && { videos }) } });
+    const answer = () => say({ meta: { ...of(deck), type, runtime: "24 min", country: "Japan", ...(type === "series" && { videos }) } });
+    if (!late) return answer();
+    const timer = setTimeout(() => (under.delete(timer), answer()), late);
+    under.set(timer, answer);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return { address: `http://127.0.0.1:${server.address().port}`, end: () => (server.closeAllConnections(), server.close()) };

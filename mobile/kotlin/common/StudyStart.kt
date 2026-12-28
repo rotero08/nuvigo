@@ -23,6 +23,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -94,9 +95,10 @@ internal class StudyStart(
             }
         }
         scope.launch {
-            AddonRepository.uiState.collectLatest {
-                delay(500) // the home takes over what the addons have just said
-                quietly { choose(it.addons) }
+            // The home takes over what the addons have said some moments later, and on a slow device that can take long.
+            combine(AddonRepository.uiState, HomeCatalogSettingsRepository.uiState) { said, _ -> said.addons }.collectLatest {
+                delay(500)
+                quietly { choose(it) }
             }
         }
     }
