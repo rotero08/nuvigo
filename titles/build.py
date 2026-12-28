@@ -7,14 +7,19 @@ Every version of Nuvigo loads it (tv/app/advice.js) as soon as somebody switches
 difficulty of a title is there at once, and nobody's app has to ask for each title. `--before` is the list from the last
 time: a new one that is much shorter is a mistake somewhere, and is not used. `--kept` keeps the answers in a folder.
 
-It asks Jiten for three lists, arm.haglund.dev for the numbers of anime, and Wikidata for the IMDb numbers of dramas.
+It asks Jiten for three lists, arm.haglund.dev for the numbers of anime, and Wikidata for the IMDb numbers of dramas. Then
+it looks which titles have a large picture and a logo at images.metahub.space, where Stremio has them. What was there the
+last time is not asked for again. Without them a TV would have to wait for an addon before it can show a title.
 """
 import argparse
+import concurrent.futures
 import datetime
+import http.client
 import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -24,10 +29,15 @@ CLIENT = "title-index/1.0"
 JITEN = "https://api.jiten.moe/api/media-deck/get-media-decks-by-type"
 ARM = "https://arm.haglund.dev/api/v2/ids?include=imdb,themoviedb,kitsu,myanimelist,anidb,anilist,media,thetvdb-season,themoviedb-season"
 WIKIDATA = "https://query.wikidata.org/sparql"
+PICTURES = "https://images.metahub.space"
+KINDS_OF_PICTURE = ("background", "logo")  # the first is 1 in `art`, the second 2
 ANIME, DRAMA, FILM = 1, 2, 3  # Jiten's numbers for them. A film that is an anime is an anime there
 ADULTS_ONLY = 18  # a genre
 LEAST = 9000  # titles. There were 10,829 at the end of 2026
+PATIENCE = 20 * 60  # seconds for the pictures. What is left has none until the next time
 SOURCES = "Titles, difficulty and numbers of words: Jiten (https://jiten.moe), CC BY-SA 4.0. Numbers of other sites: arm.haglund.dev and Wikidata (CC0)."
+
+DOWN = (OSError, http.client.HTTPException)  # what is raised when a site does not answer, or not to the end
 
 kept = None
 
@@ -43,8 +53,8 @@ def ask(name: str, url: str, body: object = None, accept: str = "application/jso
             with urllib.request.urlopen(request, timeout=120) as answer:
                 text = answer.read().decode("utf-8")
             break
-        except OSError as error:
-            print(f"{name}: {error}", file=sys.stderr)
+        except DOWN as error:
+            print(f"{name}: {error!r}", file=sys.stderr)
             if wait is None:
                 raise
             time.sleep(wait)
@@ -80,6 +90,49 @@ def films_and_dramas(property_: str) -> dict:
     return found
 
 
+def imdb_numbers(before: dict) -> tuple:
+    """Those of series and of films, by their numbers at TMDB."""
+    try:
+        return films_and_dramas("P4983"), films_and_dramas("P4947")
+    except DOWN:
+        if not before:
+            raise
+        # Wikidata is not always there. Then what it has said the last time stays.
+        return tuple({tmdb: imdb for film, tmdb, imdb in zip(before["film"], before["tmdb"], before["imdb"]) if film == wanted and tmdb and imdb} for wanted in (0, 1))
+
+
+def has(picture: str) -> bool | None:
+    """Whether a picture is there, or None when nobody can say."""
+    request = urllib.request.Request(f"{PICTURES}/{picture}/img", headers={"User-Agent": CLIENT}, method="HEAD")
+    for _ in range(2):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as answer:
+                return answer.status == 200
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return False
+        except DOWN:
+            pass
+        time.sleep(1)
+    return None
+
+
+def pictures(rows: list, before: dict) -> None:
+    """Says with `art` what a title has that can be recommended, the best-known ones first."""
+    known = {imdb: art for imdb, art in zip(before.get("imdb", []), before.get("art", [])) if imdb}
+    for row in rows:
+        row["art"] = known.get(row["imdb"], 0)
+    open_ = [(row, bit) for row in sorted(rows, key=lambda r: -r["lists"]) if row["imdb"] and not row["later"] and row["cover"] != "-" for bit in range(len(KINDS_OF_PICTURE)) if not row["art"] & 1 << bit]
+    end = time.monotonic() + PATIENCE
+    look = lambda one: has(f"{KINDS_OF_PICTURE[one[1]]}/medium/tt{one[0]['imdb']:07d}") if time.monotonic() < end else None
+    silent = 0
+    with concurrent.futures.ThreadPoolExecutor(16) as some:
+        for (row, bit), there in zip(open_, some.map(look, open_)):
+            silent += there is None
+            row["art"] |= bool(there) << bit
+    print(f"{len(open_)} pictures looked for, {silent} without an answer. {sum(1 for r in rows if r['art'] & 1)} titles have a large one, {sum(1 for r in rows if r['art'] & 2)} a logo")
+
+
 def early(one: dict, deck: dict) -> tuple:
     """For seasons of one series: the first one is the smallest."""
     season = one.get("thetvdb-season") or one.get("themoviedb-season") or (1 if one.get("thetvdb-season") is None and one.get("themoviedb-season") is None else 99)
@@ -109,11 +162,11 @@ def sort_out(rows: list) -> None:
             row["names"] = "" if row["later"] == 1 else row["names"].split("\n")[0]
 
 
-def build() -> dict:
+def build(before: dict) -> dict:
     decks = [deck for kind in (ANIME, DRAMA, FILM) for deck in json.loads(ask(f"jiten-{kind}", f"{JITEN}/{kind}"))]
     decks = [d for d in decks if not d.get("parentDeckId") and (d.get("difficultyRaw") or 0) > 0 and ADULTS_ONLY not in (d.get("genres") or [])]
     sites = anime([n for d in decks if d["mediaType"] == ANIME and (n := number(d, r"anilist\.co/anime/(\d+)"))])
-    series, films = films_and_dramas("P4983"), films_and_dramas("P4947")
+    series, films = imdb_numbers(before)
     rows = []
     for d in decks:
         anilist = number(d, r"anilist\.co/anime/(\d+)") if d["mediaType"] == ANIME else 0
@@ -138,6 +191,7 @@ def build() -> dict:
             "early": early(its, d), "franchise": d.get("franchiseId") or 0, "date": d.get("releaseDate") or "9",
         })
     sort_out(rows)
+    pictures(rows, before)
     rows.sort(key=lambda r: r["deck"])
     fields = [name for name in rows[0] if name not in ("early", "franchise", "date")]
     return {"made": datetime.date.today().isoformat(), "from": SOURCES, "count": len(rows), **{name: [row[name] for row in rows] for name in fields}}
@@ -153,10 +207,9 @@ def main() -> None:
     if options.kept:
         kept = options.kept
         kept.mkdir(parents=True, exist_ok=True)
-    made = build()
-    least = LEAST
-    if options.before and options.before.exists():
-        least = max(least, int(json.loads(options.before.read_text(encoding="utf-8"))["count"] * 0.95))
+    before = json.loads(options.before.read_text(encoding="utf-8")) if options.before and options.before.exists() else {}
+    made = build(before)
+    least = max(LEAST, int(before.get("count", 0) * 0.95))
     numbered = sum(1 for i, t in zip(made["imdb"], made["tmdb"]) if i or t)
     if made["count"] < least or numbered < made["count"] * 0.9:
         sys.exit(f"Only {made['count']} titles, {numbered} with a number, where {least} are expected. Something has changed at Jiten.")

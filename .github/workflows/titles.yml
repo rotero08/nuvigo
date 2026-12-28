@@ -25,7 +25,7 @@ jobs:
     name: Make the list
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45 # most of it is for looking which titles have pictures, and only the first time
     permissions:
       contents: write
     steps:

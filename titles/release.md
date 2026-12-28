@@ -2,3 +2,4 @@ What [Jiten](https://jiten.moe) says about the Japanese of every anime, drama an
 
 - Titles, difficulty and numbers of words are from Jiten, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They were put into another form, without titles that are only for adults and without the entries for single episodes. This list has the same licence.
 - What other sites call a title is from [arm.haglund.dev](https://arm.haglund.dev) and [Wikidata](https://www.wikidata.org) (CC0).
+- Which titles have a large picture and a logo was looked up at images.metahub.space. The pictures themselves are not in the list.
