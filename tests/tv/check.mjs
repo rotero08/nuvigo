@@ -1493,7 +1493,7 @@ const starts = {
   inside: { subtitles: null, before: INSIDE },
   page: { video: false },
   services: { video: false, dictionary: false },
-  home: { video: false, dictionary: false, before: start },
+  home: { video: false, dictionary: false, before: start, settings: null }, // it brings settings from before there was a choice of none
   german: { subtitles: "german.srt", language: "ger", load: [DICTIONARIES[0], ...OTHERS] },
   chinese: { subtitles: "chinese.srt", language: "chi", load: OTHERS },
   links: { video: false },
