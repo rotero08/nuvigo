@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -148,21 +149,27 @@ private object Known {
         override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > 50
     }
 
-    init {
-        Advice.listen { said -> guard { hear(Json.parseToJsonElement(said) as JsonObject) } }
-    }
+    /** Whether everybody sees what is written here. See the end of StudyAdvice.kt, which has the same. */
+    private var there by mutableStateOf(false)
 
     @Volatile private var last: JsonObject? = null
 
-    /** When Compose asks for this first, nobody else can write here until it has drawn. What comes in that moment waits. */
+    init {
+        runCatching { there = true }
+        Advice.listen { said -> guard { hear(Json.parseToJsonElement(said) as JsonObject) } }
+    }
+
+    /** When Compose asks for this first, what others write before it has drawn can be lost. What comes in that moment waits. */
     private fun hear(state: JsonObject) {
         last = state
-        if (runCatching { counts }.isSuccess) return take(state)
+        if (seen()) return take(state)
         work {
-            while (runCatching { counts }.isFailure) delay(20)
+            withTimeoutOrNull(10_000) { while (!seen()) delay(10) }
             if (last === state) take(state)
         }
     }
+
+    private fun seen() = runCatching { there }.getOrDefault(false)
 
     private fun take(state: JsonObject) {
         rows = state["rows"].objects.map(::Row)

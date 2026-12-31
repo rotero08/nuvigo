@@ -286,13 +286,18 @@ internal object StudyAdvice {
     private fun JsonObject.text(name: String) = this[name].word
     private val JsonElement?.objects: List<JsonObject> get() = (this as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
-    // This is the last thing here, because it needs everything above.
+    // ---- The start. This is the last thing here, because it needs everything above. ----
+
+    /** Whether everybody sees what is written here. */
+    private var there by mutableStateOf(false)
+
     init {
-        // Not here and now: often it is Compose that asks first, in the middle of drawing. What is written then is seen by nobody
-        // else until the drawing is done, so `begin` found nothing switched on and never loaded the list.
-        // On a slow TV the drawing takes longer than this needs to start, and until it is done writing fails.
+        // Often it is Compose that asks first, in the middle of drawing. All of this is then new for that drawing alone, and
+        // at its end the empty values from here can cover what was written elsewhere meanwhile, without any error. This one
+        // is written as a part of the drawing. So once others see it, the drawing is done. One that is given up never ends.
+        runCatching { there = true }
         work {
-            while (runCatching { shows = emptySet() }.isFailure) delay(20)
+            withTimeoutOrNull(10.seconds) { while (!runCatching { there }.getOrDefault(false)) delay(10) }
             take(runCatching { Json.parseToJsonElement(adviceKept("settings")) as JsonObject }.getOrDefault(NOTHING))
         }
     }

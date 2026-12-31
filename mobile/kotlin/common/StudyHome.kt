@@ -98,6 +98,9 @@ private val TITLED = setOf<Any?>("continue_watching", "catalog", "collection")
 /** Our rows, which go before those of the addons. */
 internal fun studyRows(): List<HomeCatalogDefinition> = Rows.definitions()
 
+/** Nuvio looks its rows up in another thread, and ours may have changed in the meantime. */
+internal fun studyRowsWith(others: List<HomeCatalogDefinition>) = studyRows() + others.filterNot(::isStudyRow)
+
 internal fun isStudyRow(row: HomeCatalogDefinition) = row.key.startsWith(STUDY_ROW)
 
 /** Before Nuvio puts the rows in order: new ones of ours get their place at the top. */

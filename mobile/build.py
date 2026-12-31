@@ -10,6 +10,7 @@ which is shrunk like the release. On a Mac, scripts/build-ios-ipa.sh makes the a
 """
 import argparse
 import importlib.util
+import json
 import re
 import shutil
 import sys
@@ -30,7 +31,7 @@ android = script("android")
 tv = android.tv
 
 NUVIO = "https://github.com/NuvioMedia/NuvioMobile.git"
-WRITTEN_FOR = "1.0.1"  # the release that mobile/patches were made with
+WRITTEN_FOR = "1.1.0"  # the release that mobile/patches were made with
 SHARED, ANDROID, IOS, BOTH = (f"composeApp/src/{part}/kotlin/com/nuvio/app/nuvigo" for part in ["commonMain", "androidMain", "iosMain", "fullCommonMain"])
 
 
@@ -91,15 +92,45 @@ def pictures(folder):
     shape = Image.new("L", mark.size)
     ImageDraw.Draw(shape).rounded_rectangle(seaweed, 76, fill=255, corners=(False, True, True, False))
 
-    def like(theirs):
-        """Our mark in the colours of one of theirs."""
+    def shades(theirs):
+        """The dark, the middle and the light colour of one of theirs."""
         found = theirs.convert("RGB").getcolors(theirs.width * theirs.height)
         seen = sorted((sum(c), c) for n, c in found for _ in range(n) if max(c) - min(c) > 60 or min(c) > 200 or max(c) > 90)
-        dark, middle, light = (seen[int(len(seen) * at)][1] for at in (0.05, 0.5, 0.95))
+        return [seen[int(len(seen) * at)][1] for at in (0.05, 0.5, 0.95)]
+
+    def like(colours):
+        """Our mark in those colours."""
+        dark, middle, light = colours
         new = ImageOps.colorize(ImageOps.autocontrast(mark.convert("L")), dark, light, middle).convert("RGBA")
         new.paste(mark, mask=shape)
         new.putalpha(mark.getchannel("A"))
         return new
+
+    def first(colours):
+        """What the animation at the start begins with. Its white stays white."""
+        old = Image.open(brand / "launch.png").convert("RGBA")
+        if not colours:
+            return old
+        dark, middle, light = colours
+        white = old.convert("RGB").getchannel("G").point(lambda v: 255 * (v > 235))
+        grey = ImageOps.autocontrast(old.convert("L"), mask=ImageChops.subtract(old.getchannel("A"), white).point(lambda v: 255 * (v > 250)))
+        new = ImageOps.colorize(grey, dark, light, middle).convert("RGBA")
+        new.paste(old, mask=white)
+        new.putalpha(old.getchannel("A"))
+        return new
+
+    def film(place, colours):
+        """The animation itself. The seaweed, the letters and what is white keep their colours."""
+        new = json.loads((brand / "splash.json").read_text())
+        paints = [part for one in new["layers"] for part in one.get("shapes", []) if part["ty"] == "gf" and part["nm"] != "seaweed"]
+        stops = [(k, at) for k in (paint["g"]["k"]["k"] for paint in paints) for at in range(1, len(k), 4)]
+        grey = lambda k, at: 0.299 * k[at] + 0.587 * k[at + 1] + 0.114 * k[at + 2]
+        low, high = (edge(grey(*stop) for stop in stops) for edge in (min, max))
+        for k, at in stops if colours else []:
+            way = (grey(k, at) - low) / (high - low) * 2
+            start, end = colours[int(way > 1) :][:2]
+            k[at : at + 3] = [round((a + (b - a) * (way - (way > 1))) / 255, 4) for a, b in zip(start, end)]
+        place.write_text(json.dumps(new, separators=(",", ":")))
 
     def draw(place, colours=None):
         old = Image.open(place)
@@ -126,12 +157,23 @@ def pictures(folder):
 
     res, drawable, apple = folder / "composeApp/src/androidMain/res", folder / "composeApp/src/commonMain/composeResources/drawable", folder / "iosApp/iosApp/Assets.xcassets"
     icons = drawable.glob("app_icon_*.png")
-    colours = {place.stem.removeprefix("app_icon_"): like(Image.open(place)) for place in icons if place.stem != "app_icon_original"}
-    find = lambda name: next((new for colour, new in colours.items() if colour.replace("_", "") in name.lower().replace("_", "")), None)
-    for place in [*drawable.glob("app_icon_*.png"), *res.glob("mipmap-*/ic_launcher*.webp"), *res.glob("drawable-nodpi/ic_splash_logo*.webp")]:
-        draw(place, find(place.stem))
+    colours = {place.stem.removeprefix("app_icon_"): shades(Image.open(place)) for place in icons if place.stem != "app_icon_original"}
+    marks = {colour: like(found) for colour, found in colours.items()}
+    # The longest name first, as there is "gold" and "rose_gold".
+    find = lambda name, among: next((among[colour] for colour in sorted(among, key=len, reverse=True) if colour.replace("_", "") in name.lower().replace("_", "")), None)
+    for place in [*drawable.glob("app_icon_*.png"), *res.glob("mipmap-*/ic_launcher*.webp")]:
+        draw(place, find(place.stem, marks))
     for place in apple.glob("AppIcon*.appiconset/*.png"):
-        draw(place, find(place.parent.name))
+        draw(place, find(place.parent.name, marks))
+    # The start: Android shows a still picture, and Nuvio goes on from there with its animation.
+    films = list((drawable.parent / "files").glob("splash*.json"))
+    if not films:
+        raise tv.Problem("Nuvio has no files/splash.json any more, so its start would show its own name")
+    for place in films:
+        film(place, find(place.stem, colours))
+    for place in res.glob("drawable-nodpi/ic_splash_logo*.webp"):
+        android.opening(place, first(find(place.stem, colours)))
+    shutil.copy(brand / "launch.png", drawable / "launch_symbol.png")
     for place in drawable.glob("app_logo_wordmark*.png"):
         word.save(place)
 

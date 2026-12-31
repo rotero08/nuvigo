@@ -7,15 +7,15 @@ Subject: [PATCH 5/6] The page of a title shows what is known of it while an
 ---
  app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt  | 4 ++++
  .../main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt | 6 ++++--
- .../com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt     | 5 ++++-
+ .../com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt     | 6 +++++-
  .../com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt  | 4 ++--
- 4 files changed, 14 insertions(+), 5 deletions(-)
+ 4 files changed, 15 insertions(+), 5 deletions(-)
 
 diff --git a/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt b/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
-index c23f414..c11d0e8 100644
+index 2a6803566..7852d93f0 100644
 --- a/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
 +++ b/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
-@@ -38,6 +38,10 @@ data class MetaPreview(
+@@ -39,6 +39,10 @@ data class MetaPreview(
      val mdbListRatings: MDBListRatings? = null,
      val mdbListRatingOrder: List<String> = MDBListSettings.DEFAULT_RATING_ORDER
  ) {
@@ -27,10 +27,10 @@ index c23f414..c11d0e8 100644
          get() = type.toApiString(rawType)
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
-index 0ac051c..3328e79 100644
+index 57f5ed6d0..3940a63c7 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
-@@ -129,7 +129,8 @@ fun HeroContentSection(
+@@ -144,7 +144,8 @@ fun HeroContentSection(
      onHeroActionFocused: () -> Unit = {},
      onPlayFocusRestored: () -> Unit = {},
      onShowFullDescription: () -> Unit = {},
@@ -40,16 +40,16 @@ index 0ac051c..3328e79 100644
  ) {
      val context = LocalContext.current
      val isSeriesApi = remember(meta.apiType) {
-@@ -254,7 +255,7 @@ fun HeroContentSection(
-                 exit = fadeOut(tween(NuvioMotion.tokens.durations.overlay))
-             ) {
-                 Column {
+@@ -295,7 +296,7 @@ fun HeroContentSection(
+                         compositingStrategy = CompositingStrategy.ModulateAlpha
+                     }
+                 ) {
 -                    Row(
 +                    if (waiting) com.nuvio.tv.nuvigo.StudyTurning() else Row(
                          horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
                          verticalAlignment = Alignment.CenterVertically
                      ) {
-@@ -369,6 +370,7 @@ fun HeroContentSection(
+@@ -418,6 +419,7 @@ fun HeroContentSection(
                          showFullReleaseDate = showFullReleaseDate,
                          tmdbRating = tmdbRating
                      )
@@ -58,34 +58,35 @@ index 0ac051c..3328e79 100644
                  }
              }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt
-index 741c9cc..19536c1 100644
+index d5b3c6871..6b81cf64f 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt
-@@ -661,6 +661,8 @@ fun MetaDetailsScreen(
+@@ -799,6 +799,8 @@ fun MetaDetailsScreen(
+                     animationSpec = tween(durationMillis = 800),
+                     label = "loadingGradientFade"
+                 )
++                val known = remember { com.nuvio.tv.nuvigo.StudySeen.known(viewModel.itemId, viewModel.itemType) }
++                val heroBackdropUrl = heroBackdropUrl ?: known?.background
+                 val hasLoadingBackdrop = !heroBackdropUrl.isNullOrBlank() || loadingTrailerUrl != null
                  if (playOnLoad && !playOnLoadReturnContentRevealed) {
                      PlaybackHandoffBackdrop(backdropUrl = heroBackdropUrl)
-                 } else {
-+                    val known = remember { com.nuvio.tv.nuvigo.StudySeen.known(viewModel.itemId, viewModel.itemType) }
-+                    val heroBackdropUrl = heroBackdropUrl ?: known?.background
-                     if (!heroBackdropUrl.isNullOrBlank()) {
-                         val localContext = LocalContext.current
-                         val localDensity = LocalDensity.current
-@@ -686,7 +688,8 @@ fun MetaDetailsScreen(
-                             alignment = Alignment.TopEnd
-                         )
+@@ -841,7 +843,9 @@ fun MetaDetailsScreen(
+                     if (hasLoadingBackdrop) {
+                         DetailBackdropFade(detailBackground) { loadingGradientAlpha }
                      }
--                    MetaDetailsSkeleton(backdropAware = !heroBackdropUrl.isNullOrBlank())
-+                    if (known != null) com.nuvio.tv.nuvigo.StudyWaiting(known)
-+                    else MetaDetailsSkeleton(backdropAware = !heroBackdropUrl.isNullOrBlank())
-                 }
-             }
-             uiState.error != null -> {
+-                    if (showLoadingSkeleton && !(uiState.isTrailerPlaying && loadingTrailerRendering)) {
++                    if (known != null) {
++                        com.nuvio.tv.nuvigo.StudyWaiting(known, uiState.isTrailerPlaying && loadingTrailerRendering, uiState.hideLogoDuringTrailer)
++                    } else if (showLoadingSkeleton && !(uiState.isTrailerPlaying && loadingTrailerRendering)) {
+                         val skeletonAlpha = remember { Animatable(0f) }
+                         LaunchedEffect(Unit) {
+                             skeletonAlpha.animateTo(1f, tween(durationMillis = NuvioMotion.tokens.durations.overlay))
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt
-index 549a10e..a593984 100644
+index 5607222fb..2b48f69ae 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt
-@@ -118,9 +118,9 @@ class MetaDetailsViewModel @Inject constructor(
-     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
+@@ -147,9 +147,9 @@ class MetaDetailsViewModel @Inject constructor(
+     private val simklTrackingHistoryWriter: com.nuvio.tv.data.simkl.SimklTrackingHistoryWriter,
      savedStateHandle: SavedStateHandle
  ) : ViewModel() {
 -    private val itemId: String = savedStateHandle["itemId"] ?: ""

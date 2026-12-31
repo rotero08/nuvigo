@@ -16,7 +16,7 @@ Subject: [PATCH 4/4] What was played stays in memory, the source of the last
  8 files changed, 25 insertions(+), 38 deletions(-)
 
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt
-index 238d733..c6f9c38 100644
+index 238d733e2..c6f9c3879 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt
 @@ -8,14 +8,13 @@ import androidx.media3.common.NuvioEngineConfig
@@ -65,10 +65,10 @@ index 238d733..c6f9c38 100644
  
      /**
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
-index 317a507..8e3b9af 100644
+index da93dbc64..43eb62db8 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
-@@ -1765,8 +1765,8 @@ private class NuvioLibmpvView(
+@@ -2164,8 +2164,8 @@ private class NuvioLibmpvView(
          mpv.setOptionString("ytdl", "no").logIfMpvError("ytdl")
          mpv.setOptionString("tls-verify", "yes")
          mpv.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
@@ -79,7 +79,7 @@ index 317a507..8e3b9af 100644
          // Room above 100% for the player's amplification (+10 dB is about 316%).
          mpv.setOptionString("volume-max", "$LIBMPV_MAX_VOLUME_PERCENT").logIfMpvError("volume-max")
          mpv.setOptionString("vd-lavc-film-grain", "cpu")
-@@ -2260,8 +2260,9 @@ private data class LibmpvTrack(
+@@ -2913,8 +2913,9 @@ internal fun extractMpvUserAgentAndHeaders(
  
  private const val LIBMPV_MAX_VOLUME_PERCENT = 400
  
@@ -92,10 +92,10 @@ index 317a507..8e3b9af 100644
  private fun Int.logIfMpvError(option: String) {
      if (this < 0) Log.w(TAG, "libmpv option failed: $option status=$this")
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
-index 5f1dbd9..e067058 100644
+index 57dff4894..981cc0f07 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
-@@ -44,6 +44,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
+@@ -50,6 +50,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
  import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
  import com.nuvio.app.features.watching.application.WatchingState
  import com.nuvio.app.nuvigo.Study
@@ -103,7 +103,7 @@ index 5f1dbd9..e067058 100644
  import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.launch
-@@ -263,6 +264,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
+@@ -273,6 +274,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
          playerSettingsUiState.preferredSubtitleLanguage,
          playerSettingsUiState.secondaryPreferredSubtitleLanguage.orEmpty(),
          subtitleStyle.useForcedSubtitles,
@@ -111,7 +111,7 @@ index 5f1dbd9..e067058 100644
      ).joinToString("|")
      var lastSubtitlePreferenceKey by remember { mutableStateOf<String?>(null) }
  
-@@ -278,11 +280,12 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
+@@ -288,11 +290,12 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
          val preferenceChanged = lastSubtitlePreferenceKey != null &&
              lastSubtitlePreferenceKey != subtitlePreferenceKey
          lastSubtitlePreferenceKey = subtitlePreferenceKey
@@ -128,7 +128,7 @@ index 5f1dbd9..e067058 100644
              hasActiveSubtitle = selectedSubtitleIndex >= 0 || selectedAddonSubtitleId != null,
              useCustomSubtitles = useCustomSubtitles,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt
-index a675540..17ffabf 100644
+index fcac6bca0..c0cdd7480 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt
 @@ -1,5 +1,7 @@
@@ -139,16 +139,16 @@ index a675540..17ffabf 100644
  internal val PlayerScreenRuntime.subtitleStyle: SubtitleStyleState
      get() = playerSettingsUiState.subtitleStyle
  
-@@ -209,7 +211,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
+@@ -219,7 +221,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
              secondaryPreferredSubtitleLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
              deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
          )
 -    }
 +    }.let { StudyNow.subtitles(it, contentLanguage) }
-     val primaryTarget = preferredSubtitleTargets.firstOrNull()
- 
      if (preferredSubtitleSelectionApplied) {
-@@ -231,7 +233,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
+         // Addon subtitles can arrive after the first pass settled on a lower-ranked language or on none;
+         // run the selection again when one ranks higher than the current choice.
+@@ -250,7 +252,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
          selectedAudioTrack = selectedAudioTrack,
          preferredAudioTargets = preferredAudioTargets,
          preferredSubtitleTargets = preferredSubtitleTargets,
@@ -158,7 +158,7 @@ index a675540..17ffabf 100644
      if (selectionPlan == null) {
          disableAutomaticSubtitleSelection()
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt
-index cfaea7a..dd0fe55 100644
+index cfaea7aa5..dd0fe550f 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt
 @@ -18,7 +18,6 @@ import com.nuvio.app.core.build.AppVersionConfig
@@ -184,7 +184,7 @@ index cfaea7a..dd0fe55 100644
                  text = stringResource(
                      Res.string.compose_about_version_format,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt
-index 7562243..b89c3eb 100644
+index db14989cb..35e35067a 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt
 @@ -1,6 +1,7 @@
@@ -195,7 +195,7 @@ index 7562243..b89c3eb 100644
  import com.nuvio.app.core.build.AppFeaturePolicy
  import com.nuvio.app.features.addons.AddonRepository
  import com.nuvio.app.features.addons.enabledAddons
-@@ -69,6 +70,7 @@ object StreamsRepository {
+@@ -87,6 +88,7 @@ object StreamsRepository {
      }
  
      private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, forceRefresh: Boolean) {
@@ -204,7 +204,7 @@ index 7562243..b89c3eb 100644
              PluginRepository.initialize()
              PluginRepository.uiState.value
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt
-index 5ac3092..fa8c0b4 100644
+index fde89b29e..5195d31cc 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt
 @@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
@@ -215,7 +215,7 @@ index 5ac3092..fa8c0b4 100644
  import com.nuvio.app.core.build.AppFeaturePolicy
  import com.nuvio.app.core.ui.ArtworkBackdrop
  import com.nuvio.app.core.ui.LocalOnBackdrop
-@@ -706,13 +707,13 @@ internal fun StreamList(
+@@ -707,13 +708,13 @@ internal fun StreamList(
      val findingStreamsText = stringResource(Res.string.streams_finding_streams)
      val checkingMoreAddonsText = stringResource(Res.string.streams_checking_more_addons)
      val formatStreamSize = rememberStreamSizeLabelFormat()
@@ -232,12 +232,12 @@ index 5ac3092..fa8c0b4 100644
      // filter does it, so the position kept when coming back from the player stays.
      var shownFilter by remember { mutableStateOf(uiState.selectedFilter) }
 diff --git a/iosApp/iosApp/Player/MPVPlayerBridge.swift b/iosApp/iosApp/Player/MPVPlayerBridge.swift
-index 5b98d8c..bccf45d 100644
+index 7b6725081..288fb605a 100644
 --- a/iosApp/iosApp/Player/MPVPlayerBridge.swift
 +++ b/iosApp/iosApp/Player/MPVPlayerBridge.swift
-@@ -559,6 +559,8 @@ final class MPVPlayerViewController: UIViewController {
-         checkError(mpv_set_option_string(mpv, "subs-match-os-language", "yes"))
+@@ -582,6 +582,8 @@ final class MPVPlayerViewController: UIViewController {
          checkError(mpv_set_option_string(mpv, "subs-fallback", "yes"))
+         checkError(mpv_set_option_string(mpv, "sub-ass-override", "no"))
          configureBundledSubtitleFont()
 +        // What was played stays in memory for a jump back, twice as much as mpv keeps by itself.
 +        checkError(mpv_set_option_string(mpv, "demuxer-max-back-bytes", "100MiB"))

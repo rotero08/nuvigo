@@ -19,10 +19,10 @@ Subject: [PATCH 1/6] Study tools over the player, in the settings, and updates
  11 files changed, 72 insertions(+), 26 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index bc5add0..d2020ea 100644
+index 6b134bed0..ec0368bd1 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -131,7 +131,7 @@ android {
+@@ -136,7 +136,7 @@ android {
      ndkVersion = "29.0.14206865"
  
      defaultConfig {
@@ -31,7 +31,7 @@ index bc5add0..d2020ea 100644
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          minSdk = 24
          targetSdk = 36
-@@ -365,7 +365,7 @@ android {
+@@ -376,7 +376,7 @@ android {
  androidComponents {
      onVariants(selector().withBuildType("debug")) { variant ->
          val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
@@ -41,7 +41,7 @@ index bc5add0..d2020ea 100644
      // Only the full flavor ships the in-app updater.
      onVariants(selector().withFlavor("distribution" to "full")) { variant ->
 diff --git a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
-index 135fb6a..df1d8fb 100644
+index 135fb6a3e..df1d8fbe8 100644
 --- a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
 +++ b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
 @@ -1,6 +1,5 @@
@@ -92,7 +92,7 @@ index 135fb6a..df1d8fb 100644
  
              AppUpdate(
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index df93d3b..558ebee 100644
+index 519b50e8f..532721e43 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -8,9 +8,11 @@
@@ -108,10 +108,10 @@ index df93d3b..558ebee 100644
      <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
-index 21ffe3c..8067173 100644
+index 62319d47b..785431f62 100644
 --- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 +++ b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
-@@ -1164,7 +1164,7 @@ class PlayerSettingsDataStore @Inject constructor(
+@@ -1268,7 +1268,7 @@ class PlayerSettingsDataStore @Inject constructor(
                          secondaryPreferredLanguage = prefs[subtitleSecondaryLanguageKey]
                              ?.let(::normalizeSelectableLanguageCode)
                              ?.takeUnless { it == SUBTITLE_LANGUAGE_FORCED },
@@ -121,10 +121,10 @@ index 21ffe3c..8067173 100644
                              prefs[subtitleSecondaryLanguageKey]?.let(::normalizeSelectableLanguageCode) == SUBTITLE_LANGUAGE_FORCED,
                          showOnlyPreferredLanguages = prefs[subtitleShowOnlyPreferredLanguagesKey] ?: false,
 diff --git a/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt b/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
-index cabc356..d23fa51 100644
+index 913111411..2dea7e482 100644
 --- a/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
 +++ b/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
-@@ -9,6 +9,13 @@ import retrofit2.http.Query
+@@ -8,6 +8,13 @@ import retrofit2.http.Query
  
  interface GitHubReleaseApi {
  
@@ -139,7 +139,7 @@ index cabc356..d23fa51 100644
      suspend fun getLatestRelease(
          @Path("owner") owner: String,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
-index f12b092..23033a7 100644
+index 6afdfefc5..50778fad4 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
 @@ -174,6 +174,7 @@ private class NuvioAssTrackOutput(
@@ -181,10 +181,10 @@ index f12b092..23033a7 100644
      }
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
-index 6e9b4ab..fc462bd 100644
+index b2f7724cd..5bf8d86c8 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
-@@ -562,6 +562,11 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
+@@ -683,6 +683,11 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
          }
      }
  
@@ -197,12 +197,12 @@ index 6e9b4ab..fc462bd 100644
          if (!initialized) return false
          return runCatching {
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
-index ad04f62..831b1d5 100644
+index 1f3ee1256..5531d65a2 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
-@@ -1391,7 +1391,8 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
+@@ -1637,7 +1637,8 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
          val anyPanelOpen = s.showSubtitleOverlay || s.showSubtitleStylePanel ||
-             s.showSpeedDialog || s.showMoreDialog || s.showEpisodesPanel ||
+             s.showSpeedDialog || s.showMoreDialog || s.showDiscTitlesDialog || s.showEpisodesPanel ||
              s.showSourcesPanel || s.showChaptersPanel || s.showAudioOverlay || s.showStreamInfoOverlay ||
 -            s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel
 +            s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel ||
@@ -211,10 +211,10 @@ index ad04f62..831b1d5 100644
              _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
          }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
-index 76a60db..20da350 100644
+index 756b1da26..02a84aea3 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
-@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
+@@ -16,6 +16,8 @@ import kotlinx.coroutines.delay
  
  import com.nuvio.tv.ui.theme.NuvioTheme
  import com.nuvio.tv.ui.theme.accentBrush
@@ -223,16 +223,16 @@ index 76a60db..20da350 100644
  
  import android.util.Log
  import android.view.KeyEvent
-@@ -234,6 +236,8 @@ fun PlayerScreen(
+@@ -261,6 +263,8 @@ fun PlayerScreen(
      val context = LocalContext.current
-     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+     val isRtl = isRtlLayout()
      val containerFocusRequester = remember { FocusRequester() }
 +    val study = com.nuvio.tv.nuvigo.rememberStudy()
 +    val studyState by study.state.collectAsState()
      val playPauseFocusRequester = remember { FocusRequester() }
      val progressBarFocusRequester = remember { FocusRequester() }
      val episodesFocusRequester = remember { FocusRequester() }
-@@ -667,6 +671,9 @@ fun PlayerScreen(
+@@ -698,6 +702,9 @@ fun PlayerScreen(
              .focusRequester(containerFocusRequester)
              .focusable(enabled = uiState.error == null)
              .onPreviewKeyEvent { keyEvent ->
@@ -242,7 +242,7 @@ index 76a60db..20da350 100644
                  // Consume the confirm KEY_UP that opened the subtitle timing dialog before
                  // the newly focused "Sync" button can treat it as a second click. Preview
                  // is required: after open, focus moves into the dialog so onKeyEvent on
-@@ -1351,6 +1358,10 @@ fun PlayerScreen(
+@@ -1350,6 +1357,10 @@ fun PlayerScreen(
              )
          }
  
@@ -253,7 +253,7 @@ index 76a60db..20da350 100644
          PauseOverlay(
              visible = uiState.showPauseOverlay && uiState.error == null &&
                  !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
-@@ -1672,6 +1683,14 @@ fun PlayerScreen(
+@@ -1676,6 +1687,14 @@ fun PlayerScreen(
                      viewModel.onUserInteraction()
                  },
                  onHideControls = { viewModel.hideControls() },
@@ -268,7 +268,7 @@ index 76a60db..20da350 100644
                  onBack = { exitPlayer() },
                  skipButtonVisible = skipButtonActuallyVisible
              )
-@@ -2783,6 +2802,7 @@ private fun PlayerControlsOverlay(
+@@ -2953,6 +2972,7 @@ private fun PlayerControlsOverlay(
      onShowStreamInfo: () -> Unit,
      onResetHideTimer: () -> Unit,
      onHideControls: () -> Unit,
@@ -276,7 +276,7 @@ index 76a60db..20da350 100644
      onBack: () -> Unit,
      reportCodeVisible: Boolean,
      skipButtonVisible: Boolean = false,
-@@ -3038,6 +3058,17 @@ private fun PlayerControlsOverlay(
+@@ -3214,6 +3234,17 @@ private fun PlayerControlsOverlay(
                          )
                      }
  
@@ -295,7 +295,7 @@ index 76a60db..20da350 100644
                          ControlButton(
                              icon = Icons.AutoMirrored.Filled.Toc,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
-index e7df433..b85cfeb 100644
+index e7df43304..b85cfeb5d 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
 @@ -16,6 +16,7 @@ internal enum class SettingsCategory(val group: SettingsRailGroup) {
@@ -307,10 +307,10 @@ index e7df433..b85cfeb 100644
      TRACKING(SettingsRailGroup.SERVICES),
      ADVANCED(SettingsRailGroup.SYSTEM),
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
-index 9f75a94..6ac8cdc 100644
+index 492900c37..769546a30 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
-@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.People
+@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.People
  import androidx.compose.material.icons.filled.Person
  import androidx.compose.material.icons.filled.Settings
  import androidx.compose.material.icons.filled.Sync
@@ -318,7 +318,7 @@ index 9f75a94..6ac8cdc 100644
  import androidx.compose.material.icons.filled.Tune
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.LaunchedEffect
-@@ -161,6 +162,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
+@@ -164,6 +165,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
      SettingsCategory.LAYOUT -> SettingsSectionSpec(category, stringResource(R.string.settings_layout), Icons.Default.GridView, destination = SettingsSectionDestination.Inline)
      SettingsCategory.CONTENT_DISCOVERY -> SettingsSectionSpec(category, stringResource(R.string.settings_content_discovery), Icons.Default.Explore, destination = SettingsSectionDestination.Inline)
      SettingsCategory.PLAYBACK -> SettingsSectionSpec(category, stringResource(R.string.settings_playback), Icons.Rounded.PlayArrow, destination = SettingsSectionDestination.Inline)
@@ -326,7 +326,7 @@ index 9f75a94..6ac8cdc 100644
      SettingsCategory.INTEGRATION -> SettingsSectionSpec(category, stringResource(R.string.settings_integration), Icons.Default.Link, destination = SettingsSectionDestination.Inline)
      SettingsCategory.TRACKING -> SettingsSectionSpec(category, stringResource(R.string.settings_tracking_title), Icons.Default.Sync, destination = SettingsSectionDestination.Inline)
      SettingsCategory.ADVANCED -> SettingsSectionSpec(category, stringResource(R.string.settings_advanced), Icons.Default.Build, destination = SettingsSectionDestination.Inline)
-@@ -235,6 +237,7 @@ fun SettingsScreen(
+@@ -241,6 +243,7 @@ fun SettingsScreen(
              SettingsCategory.INTEGRATION to FocusRequester(),
              SettingsCategory.TRACKING to FocusRequester(),
              SettingsCategory.PLAYBACK to FocusRequester(),
@@ -334,7 +334,7 @@ index 9f75a94..6ac8cdc 100644
              SettingsCategory.ADVANCED to FocusRequester(),
              SettingsCategory.ABOUT to FocusRequester(),
              SettingsCategory.ACCOUNT to FocusRequester()
-@@ -910,6 +913,9 @@ private fun SettingsDetailPane(
+@@ -936,6 +939,9 @@ private fun SettingsDetailPane(
                  }
              )
          }

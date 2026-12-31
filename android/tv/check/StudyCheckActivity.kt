@@ -141,6 +141,7 @@ class StudyCheckActivity : ComponentActivity() {
             composable(Screen.Home.route) {
                 HomeScreen(
                     onNavigateToDetail = open,
+                    onContinueWatchingDetails = {},
                     onNavigateToCatalogSeeAll = { id, addon, type -> pages.navigate(Screen.CatalogSeeAll.createRoute(id, addon, type)) }
                 )
             }

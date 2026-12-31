@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tv"))
 import build as tv  # noqa: E402
 
 NUVIO_TV = "https://github.com/NuvioMedia/NuvioTV.git"
-WRITTEN_FOR = "1.1.1"  # the release that android/tv/patches were made with
+WRITTEN_FOR = "1.2.0"  # the release that android/tv/patches were made with
 
 
 def page(folder):
@@ -72,6 +72,23 @@ def pictures(res):
         banner.save(place)
     for place in res.glob("drawable-nodpi/app_logo_wordmark*.png"):
         shutil.copy(brand / "wordmark.png", place)
+    # The start: Android shows a still picture, and Nuvio goes on from there with its animation.
+    films = list(res.glob("raw/splash*.json"))
+    if not films:
+        raise tv.Problem("Nuvio has no raw/splash.json any more, so its start would show its own name")
+    for place in films:
+        shutil.copy(brand / "splash.json", place)
+    for place in res.glob("drawable-nodpi/ic_splash_logo*.webp"):
+        opening(place, Image.open(brand / "launch.png").convert("RGBA"))
+
+
+def opening(place, first):
+    """The first picture of the animation, in the room that Android's own start wants around it."""
+    from PIL import Image
+
+    room = Image.new("RGBA", Image.open(place).size, (0, 0, 0, 0))
+    room.alpha_composite(first, tuple((all - part) // 2 for all, part in zip(room.size, first.size)))
+    room.save(place, "WEBP", lossless=True)
 
 
 def name(folder):

@@ -61,6 +61,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -300,18 +301,19 @@ internal fun studyBelow(item: MetaPreview?, year: String?): String? =
 /** What Nuvio calls the first title on the home, for StudyNumbers. Elsewhere there is none. */
 private val LocalFirst = compositionLocalOf<String?> { null }
 
-/** Around Nuvio's home, whatever its layout is. */
+/** Around Nuvio's home, whatever its layout is. Nuvio does not draw all of it anew when a row changes, so only the name of the first one is looked at here. */
 @Composable
-internal fun StudyHomePage(ui: HomeUiState, modern: ModernHomePresentationState, content: @Composable () -> Unit) {
+internal fun StudyHomePage(ui: HomeUiState, modern: StateFlow<ModernHomePresentationState>, content: @Composable () -> Unit) {
     val numbers by StudyAdvice.numbers.collectAsState()
     LifecycleResumeEffect(Unit) {
         StudyAdvice.look()
         onPauseOrDispose {}
     }
+    val top by remember(modern) { modern.map { it.rows.list.firstOrNull()?.key }.distinctUntilChanged() }.collectAsState(modern.value.rows.list.firstOrNull()?.key)
     val upcoming = stringResource(R.string.upcoming_section_title)
-    val first = if (numbers.isNullOrEmpty()) null else remember(ui.homeLayout, modern.rows, ui.homeRows, ui.continueWatchingEnabled, ui.continueWatchingItems, ui.upcomingItems) {
+    val first = if (numbers.isNullOrEmpty()) null else remember(ui.homeLayout, top, ui.homeRows, ui.continueWatchingEnabled, ui.continueWatchingItems, ui.upcomingItems) {
         when {
-            ui.homeLayout == HomeLayout.MODERN -> modern.rows.list.firstOrNull()?.key
+            ui.homeLayout == HomeLayout.MODERN -> top
             ui.continueWatchingEnabled && ui.continueWatchingItems.isNotEmpty() -> ""
             ui.continueWatchingEnabled && ui.upcomingItems.isNotEmpty() -> upcoming
             else -> ui.homeRows.firstNotNullOfOrNull { row -> (row as? HomeRow.Catalog)?.row?.takeIf { it.items.isNotEmpty() }?.stableKey() }

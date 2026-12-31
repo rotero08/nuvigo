@@ -11,22 +11,22 @@ Subject: [PATCH 2/4] Recommendations and stats on the home and on the page of
  .../nuvio/app/features/catalog/CatalogData.kt |  2 +-
  .../app/features/catalog/CatalogScreen.kt     |  2 +-
  .../features/collection/FolderDetailScreen.kt |  2 +-
- .../details/components/DetailMetaInfo.kt      |  9 ++++++
+ .../details/components/DetailMetaInfo.kt      |  9 +++++
  .../details/components/TabletDetailHero.kt    |  4 +++
  .../features/home/HomeCatalogDefinitions.kt   |  3 +-
- .../home/HomeCatalogSettingsRepository.kt     |  4 ++-
- .../nuvio/app/features/home/HomeRepository.kt | 31 +++++++++----------
+ .../home/HomeCatalogSettingsRepository.kt     |  6 ++--
+ .../nuvio/app/features/home/HomeRepository.kt | 33 +++++++++----------
  .../com/nuvio/app/features/home/HomeScreen.kt |  4 +--
  .../home/components/HomeHeroMetaRows.kt       | 13 ++++++--
  .../home/components/HomePosterCard.kt         |  2 +-
  .../features/home/components/PosterGrid.kt    |  2 +-
- 15 files changed, 56 insertions(+), 32 deletions(-)
+ 15 files changed, 58 insertions(+), 34 deletions(-)
 
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
-index e717c33..7087e42 100644
+index abd90b2b2..79353693a 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
-@@ -1752,12 +1752,12 @@ internal fun MainAppContent(
+@@ -1847,12 +1847,12 @@ internal fun MainAppContent(
                      NuvioPosterZoomActionOverlay(
                          imageUrl = selectedPosterAnchor?.imageUrl ?: preview.poster,
                          title = preview.name,
@@ -39,13 +39,13 @@ index e717c33..7087e42 100644
 -                            },
 +                            }).let { com.nuvio.app.nuvigo.studyPreview(it, preview) },
                          isWatched = isWatched,
-                         anchor = selectedPosterAnchor,
-                         actions = listOf(
+                         isInLibrary = posterActionTarget.libraryItem == null &&
+                             libraryMembershipLookup.contains(preview.id, preview.type),
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt
-index 522647a..c83daf0 100644
+index dee07e4a9..9a2424488 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/ShelfComponents.kt
-@@ -301,12 +301,14 @@ private fun NuvioShelfSectionHeader(
+@@ -302,12 +302,14 @@ private fun NuvioShelfSectionHeader(
              } else {
                  Modifier
              }
@@ -61,7 +61,7 @@ index 522647a..c83daf0 100644
  }
  
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonHttpClient.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonHttpClient.kt
-index 9339dc5..fcb9255 100644
+index 9339dc5d0..fcb9255f6 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonHttpClient.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonHttpClient.kt
 @@ -8,7 +8,7 @@ internal suspend fun fetchAddonResponseText(
@@ -75,7 +75,7 @@ index 9339dc5..fcb9255 100644
 +        com.nuvio.app.nuvigo.startGet(url)
      }
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt
-index b4d3efa..dbbb506 100644
+index f25b330e5..a47d4fafe 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogData.kt
 @@ -85,7 +85,7 @@ suspend fun fetchCatalogPage(
@@ -88,10 +88,10 @@ index b4d3efa..dbbb506 100644
          forceRefresh = forceRefresh,
      )
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt
-index f5db18d..91b011c 100644
+index b84ce68fd..36183da5f 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogScreen.kt
-@@ -355,7 +355,7 @@ private fun CatalogPosterTile(
+@@ -363,7 +363,7 @@ private fun CatalogPosterTile(
                  maxLines = 2,
                  overflow = TextOverflow.Ellipsis,
              )
@@ -101,10 +101,10 @@ index f5db18d..91b011c 100644
                  Text(
                      text = detail,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/collection/FolderDetailScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/collection/FolderDetailScreen.kt
-index 4ade5f0..de1628f 100644
+index 0eae4440b..8aa069b82 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/collection/FolderDetailScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/collection/FolderDetailScreen.kt
-@@ -299,7 +299,7 @@ private fun TabbedGridContent(
+@@ -305,7 +305,7 @@ private fun TabbedGridContent(
                                  imageUrl = item.poster,
                                  fallbackImageUrl = item.rawPosterUrl,
                                  shape = NuvioPosterShape.Poster,
@@ -114,19 +114,19 @@ index 4ade5f0..de1628f 100644
                                      watchedKeys = watchedKeys,
                                      item = item,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt
-index 9dc4be3..c7c3614 100644
+index f4ffd8cce..23faab2cf 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailMetaInfo.kt
-@@ -55,6 +55,8 @@ import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TOMATOES
- import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TRAKT
+@@ -56,6 +56,8 @@ import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TRAKT
  import com.nuvio.app.features.mdblist.RottenTomatoesStatus
+ import com.nuvio.app.features.mdblist.orderRatingsForDisplay
  import com.nuvio.app.features.mdblist.rottenTomatoesStatus
 +import com.nuvio.app.nuvigo.StudyRatingLabel
 +import com.nuvio.app.nuvigo.studyRating
  import nuvio.composeapp.generated.resources.*
  import nuvio.composeapp.generated.resources.rating_audience_score
  import nuvio.composeapp.generated.resources.rating_imdb
-@@ -95,10 +97,12 @@ fun DetailMetaInfo(
+@@ -97,10 +99,12 @@ fun DetailMetaInfo(
              ?.let(::formatOneDecimal)
          val ratingMedia = remember(meta) { meta.ratingReference() }
          val ratingState by rememberRatingState(ratingMedia)
@@ -139,7 +139,7 @@ index 9dc4be3..c7c3614 100644
              ratingState.isAvailable
          if (hasMetaRow) {
              FlowRow(
-@@ -142,6 +146,9 @@ fun DetailMetaInfo(
+@@ -144,6 +148,9 @@ fun DetailMetaInfo(
                          )
                      }
                  }
@@ -149,7 +149,7 @@ index 9dc4be3..c7c3614 100644
                  if (ratingState.isAvailable) {
                      DetailRating(
                          media = ratingMedia,
-@@ -152,6 +159,8 @@ fun DetailMetaInfo(
+@@ -154,6 +161,8 @@ fun DetailMetaInfo(
              }
          }
  
@@ -159,7 +159,7 @@ index 9dc4be3..c7c3614 100644
              visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
              enter = fadeIn() + expandVertically(),
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt
-index 7bf8e00..83ac1b5 100644
+index 14c00edf8..fad5147cc 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/TabletDetailHero.kt
 @@ -70,6 +70,8 @@ import nuvio.composeapp.generated.resources.details_writer
@@ -171,7 +171,7 @@ index 7bf8e00..83ac1b5 100644
  
  @Composable
  fun TabletDetailBackdrop(
-@@ -338,6 +340,7 @@ fun TabletDetailHero(
+@@ -339,6 +341,7 @@ fun TabletDetailHero(
              if (showOverview) {
                  Spacer(modifier = Modifier.height(space.s20))
                  TabletHeroMetaRow(meta = meta, showImdbRating = showOverallRatings && !isMdbListActive)
@@ -179,7 +179,7 @@ index 7bf8e00..83ac1b5 100644
                  AnimatedVisibility(
                      visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
                      enter = fadeIn() + expandVertically(),
-@@ -474,6 +477,7 @@ private fun TabletHeroMetaRow(meta: MetaDetails, showImdbRating: Boolean) {
+@@ -476,6 +479,7 @@ private fun TabletHeroMetaRow(meta: MetaDetails, showImdbRating: Boolean) {
                  )
              }
          }
@@ -188,18 +188,18 @@ index 7bf8e00..83ac1b5 100644
              DetailRating(
                  media = ratingMedia,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt
-index d459c35..545ab61 100644
+index 6ab3f89cf..5b12226e7 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogDefinitions.kt
-@@ -7,6 +7,7 @@ import com.nuvio.app.features.addons.ManagedAddon
- import com.nuvio.app.features.addons.enabledAddons
+@@ -8,6 +8,7 @@ import com.nuvio.app.features.addons.enabledAddons
+ import com.nuvio.app.features.addons.requiredGenreDefault
  import com.nuvio.app.features.catalog.supportsPagination
  import com.nuvio.app.features.servers.ServerCatalog
 +import com.nuvio.app.nuvigo.studyRows
  import kotlinx.coroutines.runBlocking
  import nuvio.composeapp.generated.resources.Res
  import nuvio.composeapp.generated.resources.home_catalog_default_title
-@@ -43,7 +44,7 @@ fun buildAddonCatalogRefreshSignature(addons: List<ManagedAddon>): List<String>
+@@ -46,7 +47,7 @@ fun buildAddonCatalogRefreshSignature(addons: List<ManagedAddon>): List<String>
      }.sorted()
  
  fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDefinition> =
@@ -209,18 +209,20 @@ index d459c35..545ab61 100644
          addon to manifest
      }.flatMap { (addon, manifest) ->
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogSettingsRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogSettingsRepository.kt
-index 504dc2f..f456f7c 100644
+index fbe0d9777..deb8ddfb5 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogSettingsRepository.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogSettingsRepository.kt
-@@ -144,6 +144,7 @@ object HomeCatalogSettingsRepository {
+@@ -156,7 +156,8 @@ object HomeCatalogSettingsRepository {
          val collections = CollectionRepository.collections.value
          val syncInput = CatalogSyncInput(addons, collections, Locale.current.toLanguageTag(), ServerRepository.uiState.value.revision)
          if (lastCatalogSync == syncInput) return
+-        definitions = catalogDefinitions ?: buildHomeCatalogDefinitions(addons)
 +        com.nuvio.app.nuvigo.studyPlaceRows()
-         definitions = buildHomeCatalogDefinitions(addons)
++        definitions = com.nuvio.app.nuvigo.studyRowsWith(catalogDefinitions ?: buildHomeCatalogDefinitions(addons))
          collectionDefinitions = buildCollectionDefinitions(collections)
          lastCatalogSync = syncInput
-@@ -514,8 +515,9 @@ object HomeCatalogSettingsRepository {
+         lastCollectionSync = lastCollectionSync?.takeIf {
+@@ -568,8 +569,9 @@ object HomeCatalogSettingsRepository {
          )
      }
  
@@ -232,10 +234,10 @@ index 504dc2f..f456f7c 100644
          hideUnreleasedContent = payload.hideUnreleasedContent
          if (payload.items.isNotEmpty()) {
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRepository.kt
-index 5231ac5..6ad1cd6 100644
+index dbb11b2b9..4dbc92aec 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRepository.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeRepository.kt
-@@ -17,6 +17,9 @@ import com.nuvio.app.features.collection.findCollectionCatalog
+@@ -19,6 +19,9 @@ import com.nuvio.app.features.collection.findCollectionCatalog
  import com.nuvio.app.features.servers.ServerCatalog
  import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
  import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -245,7 +247,16 @@ index 5231ac5..6ad1cd6 100644
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.Job
-@@ -83,7 +86,7 @@ object HomeRepository {
+@@ -55,7 +58,7 @@ object HomeRepository {
+         definitions: List<HomeCatalogDefinition>? = null,
+     ) {
+         val activeAddons = addons.enabledAddons()
+-        val requests = definitions ?: buildHomeCatalogDefinitions(activeAddons)
++        val requests = com.nuvio.app.nuvigo.studyRowsWith(definitions ?: buildHomeCatalogDefinitions(activeAddons))
+         currentDefinitions = requests
+         val requestCacheKeys = requests.mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
+         cachedSections = cachedSections.filterKeys(requestCacheKeys::contains)
+@@ -89,7 +92,7 @@ object HomeRepository {
          activeJob = scope.launch {
              val settingsSnapshot = HomeCatalogSettingsRepository.snapshot()
              val prioritizedRequests = prioritizeDefinitions(
@@ -254,7 +265,7 @@ index 5231ac5..6ad1cd6 100644
                  snapshot = settingsSnapshot,
              )
              val loadedSections = linkedMapOf<String, HomeCatalogSection>().apply {
-@@ -100,16 +103,7 @@ object HomeRepository {
+@@ -106,16 +109,7 @@ object HomeRepository {
              var firstErrorMessage: String? = null
              var batchIndex = 0
  
@@ -272,7 +283,7 @@ index 5231ac5..6ad1cd6 100644
                  if (activeRequestKey != requestKey) return@launch
  
                  results.mapNotNull { (request, result) ->
-@@ -122,7 +116,7 @@ object HomeRepository {
+@@ -128,7 +122,7 @@ object HomeRepository {
                          result.exceptionOrNull()?.message
                      }
                  }
@@ -281,7 +292,7 @@ index 5231ac5..6ad1cd6 100644
                  val heroSourcesResolved = attemptedKeys.containsAll(heroSourceKeys)
                  cachedSections = loadedSections.toMap()
                  lastErrorMessage = firstErrorMessage
-@@ -172,6 +166,12 @@ object HomeRepository {
+@@ -178,6 +172,12 @@ object HomeRepository {
          )
      }
  
@@ -294,7 +305,7 @@ index 5231ac5..6ad1cd6 100644
      fun clear() {
          activeJob?.cancel()
          activeJob = null
-@@ -209,7 +209,7 @@ object HomeRepository {
+@@ -215,7 +215,7 @@ object HomeRepository {
                  val preference = preferences[definition.key]
                  if (preference?.enabled == false) return@mapNotNull null
  
@@ -303,7 +314,7 @@ index 5231ac5..6ad1cd6 100644
                      ?.withPosterOverlay()
                      ?.withReleaseFilter()
                      ?: return@mapNotNull null
-@@ -234,7 +234,7 @@ object HomeRepository {
+@@ -240,7 +240,7 @@ object HomeRepository {
              val heroRandom = Random((requestKey?.hashCode() ?: 0).absoluteValue + 1)
              currentDefinitions
                  .filter { definition -> preferences[definition.key]?.heroSourceEnabled != false }
@@ -312,7 +323,7 @@ index 5231ac5..6ad1cd6 100644
                  .map { section -> section.withPosterOverlay().withReleaseFilter() }
                  .flatMap { section -> section.items }
                  .distinctBy { item -> "${item.type}:${item.id}" }
-@@ -488,9 +488,8 @@ object HomeRepository {
+@@ -500,9 +500,8 @@ object HomeRepository {
  private const val HOME_HERO_ITEM_LIMIT = 8
  private const val HOME_COLLECTION_HERO_SOURCE_LIMIT = 6
  private const val HOME_COLLECTION_HERO_SOURCE_ITEM_LIMIT = 8
@@ -324,10 +335,10 @@ index 5231ac5..6ad1cd6 100644
  private fun prioritizeDefinitions(
      definitions: List<HomeCatalogDefinition>,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
-index 8e2fe08..c7a7d1b 100644
+index e23cf418f..911513da7 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt
-@@ -1000,7 +1000,7 @@ fun HomeScreen(
+@@ -1110,7 +1110,7 @@ fun HomeScreen(
              horizontalPadding = 0.dp,
              topPadding = if (showHeroSlot) 0.dp else null,
              listState = homeListState,
@@ -336,7 +347,7 @@ index 8e2fe08..c7a7d1b 100644
              if (showHeroSlot) {
                  item(key = "home_hero", contentType = "hero") {
                      val homeHeroState = rememberHomeHeroState(homeUiState.heroItems)
-@@ -1211,7 +1211,7 @@ fun HomeScreen(
+@@ -1322,7 +1322,7 @@ fun HomeScreen(
                      }
                  }
              }
@@ -346,7 +357,7 @@ index 8e2fe08..c7a7d1b 100644
  }
  
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroMetaRows.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroMetaRows.kt
-index 353a797..cf939cb 100644
+index f70e2f586..56122109f 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroMetaRows.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroMetaRows.kt
 @@ -28,6 +28,8 @@ import com.nuvio.app.features.details.components.RatingsRow
@@ -358,7 +369,7 @@ index 353a797..cf939cb 100644
  import nuvio.composeapp.generated.resources.Res
  import nuvio.composeapp.generated.resources.media_movie
  import nuvio.composeapp.generated.resources.media_series
-@@ -62,7 +64,8 @@ internal fun HomeHeroMetaRows(
+@@ -63,7 +65,8 @@ internal fun HomeHeroMetaRows(
          ?.toDoubleOrNull()
          ?.takeIf { it > 0.0 }
          ?.let(::formatOneDecimal)
@@ -368,7 +379,7 @@ index 353a797..cf939cb 100644
      val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
      val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
      val rowArrangement = Arrangement.spacedBy(8.dp, horizontalAlignment)
-@@ -96,7 +99,7 @@ internal fun HomeHeroMetaRows(
+@@ -97,7 +100,7 @@ internal fun HomeHeroMetaRows(
              }
          }
  
@@ -377,7 +388,7 @@ index 353a797..cf939cb 100644
              Row(
                  modifier = Modifier.fillMaxWidth(),
                  horizontalArrangement = rowArrangement,
-@@ -113,8 +116,12 @@ internal fun HomeHeroMetaRows(
+@@ -114,8 +117,12 @@ internal fun HomeHeroMetaRows(
                      if (badges.isNotEmpty()) HeroMetaDot()
                      HeroImdbRating(rating = it)
                  }
@@ -392,10 +403,10 @@ index 353a797..cf939cb 100644
                  }
              }
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt
-index 71e9511..e6b1e1a 100644
+index d2eaf8567..cbef4e2c1 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomePosterCard.kt
-@@ -38,7 +38,7 @@ fun HomePosterCard(
+@@ -40,7 +40,7 @@ fun HomePosterCard(
          modifier = modifier,
          fallbackImageUrl = fallbackImageUrl,
          shape = if (isLandscapeMode) NuvioPosterShape.Landscape else item.posterShape.toNuvioPosterShape(),
@@ -405,10 +416,10 @@ index 71e9511..e6b1e1a 100644
          bottomLeftLogoUrl = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank()) item.logo else null,
          bottomLeftText = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank() && item.logo.isNullOrBlank() && !posterCardStyle.hideLabelsEnabled) item.name else null,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/PosterGrid.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/PosterGrid.kt
-index b324b07..d5cc5cd 100644
+index 665575cd0..bcaebab2a 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/PosterGrid.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/PosterGrid.kt
-@@ -168,7 +168,7 @@ private fun PosterGridTile(
+@@ -172,7 +172,7 @@ private fun PosterGridTile(
                  maxLines = 2,
                  overflow = TextOverflow.Ellipsis,
              )

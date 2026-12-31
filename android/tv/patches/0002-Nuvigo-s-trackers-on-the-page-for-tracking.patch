@@ -8,10 +8,10 @@ Subject: [PATCH 2/6] Nuvigo's trackers on the page for tracking
  1 file changed, 2 insertions(+)
 
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt
-index 5e4ba57..f06a1f0 100644
+index 832ff41f3..18ef93e44 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsScreen.kt
-@@ -558,8 +558,10 @@ internal fun TrackingSettingsOverview(
+@@ -633,8 +633,10 @@ internal fun TrackingSettingsOverview(
                                  .focusRequester(mdbListFocusRequester)
                                  .testTag(TrackingSettingsTestTags.MDBLIST_PROVIDER)
                          )

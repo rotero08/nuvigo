@@ -1,17 +1,11 @@
 package com.nuvio.tv.nuvigo
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.Meta
@@ -60,22 +54,12 @@ internal object StudySeen {
     }
 }
 
-/** How dark the page is over its picture, from its start to three quarters of its width, as in MetaDetailsScreen.kt. So nothing gets brighter when the addon answers. */
-private val SHADE = listOf(0f to 1f, 0.10f to 0.95f, 0.22f to 0.84f, 0.36f to 0.70f, 0.52f to 0.52f, 0.66f to 0.34f, 0.78f to 0.18f, 0.90f to 0.07f, 1f to 0f)
-
-/** Nuvio's own header over the large picture, with what is known of the title. */
+/** Nuvio's own header over the large picture, with what is known of the title. Nuvio draws the picture and its shade, and a trailer that goes on from the home. */
 @Composable
-internal fun StudyWaiting(meta: Meta) {
-    Box(Modifier.fillMaxSize()) {
-        val background = NuvioTheme.colors.Background
-        val brush = Brush.horizontalGradient(*SHADE.map { (at, alpha) -> at * 0.78f to background.copy(alpha = alpha) }.toTypedArray())
-        Box(Modifier.fillMaxSize().scale(if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f, 1f).background(brush))
-        HeroContentSection(
-            meta = meta, nextEpisode = null, nextToWatch = null, onPlayClick = {}, isInLibrary = false, onToggleLibrary = {}, onLibraryLongPress = {},
-            isMovieWatched = false, isMovieWatchedPending = false, onToggleMovieWatched = {}, waiting = true,
-        )
-    }
-}
+internal fun StudyWaiting(meta: Meta, trailer: Boolean, hideLogo: Boolean) = HeroContentSection(
+    meta = meta, nextEpisode = null, nextToWatch = null, onPlayClick = {}, isInLibrary = false, onToggleLibrary = {}, onLibraryLongPress = {},
+    isMovieWatched = false, isMovieWatchedPending = false, onToggleMovieWatched = {}, isTrailerPlaying = trailer, hideLogoDuringTrailer = hideLogo, waiting = true,
+)
 
 /** What turns where the buttons will be, as high as they are. */
 @Composable
