@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 04:14:11 -0500
-Subject: [PATCH 02/11] Nuvigo: name, updates from its own release, and the
+Subject: [PATCH 02/13] Nuvigo: name, updates from its own release, and the
  study tools
 
 ---
@@ -16,7 +16,7 @@ Subject: [PATCH 02/11] Nuvigo: name, updates from its own release, and the
  8 files changed, 64 insertions(+), 20 deletions(-)
 
 diff --git a/js/core/update/appUpdateService.js b/js/core/update/appUpdateService.js
-index 5f4eeec..dbca5cf 100644
+index e731a87f..62291391 100644
 --- a/js/core/update/appUpdateService.js
 +++ b/js/core/update/appUpdateService.js
 @@ -1,6 +1,7 @@
@@ -46,7 +46,7 @@ index 5f4eeec..dbca5cf 100644
    function verifiedAsset(item, limit) {
      const size = Number(item?.size);
      const digest = /^sha256:([a-f0-9]{64})$/i.exec(item?.digest || "");
-@@ -173,6 +174,8 @@ export async function getLatestAppUpdate({
+@@ -192,6 +193,8 @@ export async function getLatestAppUpdate({
          ...(signal ? { signal } : {})
        });
  
@@ -56,7 +56,7 @@ index 5f4eeec..dbca5cf 100644
          const error = new Error(`GitHub release check failed: HTTP ${response?.status || 0}`);
          error.status = Number(response?.status || 0);
 diff --git a/js/core/update/tizenSelfUpdate.js b/js/core/update/tizenSelfUpdate.js
-index 28f7f33..51bac6a 100644
+index 28f7f336..51bac6ad 100644
 --- a/js/core/update/tizenSelfUpdate.js
 +++ b/js/core/update/tizenSelfUpdate.js
 @@ -477,7 +477,7 @@ export function activateReadyUpdate({ auto = false } = {}) {
@@ -69,7 +69,7 @@ index 28f7f33..51bac6a 100644
  
  let epoch = 0;
 diff --git a/js/core/update/tizenSelfUpdate.test.mjs b/js/core/update/tizenSelfUpdate.test.mjs
-index 058a798..d2eb6cc 100644
+index 058a7989..d2eb6ccc 100644
 --- a/js/core/update/tizenSelfUpdate.test.mjs
 +++ b/js/core/update/tizenSelfUpdate.test.mjs
 @@ -5,7 +5,7 @@ import vm from "node:vm";
@@ -152,7 +152,7 @@ index 058a798..d2eb6cc 100644
    const state = run.state();
    assert.equal(state.packageVersion, "1.7.0");
 diff --git a/js/core/update/tizenSelfUpdateBehavior.test.mjs b/js/core/update/tizenSelfUpdateBehavior.test.mjs
-index 0232169..bef24c2 100644
+index 0232169b..bef24c2a 100644
 --- a/js/core/update/tizenSelfUpdateBehavior.test.mjs
 +++ b/js/core/update/tizenSelfUpdateBehavior.test.mjs
 @@ -103,7 +103,7 @@ test("automatic installs default off and the toggle persists while keeping a rea
@@ -165,7 +165,7 @@ index 0232169..bef24c2 100644
    assert.equal(automaticUpdatesEnabled(), true);
    assert.equal(loader.get().autoInstall, true);
 diff --git a/scripts/package-tizen.mjs b/scripts/package-tizen.mjs
-index 918e68b..794068b 100644
+index b998c3ea..75c08423 100644
 --- a/scripts/package-tizen.mjs
 +++ b/scripts/package-tizen.mjs
 @@ -23,9 +23,9 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
@@ -208,7 +208,7 @@ index 918e68b..794068b 100644
  </head>
  <body>
    <script src="boot-guard.js"></script>
-@@ -440,6 +442,7 @@ async function stagePackage({
+@@ -444,6 +446,7 @@ async function stagePackage({
      copyDistFolder("chunks"),
      copyDistFolder("css"),
      copyDistFolder("res"),
@@ -217,7 +217,7 @@ index 918e68b..794068b 100644
      cp(path.join(distDir, "app.bundle.legacy.js"), path.join(stagingDir, "app.bundle.legacy.js")),
      cp(path.join(distDir, "core-js.bundle.js"), path.join(stagingDir, "core-js.bundle.js")),
 diff --git a/scripts/test-phone-config.mjs b/scripts/test-phone-config.mjs
-index 511d011..3ce3ec8 100644
+index 511d0113..3ce3ec8b 100644
 --- a/scripts/test-phone-config.mjs
 +++ b/scripts/test-phone-config.mjs
 @@ -9,9 +9,13 @@ test("a phone page's /api call waits for the TV app's answer", async () => {
@@ -236,7 +236,7 @@ index 511d011..3ce3ec8 100644
      assert.match(page, new RegExp(`fetch=function`), "the fetch shim rewrites /api calls");
      assert.match(
 diff --git a/scripts/tizen-update-loader.js b/scripts/tizen-update-loader.js
-index 8fbf322..e96035e 100644
+index 8fbf3226..e96035ea 100644
 --- a/scripts/tizen-update-loader.js
 +++ b/scripts/tizen-update-loader.js
 @@ -120,11 +120,11 @@
@@ -254,10 +254,10 @@ index 8fbf322..e96035e 100644
    state.packageVersion = PACKAGE_VERSION;
    if (stamp) state.stamp = stamp;
 diff --git a/services/phone-config.cjs b/services/phone-config.cjs
-index 843e9f8..089e15f 100644
+index e2225e19..cd32552f 100644
 --- a/services/phone-config.cjs
 +++ b/services/phone-config.cjs
-@@ -15,10 +15,11 @@ function headers(type, token) {
+@@ -16,10 +16,11 @@ function headers(type, token) {
      "Cache-Control": "no-store",
      "Referrer-Policy": "no-referrer",
      "X-Content-Type-Options": "nosniff",
@@ -270,7 +270,7 @@ index 843e9f8..089e15f 100644
    };
  }
  function stop(token) {
-@@ -63,6 +64,15 @@ function handle(request, response) {
+@@ -64,6 +65,15 @@ function handle(request, response) {
    }
    var prefix = "/" + current.token;
    var route = String(request.url || "").split("?")[0];
@@ -286,7 +286,7 @@ index 843e9f8..089e15f 100644
    if (route !== prefix && route.indexOf(prefix + "/") !== 0) {
      response.writeHead(404, headers("application/json; charset=utf-8", current.token));
      return response.end('{"error":"Not found"}');
-@@ -133,6 +143,7 @@ function start(payload) {
+@@ -134,6 +144,7 @@ function start(payload) {
    var current = {
      token: payload.token,
      html: payload.html,

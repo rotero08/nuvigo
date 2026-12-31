@@ -1,20 +1,20 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 21:15:26 -0500
-Subject: [PATCH 09/11] A title shows what it has at once
+Subject: [PATCH 09/13] A title shows what it has at once
 
 On the home, the large title waited for its details, up to four seconds, and showed nothing until then. One that brings its own picture and text (heroReady), as those of the study tools do, is shown with them at once now, and its details are only added. What the catalogs of other addons have said is shown after less than a second, when the details take longer.
 ---
  js/ui/screens/home/homeHeroReady.test.mjs     | 126 ++++++++++++++++++
  ...nMethods-10-schedule-modern-hero-update.js |   9 +-
- ...eenMethods-11-enrich-current-hero-async.js |  39 +++++-
+ ...eenMethods-11-enrich-current-hero-async.js |  38 +++++-
  .../home/homeScreenMethods-23-render.js       |   2 +-
- 4 files changed, 168 insertions(+), 8 deletions(-)
+ 4 files changed, 167 insertions(+), 8 deletions(-)
  create mode 100644 js/ui/screens/home/homeHeroReady.test.mjs
 
 diff --git a/js/ui/screens/home/homeHeroReady.test.mjs b/js/ui/screens/home/homeHeroReady.test.mjs
 new file mode 100644
-index 0000000..cbf327d
+index 00000000..cbf327dd
 --- /dev/null
 +++ b/js/ui/screens/home/homeHeroReady.test.mjs
 @@ -0,0 +1,126 @@
@@ -145,7 +145,7 @@ index 0000000..cbf327d
 +  assert.deepEqual(shown, [["catalog-bg", "Ce que dit TMDB", 6.9]]);
 +});
 diff --git a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
-index d1afbdf..c823573 100644
+index 4083759f..da9c3028 100644
 --- a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
 +++ b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
 @@ -106,9 +106,11 @@ export function createHomeScreenMethods10() {
@@ -173,22 +173,21 @@ index d1afbdf..c823573 100644
  
            this.heroItem = focusedHero;
 diff --git a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
-index 8233b8a..fad893a 100644
+index 9a637d9f..7a616685 100644
 --- a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
 +++ b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
-@@ -9,6 +9,11 @@ import {
- import { getTvArtworkPixelRatio } from "../../../platform/tvRuntimePerformance.js";
- import * as internals from "./homeScreenContext.js";
+@@ -16,6 +16,10 @@ import * as internals from "./homeScreenContext.js";
+ const focusGifRequests = new WeakMap();
  
-+// How long a title waits for its details when its catalog has said enough to show it.
-+const HERO_PATIENCE_MS = 700;
-+// They may come later for one that is shown already.
-+const LATE_DETAILS_MS = 15000;
-+
- // The focused overlay is hydrated from several paths (focus change, poster
- // flow, route restore), and each one would start its own request. One entry per
- // <img> keeps the rescaled url's reference count matched to the single element
-@@ -87,6 +92,24 @@ export function createHomeScreenMethods11() {
+ export function createHomeScreenMethods11() {
++  // How long a title waits for its details when its catalog has said enough to show it.
++  const HERO_PATIENCE_MS = 700;
++  // They may come later for one that is shown already.
++  const LATE_DETAILS_MS = 15000;
+   const {
+     Router,
+     TmdbSettingsStore,
+@@ -87,6 +91,24 @@ export function createHomeScreenMethods11() {
      };
    };
  
@@ -213,7 +212,7 @@ index 8233b8a..fad893a 100644
    return {
      async enrichCurrentHeroAsync(hero, focusToken = Number(this.heroFocusToken || 0), options = {}) {
        if (!hero || !hero.id || hero.heroSource === "continueWatching" || hero.heroSource === "collection") {
-@@ -163,7 +186,7 @@ export function createHomeScreenMethods11() {
+@@ -163,7 +185,7 @@ export function createHomeScreenMethods11() {
            heroMetaEnriching: false,
            ...(mdbImdbRating != null ? { imdbRating: Number(mdbImdbRating) } : {})
          };
@@ -222,7 +221,7 @@ index 8233b8a..fad893a 100644
        };
        const commitMetadataResult = (result, tmdbEnrichment = null) => {
          const meta = result?.status === "success" && result.data ? result.data : null;
-@@ -174,13 +197,20 @@ export function createHomeScreenMethods11() {
+@@ -174,13 +196,20 @@ export function createHomeScreenMethods11() {
          const mdbImdbRating = mdbImdbRatingSettled ? settledMdbImdbRating : null;
          const sourceHero =
            tmdbEnrichment && String(this.heroItem?.id || "") === itemId ? this.heroItem : deferCommit ? hero : this.heroItem;
@@ -245,10 +244,10 @@ index 8233b8a..fad893a 100644
        if (!canCommitHero()) {
          return;
        }
-@@ -193,9 +223,10 @@ export function createHomeScreenMethods11() {
-     // The addon may take longer for a title nobody is waiting for.
-     fetchHeroMetadata(hero, itemType, { focused = false, tmdb = true } = {}) {
-       const metadataPromise = metaRepository.getMetaFromAllAddons(itemType, String(hero.id)).catch(() => null);
+@@ -204,9 +233,10 @@ export function createHomeScreenMethods11() {
+           return { status: "success", data: {} };
+         })
+         .catch(() => null);
 +      const patience = hero.heroReady || hasPictureAndText(hero) ? LATE_DETAILS_MS : 4000;
        return Promise.all([
          tmdb ? fetchModernHeroTmdbEnrichment(hero, itemType) : null,
@@ -258,10 +257,10 @@ index 8233b8a..fad893a 100644
      },
      // Android's preloadAdjacentItem: enrich the neighbour of the settled title so
 diff --git a/js/ui/screens/home/homeScreenMethods-23-render.js b/js/ui/screens/home/homeScreenMethods-23-render.js
-index 2360323..07238ac 100644
+index 32706ee8..6e0c1782 100644
 --- a/js/ui/screens/home/homeScreenMethods-23-render.js
 +++ b/js/ui/screens/home/homeScreenMethods-23-render.js
-@@ -79,7 +79,7 @@ export function createHomeScreenMethods23() {
+@@ -83,7 +83,7 @@ export function createHomeScreenMethods23() {
            this.heroItem = heroItem;
          }
        }

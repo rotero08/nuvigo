@@ -98,7 +98,7 @@ class Addons:
         if kind == "meta":
             found = next(m for m in [*all_series, film] if m["id"] == parts[2].removesuffix(".json"))
             episode = lambda n: {"id": f"{found['id']}:1:{n}", "title": f"Part {n}", "season": 1, "episode": n, "released": f"2020-01-0{n}T00:00:00.000Z", "overview": f"What happens in part {n}"}
-            return {"meta": found | ({"videos": [episode(n) for n in range(1, EPISODES + 1)]} if found["type"] == "series" else {})}
+            return {"meta": found | {"language": "en" if found["name"] == OTHER else "ja"} | ({"videos": [episode(n) for n in range(1, EPISODES + 1)]} if found["type"] == "series" else {})}
         if kind == "stream":
             video = parts[2].removesuffix(".json")
             return {"streams": [stream(site, addon, video, quality, addon == "Alpha") for quality in ("1080p", "720p")]}

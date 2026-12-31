@@ -82,7 +82,20 @@ async function home() {
   }
   return /StudyCheckActivity/.test(front());
 }
-const windows = async () => (await fetch("http://127.0.0.1:9333/json").then((r) => r.json())).filter((p) => p.url.includes("page=main")).length;
+/** Whether the window of the settings is open. Its page is also there before and after that, out of sight. */
+async function windows() {
+  const page = (await fetch("http://127.0.0.1:9333/json").then((r) => r.json())).find((p) => p.url.includes("page=main"));
+  if (!page) return false;
+  const line = new WebSocket(page.webSocketDebuggerUrl);
+  const said = await new Promise((done) => {
+    setTimeout(done, 3000);
+    line.onerror = () => done();
+    line.onopen = () => line.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "Boolean(globalThis.NuvigoTV?.panel?.isOpen() || globalThis.NuvigoTV?.addOpen?.())" } }));
+    line.onmessage = ({ data }) => done(JSON.parse(data).result?.result?.value);
+  });
+  line.close();
+  return Boolean(said);
+}
 /** The page over the video again, once the window is gone. */
 async function over(seconds = 15) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end && (await windows()); ) await sleep(300);
@@ -112,6 +125,14 @@ const see = async (what, test, seconds = 15) => {
 const tapNode = async (nodes, text) => {
   const [left, top, right, bottom] = nodes.findLast((n) => n.text === text).at;
   adb("shell", "input", "tap", String((left + right) >> 1), String((top + bottom) >> 1));
+  await sleep(500);
+};
+
+/** A real finger always moves a little, and a window that takes that away from the page would end the tap. */
+const touchNode = async (nodes, text) => {
+  const [left, top, right, bottom] = nodes.findLast((n) => n.text === text).at;
+  const [x, y] = [(left + right) >> 1, (top + bottom) >> 1];
+  adb("shell", "input", "swipe", String(x), String(y), String(x + 9), String(y + 7), "110");
   await sleep(500);
 };
 
@@ -249,12 +270,48 @@ async function settings() {
   await sleep(800);
   picture("settings-open");
   ok("a tap opens the settings of the study tools", true);
+  const before = await js("NuvigoTV.settings.language");
+  const [to, name] = before === "de" ? ["ja", "Japanese"] : ["de", "German"];
+  await touchNode(await see("with the language on top", (texts) => texts.includes("Language you learn")), "Language you learn");
+  const list = await see("a finger that moves a little opens the list of languages", (texts) => texts.includes(name) && texts.includes("Spanish"), 8);
+  picture("settings-language");
+  if (list.some((n) => n.text === name)) await touchNode(list, name);
+  await sleep(600);
+  ok("and the language is another one", (await js("NuvigoTV.settings.language")) === to, await js("NuvigoTV.settings.language"));
+  await swipe([0.5, 0.8], [0.5, 0.3], 300);
+  await sleep(900);
+  const place = await js("Math.max(...[document.scrollingElement, ...document.querySelectorAll('*')].map((n) => n.scrollTop))");
+  ok("the page scrolls with a finger", place > 20, place);
+  await js(`NuvigoTV.set("language", ${JSON.stringify(before)}); 0`);
+  await sleep(1500);
   press("BACK");
   await see("Back leads to Nuvio's", (texts) => texts.includes("NihongoTracker"));
   // What the browser brings back from AniList, with a made-up key. Nobody is asked for the name of the account.
   adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "'nuvigo://anilist#anilist=made-up-token'", APP);
   await sleep(3000);
   picture("settings-anilist");
+}
+
+/** Somebody has just installed it: no language is learned yet, and "Study tools" is where that begins. */
+async function fresh() {
+  adb("shell", "pm", "clear", APP);
+  start("settings");
+  const nodes = await see("new: Nuvio's settings have Study tools", (texts) => texts.some((t) => /^Study tools/.test(t)), 40);
+  await touchNode(nodes, nodes.find((n) => /^Study tools/.test(n.text)).text);
+  const page = await see("new: a page asks for a language, and has the tracking", (texts) => texts.includes("Language you learn") && texts.includes("None") && texts.includes("Tracking"));
+  await sleep(600);
+  picture("new-settings");
+  await touchNode(page, "Tracking");
+  await see("new: a finger opens the tracking", (texts) => texts.some((t) => /AniList/.test(t)) && !texts.includes("Language you learn"), 8);
+  picture("new-tracking");
+  press("BACK");
+  await touchNode(await see("new: Back leads to the page", (texts) => texts.includes("Language you learn"), 8), "Language you learn");
+  const list = await see("new: a finger opens the list of languages", (texts) => texts.includes("Japanese") && texts.includes("Spanish"), 8);
+  picture("new-languages");
+  if (list.some((n) => n.text === "Japanese")) await touchNode(list, "Japanese");
+  await see("new: with one there is all the rest", (texts) => texts.includes("Dictionaries") && texts.includes("Japanese"), 8);
+  picture("new-japanese");
+  adb("shell", "pm", "clear", APP); // the rest begins with a new one, too
 }
 
 /** What to watch next, and a few numbers, on Nuvio's home and on the page of a title. */
@@ -539,10 +596,11 @@ async function dictionary() {
   ok("JMdict downloads from the internet", problem === "", problem);
 }
 
-const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["srt", "ass", "fingers", "buttons", "settings", "home", ...(process.env.ANKI ? ["anki"] : [])];
+const wanted = process.argv.length > 2 ? process.argv.slice(2) : ["new", "srt", "ass", "fingers", "buttons", "settings", "home", ...(process.env.ANKI ? ["anki"] : [])];
 try {
-  if (wanted.some((part) => !["settings", "home"].includes(part))) await dictionary();
-  for (const kind of wanted) {
+  if (wanted.includes("new")) await fresh(); // before the dictionary, which goes with everything else there
+  if (wanted.some((part) => !["new", "settings", "home"].includes(part))) await dictionary();
+  for (const kind of wanted.filter((part) => part !== "new")) {
     if (kind === "settings") await settings();
     else if (kind === "home") await advice();
     else if (kind === "fingers") await fingers();

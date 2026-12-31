@@ -66,8 +66,10 @@ def kotlin(folder):
         change(folder / place / file, (r"package com\.nuvio\.tv\.nuvigo", "package com.nuvio.app.nuvigo"), *pairs)
 
     theirs("StudyAnki.kt", ANDROID)
+    theirs("StudyBuffer.kt", ANDROID)
     theirs("StudyAdvice.kt", SHARED)
     theirs("StudyTitles.kt", SHARED)
+    theirs("StudyChoice.kt", SHARED)
     # Nuvio has the engine for its plugins only in the folder that both systems share.
     theirs("StudyScript.kt", BOTH, (r"internal suspend fun studyScript", "internal actual suspend fun studyScript"))
     theirs(

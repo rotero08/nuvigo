@@ -17,6 +17,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import sys
 import time
 from pathlib import Path
@@ -106,6 +107,22 @@ def nothing_is_missing():
     check("no exception was thrown", not nuvio.said("at study.") and not nuvio.said("Exception in thread"), nuvio.said_in)
 
 
+def goes_on(what, since, wanted):
+    """The list opens with the stream that was used last on top, and a click there plays it."""
+    check(f"{what} shows the list", until(listed, 8), seen)
+    top = lambda: next((n["box"] for n in nuvio.screen() if n["text"].upper().startswith("LAST USED")), None)
+    check(f"{what} has the last stream on top", until(top, 6), seen)
+    if not top():
+        return
+    left, _, right, bottom = top()
+    others = [n["box"][1] for n in nuvio.screen() if n["text"].startswith(("Alpha ", "Beta ")) and n["box"][1] < bottom - 4]
+    check(f"{what} has nothing above it", not [y for y in others if y > 200] or min(others) >= bottom - 40, others)
+    picture("last-used")
+    nuvio.hands.move(int(left) + 120, int(bottom) + 45)
+    nuvio.hands.click(1)
+    plays(f"{what} plays it", since, wanted)
+
+
 # ---- The checks ----
 
 
@@ -128,18 +145,12 @@ def last():
     known = lambda: log.read_text(encoding="utf-8").count("tracking: another video plays")
     check("Nuvio says what is watched, for the trackers", until(lambda: known() == 1, 6), known)
     leave()
-    plays("the next episode plays from the same kind", episode(2), "Alpha/ck1:1:2/720p")
+    goes_on("the next episode", episode(2), "Alpha/ck1:1:2/720p")
     check("and says when it is another episode", until(lambda: known() == 2, 6), known)
     leave()
     since = episode(2)
-    plays("a video that was open plays again", since, "Alpha/ck1:1:2/720p")
+    goes_on("a video that was open", since, "Alpha/ck1:1:2/720p")
     check("without asking the addons", not asked(since, video="ck1:1:2"), lambda: asked(since))
-    leave()
-    time.sleep(0.5)
-    left, top, right, bottom = next(n["box"] for n in nuvio.screen() if n["text"].startswith(("Play S1", "Resume S1")))
-    nuvio.hands.move(int(left + right) // 2, int(top + bottom) // 2)
-    nuvio.hands.click(3)
-    check("a right click on the play button shows the list", until(listed, 6), seen)
 
 
 def groups():
@@ -152,7 +163,7 @@ def groups():
     nuvio.click("Beta 720p")
     plays("the chosen stream plays", since, "Beta/ck3:1:1/720p")
     leave()
-    plays("the next episode plays from the same kind", episode(2), "Beta/ck3:1:2/720p")
+    goes_on("the next episode", episode(2), "Beta/ck3:1:2/720p")
 
 
 def home():
@@ -174,13 +185,13 @@ def home():
     check("it is there as a card", card, seen)
     since = time.monotonic()
     nuvio.press(*card["box"])
-    plays("a click plays it from the same kind", since, "Alpha/ck3:1:2/720p")
+    goes_on("a click", since, "Alpha/ck3:1:2/720p")
     check("and the addons are not asked again", not asked(since, video="ck3:1:2"), lambda: asked(since))
 
 
 def off():
-    """Nuvio's own switches, and ours."""
-    switches = "stream_reuse_last_link_enabled_1=false\nstream_auto_play_reuse_binge_group_1=false"
+    """Our switch, and those of Nuvio for somebody who does want a video to start at once."""
+    switches = "stream_reuse_last_link_enabled_1=true\nstream_auto_play_reuse_binge_group_1=true"
     start("off", {"nuvio_player_settings": switches}, "[streams]\nsearch-ahead = false\n")
     since = details(addons.SERIES)
     waits()
@@ -190,8 +201,52 @@ def off():
     nuvio.click("Alpha 720p")
     plays("the chosen stream plays", since, "Alpha/ck1:1:1/720p")
     leave()
-    episode(2)
-    check("the next one as well", until(listed, 6), seen)
+    plays("with Nuvio's switches the next one starts at once", episode(2), "Alpha/ck1:1:2/720p")
+    leave()
+    time.sleep(0.5)
+    left, top, right, bottom = next(n["box"] for n in nuvio.screen() if n["text"].startswith(("Play S1", "Resume S1")))
+    nuvio.hands.move(int(left + right) // 2, int(top + bottom) // 2)
+    nuvio.hands.click(3)
+    check("a right click on the play button shows the list", until(listed, 6), seen)
+
+
+def chosen_subtitle():
+    """What mpv has turned on: "jpn", "eng" or nothing."""
+    for path in sorted(Path(nuvio.display.folder).rglob("*"), key=os.path.getmtime, reverse=True):
+        if not path.is_socket():
+            continue
+        with socket.socket(socket.AF_UNIX) as line:
+            line.settimeout(3)
+            try:
+                line.connect(str(path))
+                line.sendall(b'{"command": ["get_property", "track-list"], "request_id": 7}\n')
+                for said in line.makefile():
+                    answer = json.loads(said)
+                    if answer.get("request_id") == 7:
+                        return next((t.get("lang", "?") for t in answer["data"] if t["type"] == "sub" and t["selected"] and t.get("main-selection", 0) == 0), "")
+            except OSError:
+                continue
+    return None
+
+
+def subtitles():
+    """Which subtitle is on when an episode starts: the one in the language that is learned, for what was made in it."""
+    for choose, made_there, elsewhere in (("original", "jpn", ""), ("always", "jpn", "jpn"), ("never", "", "")):
+        if choose != "original":
+            nuvio.close()
+        start(f"subtitles-{choose}", ours=f'[search]\nlanguage = "ja"\n[subtitle]\nchoose = "{choose}"\n')
+        for title, wanted in ((addons.SERIES, made_there), (addons.OTHER, elsewhere)):
+            details(title)
+            since = episode(1)
+            until(listed, 6)
+            nuvio.click("Alpha 720p")
+            until(lambda: site.since(since, "play"), 10)
+            time.sleep(2.5)
+            check(f"{choose}: {title} starts with {wanted or 'no subtitle'}", until(lambda: chosen_subtitle() == wanted, 4), chosen_subtitle)
+            leave()
+            nuvio.press(28, 32, 76, 80)
+            until(lambda: not on_details() and any(addons.OTHER in text for text in seen()))
+            time.sleep(0.8)
 
 
 def quick():
@@ -214,13 +269,13 @@ def quick():
     kept.write_text(json.dumps(json.loads(kept.read_text()) | {"works": None}))
     start("quick", java="-Xlog:class+load=info:file=classes.txt")
     details(addons.SERIES)
-    plays("the next run plays a stream", episode(2), "Alpha/ck1:1:2/720p")
+    goes_on("the next run", episode(2), "Alpha/ck1:1:2/720p")
     ready = [line for line in (nuvio.out / "classes.txt").read_text().splitlines() if "shared objects file" in line]
     check("with the prepared classes of the player", any("NativePlayerController" in line for line in ready), len(ready))
     check("and the study tools", noted(), nuvio.said_in)
 
 
-ALL = [last, groups, home, off, quick]
+ALL = [last, groups, home, off, subtitles, quick]
 
 
 def main():

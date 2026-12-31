@@ -2,6 +2,7 @@
 //! Only reachable from this computer, and only with the secret that is part of every address.
 
 use crate::app::{AddonSubtitle, App};
+use crate::config::Choose;
 use crate::flags::{self, Flag};
 use crate::paths::Paths;
 use crate::player::Player;
@@ -207,6 +208,10 @@ async fn agent(State(app): State<Arc<App>>, Params(what): Params<String>, body: 
         "closing" => app.closing.notify_one(),
         "watching" => crate::tracking::report(&app, &value()),
         "search-ahead" => return if app.config().streams.search_ahead { "on" } else { "off" }.into_response(),
+        "subtitle-choice" => {
+            let config = app.config();
+            return format!("{} {}", config.search.language.code(), match config.subtitle.choose { Choose::Original => "original", Choose::Always => "always", Choose::Never => "never" }).into_response();
+        }
         "created" => {
             let v = value();
             let (Some(id), Some(ipc)) = (v["player"].as_u64(), v["ipc"].as_str()) else {

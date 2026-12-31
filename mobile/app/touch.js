@@ -10,6 +10,8 @@
   const study = globalThis.NuvigoTV;
   const { settings, ios } = globalThis.NuvigoKind;
   const app = globalThis.NuvigoApp;
+  // The page over the video has settings of its own, and this one waits for the next time that it is opened.
+  if (settings) addEventListener("storage", ({ key }) => key === "nuvigo.study" && !study.panel?.isOpen?.() && location.reload());
   const tell = (name, value = null) => app?.tell(name, JSON.stringify(value));
   const AROUND = 34; // pixels around the line that still belong to it, as fingers are not exact
   const WIDE = 0.15; // of the width that a hidden line leaves free on each side: nobody sees where it ends

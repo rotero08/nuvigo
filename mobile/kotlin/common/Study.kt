@@ -174,6 +174,10 @@ internal class Study(val settings: Boolean) {
                 "state" -> change(value.jsonObject.let { State(it.yes("open"), it.yes("choosing"), it.yes("first"), it.yes("away"), it.yes("log"), zones(it["zones"])) })
                 "second" -> choose(Second(value.jsonObject.text("id"), value.jsonObject["delay"]?.jsonPrimitive?.longOrNull ?: 0))
                 "language" -> prefer(value.jsonObject.text("before"), value.jsonObject.text("now"))
+                "choice" -> value.jsonObject.let {
+                    studyKeep("learned", it.text("language"))
+                    studyKeep("choose", it.text("choose"))
+                }
                 "accounts" -> StudyAccounts.hear(value.jsonObject)
                 "advice" -> StudyAdvice.hear(json)
                 "play" -> onPlay(value.jsonPrimitive.booleanOrNull == true)

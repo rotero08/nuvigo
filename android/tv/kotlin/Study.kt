@@ -89,7 +89,8 @@ internal class Study(private val context: Context) {
     private val anki = StudyAnki(context)
     private val slow = Executors.newSingleThreadExecutor()
     private val held = HashSet<Int>()
-    private var ended = false
+    var ended = false
+        private set
 
     /** Null where the device has no web view, as on some of the cheapest boxes. */
     val view: WebView? = runCatching { create() }.onFailure { Log.w(TAG, "no web view", it) }.getOrNull()
@@ -119,6 +120,7 @@ internal class Study(private val context: Context) {
     }
 
     fun end() {
+        if (ended) return
         ended = true
         open = false
         phone.stop()
@@ -268,6 +270,7 @@ internal class Study(private val context: Context) {
                 StudyAccounts.learn(context, it.getString("now") != "none")
                 prefer(it.getString("before"), it.getString("now"))
             }
+            "choice" -> (value as JSONObject).let { StudyAccounts.choose(context, it.getString("language"), it.getString("choose")) }
             "accounts" -> StudyAccounts.hear(context, value as JSONObject)
             "advice" -> StudyAdvice.hear(json)
             "play" -> onPlay(value as Boolean)

@@ -149,7 +149,19 @@ private object Known {
     }
 
     init {
-        Advice.listen { said -> guard { take(Json.parseToJsonElement(said) as JsonObject) } }
+        Advice.listen { said -> guard { hear(Json.parseToJsonElement(said) as JsonObject) } }
+    }
+
+    @Volatile private var last: JsonObject? = null
+
+    /** When Compose asks for this first, nobody else can write here until it has drawn. What comes in that moment waits. */
+    private fun hear(state: JsonObject) {
+        last = state
+        if (runCatching { counts }.isSuccess) return take(state)
+        work {
+            while (runCatching { counts }.isFailure) delay(20)
+            if (last === state) take(state)
+        }
     }
 
     private fun take(state: JsonObject) {

@@ -53,6 +53,7 @@ const ICONS = {
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.9 10h.01M17.5 10h.01M8 14h8"/>',
   list: '<path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20M4.2 6.5h.01M4.2 12h.01M4.2 17.5h.01"/>',
   player: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10.2 9.2 4.6 2.8-4.6 2.8z"/>',
+  read: '<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M8 9.5h8M8 14.5h5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M10.3 4.6a1.8 1.8 0 0 1 3.4 0 1.8 1.8 0 0 0 2.6 1.1 1.8 1.8 0 0 1 2.4 2.4 1.8 1.8 0 0 0 1.1 2.6 1.8 1.8 0 0 1 0 3.4 1.8 1.8 0 0 0-1.1 2.6 1.8 1.8 0 0 1-2.4 2.4 1.8 1.8 0 0 0-2.6 1.1 1.8 1.8 0 0 1-3.4 0 1.8 1.8 0 0 0-2.6-1.1 1.8 1.8 0 0 1-2.4-2.4 1.8 1.8 0 0 0-1.1-2.6 1.8 1.8 0 0 1 0-3.4 1.8 1.8 0 0 0 1.1-2.6 1.8 1.8 0 0 1 2.4-2.4 1.8 1.8 0 0 0 2.6-1.1Z"/>',
   log: '<circle cx="12" cy="12" r="8.2"/><path d="m8.3 12.3 2.6 2.6 4.9-5.4"/>',
   compass: '<circle cx="12" cy="12" r="8.2"/><path d="m15.4 8.6-2.1 4.7-4.7 2.1 2.1-4.7z"/>',
@@ -886,7 +887,7 @@ const makeEntry = (view, term, i) => drawnLater(view, el("article", { className:
 
 /** An entry that is filled when its turn comes. The first part has the buttons. */
 const drawnLater = (view, entry, i, ...parts) => {
-  const add = make => entry.append(...[make()].flat().filter(Boolean));
+  const add = make => entry.append(...[make()].flat(2).filter(Boolean));
   view.later.push(...parts.map((make, n) => (n ? () => add(make) : () => { add(make); drawButtons(view, i); })));
   return entry;
 };
@@ -895,16 +896,16 @@ const drawnLater = (view, entry, i, ...parts) => {
 const makeHead = term => {
   const p = config.popup;
   const same = !term.reading || term.reading === term.expression;
-  const chips = [];
-  if (p["show-tags"]) for (const t of term.tags) chips.push(chip("tag", t.notes, t.name));
+  const [tags, often, said] = [[], [], []];
+  if (p["show-tags"]) for (const t of term.tags) tags.push(chip("tag", t.notes, t.name));
   if (p["show-frequencies"]) {
     const by = new Map();
     for (const f of term.frequencies) by.set(f.title, [...(by.get(f.title) || []), f.text]);
-    for (const [title, values] of by) chips.push(chip("frequency", null, `${title} `, el("b", { textContent: values.join(", ") })));
+    for (const [title, values] of by) often.push(chip("frequency", null, `${title} `, el("b", { textContent: values.join(", ") })));
   }
   if (p["show-pitch"]) {
     for (const pitch of term.pitches) {
-      chips.push(chip("pitch", null, pitch.title, pitch.accents.map(a => [" ", accent(pitch.mora, a)])));
+      said.push(chip("pitch", null, pitch.title, pitch.accents.map(a => [" ", accent(pitch.mora, a)])));
     }
   }
   return [
@@ -917,7 +918,8 @@ const makeHead = term => {
         tool("add", "add", "Add to Anki. Right click to choose the audio", { hidden: true }),
         tool("audio", "audio", "Play. Right click for all recordings"))),
     p["show-conjugation"] && term.conjugation.length > 0 && el("div", { className: "conjugation", textContent: term.conjugation.map(c => `‹ ${c}`).join(" ") }),
-    chips.length > 0 && el("div", { className: "chips" }, chips),
+    // Each kind has a line of its own.
+    ...[tags, often, said].filter(kind => kind.length).map(kind => el("div", { className: "chips" }, kind)),
   ];
 };
 
@@ -1119,7 +1121,7 @@ above.layer.append(snip.node);
 /** Only the video stays while text in it is marked, and until the picture of it is taken. */
 const showOnlyVideo = on => document.documentElement.classList.toggle("study-snip", on);
 const openSnip = () => {
-  if (!config.ocr) return toast("Set the command that reads text from pictures under [ocr] in the settings file", "error");
+  if (!config.ocr) return;
   closePopup();
   snip.open = true;
   snip.from = null;
@@ -1242,6 +1244,7 @@ const openSubtitleMenu = (x, y) => {
     { label: "Swap the two subtitles", note: keyOf("swap-subtitles"), run: run["swap-subtitles"] },
     { label: "Subtitle list", note: keyOf("subtitle-list"), on: list.open, run: run["subtitle-list"] },
     { label: "Search for a word", note: keyOf("search"), run: openSearch },
+    { label: "Read text in the picture", note: keyOf("ocr"), run: openSnip },
     toggle("Pause after every line", "subtitle.pause-at-end", "toggle-pause-at-end"),
     toggle("Readings above kanji", `subtitle.${tracks.learned}.furigana`, "furigana"),
     { line: true },
@@ -1253,6 +1256,7 @@ const openSubtitleMenu = (x, y) => {
 const barButton = (name, label, title) => el("button", { type: "button", className: "action", ariaLabel: title, title, html: `${icon(name)}<span>${label}</span>` });
 const button = barButton("menu", "Words", "Second subtitle and word tools");
 const gear = barButton("gear", "Settings", "Settings of the study tools");
+const reader = barButton("read", "Read", "Read text in the picture");
 const logger = barButton("log", "Log", "Log this video in NihongoTracker or AniList");
 /** What of this video can be logged now. */
 const openLogMenu = async () => {
@@ -1272,13 +1276,13 @@ const openLogMenu = async () => {
 /** Next to Nuvio's button for the subtitles. */
 const placeButtons = () => {
   let next = nuvio.querySelector('.action-pill [data-command="subtitles"]');
-  for (const [node, wanted] of [[button, config?.player.button], [gear, config?.player["settings-button"]], [logger, config?.tracking?.button]]) {
+  for (const [node, wanted] of [[button, config?.player.button], [reader, config?.player["picture-button"]], [gear, config?.player["settings-button"]], [logger, config?.tracking?.button]]) {
     if (!wanted || !next) { node.remove(); continue; }
     if (next.nextElementSibling !== node) next.after(node);
     next = node;
   }
 };
-const onOurs = event => [button, gear, logger].find(node => event.composedPath().includes(node));
+const onOurs = event => [button, reader, gear, logger].find(node => event.composedPath().includes(node));
 
 // ---- The place at the side ----
 
@@ -2800,6 +2804,7 @@ window.addEventListener("click", event => {
     const wasOpen = menu.open;
     closeMenu();
     if (ours === gear) run["open-config"]();
+    else if (ours === reader) openSnip();
     else if (ours === logger) wasOpen || openLogMenu();
     else if (!wasOpen) openSubtitleMenu(button.getBoundingClientRect().left, button.getBoundingClientRect().top);
     return;

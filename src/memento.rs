@@ -208,7 +208,7 @@ fn convert_values(old: &BTreeMap<String, String>, anki: &Value, text: &str) -> R
     set_sources(&mut document, old);
 
     if on("ocr/enable") == Some(true) {
-        notes.push("Reading text in the picture: choose the program for it again, in the settings under Player or in config.toml under [ocr]".to_string());
+        notes.push("Reading text in the picture: it is built in, with Ctrl+O or its button in the player".to_string());
     }
     Ok((document.to_string(), notes))
 }

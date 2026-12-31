@@ -5,7 +5,7 @@ Nuvio Desktop with study tools for learners of Japanese, Chinese, English, Frenc
 - **Program** (`src/`, Rust): starts Nuvio, looks words up, makes cards, keeps the settings, updates Nuvio and itself.
 - **Agent** (`agent/src/`, Java): loaded into Nuvio with `-javaagent`. It changes Nuvio's classes in memory, one `…Transformer.java` for each purpose: the player bridge, the name and logo, the choice of streams, the settings, the updater.
 - **Page script** (`assets/web/`): draws subtitles, popup, list, menus and the settings panel inside the player page, and asks the program for the rest over a WebSocket.
-- **Kotlin inside Nuvio**, compiled against it: `agent/page/` is "Study tools" in Nuvio's own settings, made of Nuvio's own rows and dialogs, `agent/door/` lets it in, `agent/streams/` looks for streams ahead, `agent/advice/` puts recommendations and numbers on the home and says of each title how hard it is, `agent/home/` has the home start with the rows of the last time, and `agent/title/` draws the page of a title while an addon is asked.
+- **Kotlin inside Nuvio**, compiled against it: `agent/page/` is "Study tools" in Nuvio's own settings, made of Nuvio's own rows and dialogs, `agent/door/` lets it in, `agent/streams/` looks for streams ahead, remembers the one that was used last and chooses the first subtitle, `agent/advice/` puts recommendations and numbers on the home and says of each title how hard it is, `agent/home/` has the home start with the rows of the last time, and `agent/title/` draws the page of a title while an addon is asked.
 
 Every source file starts with what it is for. The logo and all of its sizes come from `assets/brand/make.py`.
 
@@ -16,7 +16,7 @@ agent/build.sh && cargo build                   # JDK 24 or newer, or one unpack
 cargo test
 python3 tests/player/check.py                   # the newest Nuvio, or --version 0.1.45-beta, or --nuvio PATH
 python3 tests/settings/check.py                 # Nuvio's own settings, the name and the start, in a Nuvio that the player check has downloaded, or --nuvio PATH
-python3 tests/streams/check.py                  # which stream plays, with stand-ins for the addons. Linux only
+python3 tests/streams/check.py                  # which stream and which subtitle play, with stand-ins for the addons. Linux only
 python3 tests/advice/check.py                   # recommendations and stats, with stand-ins for the services. Linux only
 ```
 
@@ -75,6 +75,20 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 - `NUVIGO_DICTIONARIES=FOLDER NUVIGO_SENTENCES=FILE cargo test --release how_fast -- --nocapture --ignored` measures it, with a line `ja|昨日は何も食べなかった。` in the file for each sentence. With `NUVIGO_DUMP=FILE` it writes down all that was found, so that a faster way can be compared with the one before.
 - On a computer the page asks 12 ms after the pointer has reached a word, and draws the first screenful first. Whether it shows the popup is another matter: without a key the pointer has to rest for `search.delay`, 200 ms, because its owner does not want anything to open when a hand only passes over a subtitle. With the key held it opens at once.
 
+## Text in the picture
+
+`src/ocr.rs` reads text that is part of the picture, only on computers. MeikiOCR reads Japanese and PaddleOCR (PP-OCRv6, small) the other languages, because they are small and quick. The networks run in RTen, a library in Rust, so nothing else has to be installed.
+
+- The networks come from their own makers when somebody reads a picture for the first time, with fixed addresses and checksums, into `readers` in the data folder. They are never part of a release.
+- `tests/ocr/` has a made-up picture for each language. `NUVIGO_READERS=FOLDER cargo test text_in_pictures -- --ignored` reads them.
+- `ocr.command` can still name another program that does it.
+
+## Streams and subtitles
+
+- **Continue watching** works as in Stremio, because its owner asked for that: a press opens the streams of the episode with the one that was used last on top, and never starts something by itself. `StudyLast.kt` keeps it on phones, computers and Android TV, and the thirteenth patch on Samsung and LG. It stands in the place that Nuvio has for the stream of a watch party.
+- **The first subtitle** in the learned language is chosen when the sound is the original one and in that language, or always, or never (`choose`). `StudyChoice.kt` decides it for computers, phones and Android TV, and `learnedLanguage.js` in the first patch for Samsung and LG, so a change belongs into both. Nuvio's "Use forced subtitles" allows only forced ones when the sound is in the wanted language. For somebody who learns that language it is left out (`studyWants`).
+- **What was seen stays in memory**, so that a jump back is as quick as one forward: `StudyBuffer.kt` for ExoPlayer, `demuxer-max-back-bytes` for mpv.
+
 ## Tracking
 
 `src/tracking/` logs in NihongoTracker and AniList, and `tv/app/tracking.js` does the same with the same rules on the TVs, so a change belongs into both.
@@ -123,7 +137,7 @@ Every day it also checks the released version with the newest Nuvio, and writes 
 
 `tv/` makes Nuvigo for Samsung and LG TVs. It is built from another program, Nuvio's TV app (NuvioMedia/NuvioTVSmart, JavaScript), and everything happens on the TV: no program next to it, no Anki, and dictionaries that the user adds.
 
-- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests, the fifth opens Nuvio's page for tracking to ours, the sixth is what LG needs for all of that, the seventh draws what Jiten says of a title next to the rating of IMDb and below posters, the eighth lets the home start with its rows of the last time, a few at a time, and keeps each one until its addon has said something new, the ninth shows a title with what it has at once, the eleventh does the same for its page, and the tenth leaves styled subtitles to `ass.js`: since 1.8.3 Nuvio paints them into a picture on Samsung TVs (JASSUB), and no word can be opened in a picture.
+- `tv/patches/` are our changes to Nuvio's source, one commit each. The first is what a launcher on the TV and the choice of tracks need, the second is the name, the updates and the way in for the study tools, the third makes jumps in a video quick, the fourth gets subtitles out of a file with few requests, the fifth opens Nuvio's page for tracking to ours, the sixth is what LG needs for all of that, the seventh draws what Jiten says of a title next to the rating of IMDb and below posters, the eighth lets the home start with its rows of the last time, a few at a time, and keeps each one until its addon has said something new, the ninth shows a title with what it has at once, the eleventh does the same for its page, and the tenth leaves styled subtitles to `ass.js`: since 1.8.3 Nuvio paints them into a picture on Samsung TVs (JASSUB), and no word can be opened in a picture. The twelfth keeps what was played in memory, and the thirteenth shows the sources with the last one on top from "Continue watching".
 - `tv/app/` are the study tools, joined into one script. They change Nuvio's screens while it runs, as far as `start.js`, `words.js`, `menu.js` and `settings.js` say, and a part that fails leaves Nuvio as it was.
 - `tv/app/convert.js` makes a small dictionary from a Yomitan file: explanations without examples, in packed blocks. It runs on the page that the TV shows to a phone or a computer (`add.html`), and on the TV for the free ones. The work is done by a program in Rust, `dict/src/small`, which `build.py` puts into `study.js` as WebAssembly, and `convert.js` gives it out to workers. On a TV of 2020 JMdict took half a minute before, and now it takes two seconds. The tests in `dict/src/small/tests.rs` have a small example for each kind of dictionary.
 - `store.js` keeps the result in IndexedDB, where it outlives updates, and `dictionary.js` looks words up in whichever are there. The format is described at the top of `dict/src/small/mod.rs`. A change in it needs a way for dictionaries that are on a TV already. Files stay below 64 KB, as browsers keep larger values apart and take several times as long to read them.
@@ -163,7 +177,7 @@ What a TV does and the stand-in may not show:
 - After a jump it waits until `PLAYER_BUFFER_FOR_RESUME` is full, ten seconds of video by default. The value counts only when it is set before `prepareAsync`, and the TV keeps it for later videos and starts of the app. How far it reads ahead does not depend on it.
 - Its list of tracks does not say where in the file they are. `getEmbeddedSubtitleTrackForAvPlayTrack` finds the one in Nuvio's own list, a few seconds after the start.
 - Subtitles inside of a file are read by Nuvio's service on the TV, one request for each line. Addresses of addons forward to the file, and the service competes with the player for the connection, so each request that is saved counts.
-- After a pause it leaves out a moment of the sound, although its clock goes on where it stood. So *Play the line again* is on there: the video goes back while the words are read, because a jump takes two to four seconds, and only then goes on at once (`goBack` in `words.js`). How far back it has to ask is remembered for each video, as every jump more is seconds more.
+- After a pause it leaves out a moment of the sound, although its clock goes on where it stood. *Play the line again* is off unless somebody wants it, because its owner did not like the jump. With it the video goes back while the words are read, because a jump takes two to four seconds, and only then goes on at once (`goBack` in `words.js`). How far back it has to ask is remembered for each video, as every jump more is seconds more.
 - Subtitles from inside a file come once, with their time and a zero at the end, and that time goes on during a pause.
 - An app that runs already gets a new link without an `appcontrol` event.
 - Class names without `nuvigo-` meet Nuvio's own styles.
@@ -212,6 +226,8 @@ What Android does and the source does not tell at once:
 - Cards on an iPhone go through links of AnkiMobile, as it has no other door. `ankimobile.js` answers `anki.js` in place of `StudyAnki.kt`, and `StudyPage.ios.kt` opens the links, hears `nuvigo://anki?…` when they come back, and reads what AnkiMobile leaves on the clipboard, which works only while the app is in front.
 - Over the video the page is only looked at. It says where its fingers belong (`zones`), and `studyTouches` hands those over. Settings are the same page in a window that is touched (`StudyWindow.kt`).
 - `mobile/kotlin/common/` is for both systems, with `StudyPage.kt` as what each of them has to bring. `build.py` takes `StudyLines.kt`, `StudyAnki.kt`, `StudyAdvice.kt`, `StudyTitles.kt` and `StudyScript.kt` from `android/tv/kotlin/`, puts everything together, and draws Nuvio's icons anew with our mark, in each of its colours.
+- A window over Nuvio lets every pointer event pass without using it. Android takes an event that Compose has used away from a web view, and then a tap that moves a little never ends. Every real finger moves a little and `input tap` does not, so the checks use `touchNode`. Because of this nobody could choose a language on a phone until 1.0.112.
+- The page of the settings is loaded as soon as something is on the screen that can open it, and starts anew out of sight when it closes (`Door` in `StudyWindow.kt`, `StudyReady` on Android TV).
 - `mobile/patches/` are the few places in Nuvio's source that call us. When it no longer fits, see the Samsung version.
 
 ```sh

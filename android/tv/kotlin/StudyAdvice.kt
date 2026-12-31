@@ -290,6 +290,10 @@ internal object StudyAdvice {
     init {
         // Not here and now: often it is Compose that asks first, in the middle of drawing. What is written then is seen by nobody
         // else until the drawing is done, so `begin` found nothing switched on and never loaded the list.
-        work { take(runCatching { Json.parseToJsonElement(adviceKept("settings")) as JsonObject }.getOrDefault(NOTHING)) }
+        // On a slow TV the drawing takes longer than this needs to start, and until it is done writing fails.
+        work {
+            while (runCatching { shows = emptySet() }.isFailure) delay(20)
+            take(runCatching { Json.parseToJsonElement(adviceKept("settings")) as JsonObject }.getOrDefault(NOTHING))
+        }
     }
 }

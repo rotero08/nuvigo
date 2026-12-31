@@ -12,7 +12,7 @@ use crate::player::{Player, Slot};
 use anyhow::{Context, Result, bail};
 use md5::Digest;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// What has to happen in the order of the requests, before `handle`, which can overtake itself.
@@ -264,7 +264,7 @@ fn without_captures(draft: &Draft) -> std::collections::BTreeMap<String, String>
     draft.fields.iter().map(|(k, v)| (k.clone(), clean(v))).collect()
 }
 
-/// Which words of a lookup are not in Anki yet, each written normally and in kana.
+/// Which words of a lookup are not in Anki yet, each written normally and in kana. Nothing while Anki is closed.
 async fn check(app: &Arc<App>, r: &Value) -> Result<Value> {
     let (profile, settings) = profile(app)?;
     let lookup = app.lookup(r["lookup"].as_u64().unwrap_or(0)).context("this search is gone")?;
@@ -300,7 +300,10 @@ async fn check(app: &Arc<App>, r: &Value) -> Result<Value> {
         notes.push(anki::note(&profile, &model, &fields, &[]));
     }
     let (can, tags) = tokio::join!(connection.can_add(notes), connection.tags(&profile, &moment.show, &moment.episode));
-    let can = can?;
+    let can = match can {
+        Err(e) if e.is::<anki::Closed>() => return Ok(Value::Null),
+        can => can?,
+    };
     // Where the user gives this show a name of its own.
     let show = moment.show.trim();
     let naming = (!show.is_empty() && crate::tags::depend(&profile.tags)).then(|| crate::edit::name(&["anki", "shows", show]));
@@ -495,8 +498,6 @@ fn starter(app: &Arc<App>) -> Result<()> {
 
 /// Reads the text in a part of the picture. The rectangle is in fractions of the video.
 async fn ocr(app: &Arc<App>, r: &Value) -> Result<Value> {
-    let config = app.config();
-    let (program, arguments) = config.ocr.command.split_first().context("set ocr.command in config.toml first")?;
     let player = app.player().context("nothing is playing")?;
     let shot = temporary(&app.paths.cache, "png");
     let part = |k: &str| r[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
@@ -519,9 +520,62 @@ async fn ocr(app: &Arc<App>, r: &Value) -> Result<Value> {
         Ok(())
     })
     .await??;
+    let config = app.config();
+    let text = match config.ocr.command.split_first() {
+        Some((program, arguments)) => read_by(program, arguments, &cut.0).await?,
+        None => {
+            let (language, folder) = (config.search.language, get_reader(app).await?);
+            let picture = cut.0.clone();
+            tokio::task::spawn_blocking(move || crate::ocr::read(&image::open(picture)?.into_rgb8(), language, &folder)).await??
+        }
+    };
+    if text.is_empty() {
+        bail!("no text there");
+    }
+    Ok(json!(text))
+}
+
+/// The folder with what reads the language that is learned. It is downloaded when it is needed for the first time.
+async fn get_reader(app: &Arc<App>) -> Result<PathBuf> {
+    let folder = app.paths.data.join("readers");
+    let language = app.config().search.language;
+    let missing = crate::ocr::missing(&folder, language);
+    if missing.is_empty() {
+        return Ok(folder);
+    }
+    let (name, _) = crate::ocr::reader(language);
+    let all: u64 = missing.iter().map(|f| f.size).sum();
+    let job = app.begin("reader", &format!("Downloading {name}"))?;
+    app.toast("info", format!("Downloading {name}, {} MB. This is only once.", all.div_ceil(1_000_000)));
+    let got = async {
+        std::fs::create_dir_all(&folder)?;
+        let mut before = 0;
+        for file in missing {
+            let part = folder.join(format!("{}.part", file.name));
+            let say = |percent: u64| job.say(&format!("Downloading {name}: {} %", (before + file.size * percent / 100) * 100 / all));
+            crate::github::download_from(&app.http, file.url, name, file.sha256, &part, &say).await?;
+            std::fs::rename(&part, folder.join(file.name))?;
+            before += file.size;
+        }
+        Ok(())
+    }
+    .await;
+    match got {
+        Ok(()) => job.end(Ok(format!("{name} is ready"))),
+        // Whoever asked is told about it.
+        Err(error) => {
+            drop(job);
+            return Err(error);
+        }
+    }
+    Ok(folder)
+}
+
+/// The text that another program reads in the picture.
+async fn read_by(program: &str, arguments: &[String], picture: &Path) -> Result<String> {
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(60),
-        tokio::process::Command::new(crate::app::expand(program)).args(arguments).arg(&cut.0).kill_on_drop(true).output(),
+        tokio::process::Command::new(crate::app::expand(program)).args(arguments).arg(picture).kill_on_drop(true).output(),
     )
     .await
     .context("the OCR command took too long")?
@@ -529,11 +583,7 @@ async fn ocr(app: &Arc<App>, r: &Value) -> Result<Value> {
     if !output.status.success() {
         bail!("{program}: {}", String::from_utf8_lossy(&output.stderr).trim().lines().last().unwrap_or("failed"));
     }
-    let text: String = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if text.is_empty() {
-        bail!("no text there");
-    }
-    Ok(json!(text))
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// The same place as part of the video instead of the window, if all of it is inside.

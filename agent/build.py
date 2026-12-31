@@ -132,9 +132,9 @@ def main():
     CLASSES.mkdir(parents=True)
     javac = [java / "javac", "--release", "24", "-Xlint:all,-options,-restricted", "-Werror"]
     run(*javac, "-d", CLASSES, *sorted(HERE.glob("src/**/*.java")))
-    # Android TV and phones find a title at Jiten in the same way, and the home of phones and the page of a title start in the same way.
+    # Android TV and phones find a title at Jiten in the same way, and the home of phones and the page of a title start in the same way, as the list of streams does.
     shared = []
-    for file, package in (("android/tv/kotlin/StudyTitles.kt", "study.advice"), ("mobile/kotlin/common/StudyOrder.kt", "study.advice"), ("mobile/kotlin/common/StudyStart.kt", "study.home"), ("mobile/kotlin/common/StudySeen.kt", "study.title")):
+    for file, package in (("android/tv/kotlin/StudyTitles.kt", "study.advice"), ("mobile/kotlin/common/StudyOrder.kt", "study.advice"), ("mobile/kotlin/common/StudyLast.kt", "study.streams"), ("android/tv/kotlin/StudyChoice.kt", "study.streams"), ("mobile/kotlin/common/StudyStart.kt", "study.home"), ("mobile/kotlin/common/StudySeen.kt", "study.title")):
         text = (HERE.parent / file).read_text(encoding="utf-8")
         shared.append(HERE / "build" / Path(file).name)
         shared[-1].write_text('@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")\n\n' + re.sub(r"(?m)^package .*", f"package {package}", text, count=1), encoding="utf-8")

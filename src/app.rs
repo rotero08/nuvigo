@@ -295,7 +295,7 @@ impl App {
             "tracking": {"button": config.tracking.button},
             "anki": {"enabled": config.anki.enabled, "profile": config.anki.profile},
             "hidden": *self.hidden.lock().unwrap(),
-            "ocr": !config.ocr.command.is_empty(),
+            "ocr": config.search.language != crate::dict::language::Language::Nothing,
             "custom-css": css.unwrap_or_default(),
             "styles": self.dictionary_styles(),
             "dictionaries": self.library.all().iter().filter(|d| d.is_for(config.search.language)).count().max(self.renewing.load(Ordering::Relaxed) as usize),

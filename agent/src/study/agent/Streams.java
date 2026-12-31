@@ -11,9 +11,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Makes a video open with the stream that was chosen last, and the next episode with one of the same kind. Nuvio can
- * do both, but only for those who find the two switches in its playback settings, and only with addons that say which
- * of their streams belong together. StreamsTransformer.java has Nuvio call these.
+ * Finds out which streams belong together, also with addons that do not say it. So the next episode goes on with one of
+ * the same kind, and StudyLast.kt knows the stream that was used last. StreamsTransformer.java has Nuvio call this.
  */
 public final class Streams {
     /** What the add-on says about a stream, among it the group of streams that belong together. */
@@ -25,19 +24,6 @@ public final class Streams {
     private static volatile Copier stream, hints;
 
     private Streams() {}
-
-    /** A switch that is on until somebody turns it off in Nuvio's settings. */
-    public static Boolean on(Boolean chosen) {
-        return chosen == null ? Boolean.TRUE : chosen;
-    }
-
-    /**
-     * How many seconds Nuvio waits for a stream of the same kind before it shows the list. Its own three seconds are
-     * short for an addon that has to search first. They stay when Nuvio picks any stream after them.
-     */
-    public static Integer patience(String mode, Integer chosen) {
-        return chosen == null && (mode == null || mode.equals("MANUAL")) ? Integer.valueOf(8) : chosen;
-    }
 
     public static List<?> grouped(List<?> streams) {
         if (streams == null || streams.isEmpty()) return streams;
@@ -72,6 +58,11 @@ public final class Streams {
     /** Whether the settings allow to look for streams before they are asked for. */
     public static boolean ahead() {
         return "on".equals(Backend.post("search-ahead", ""));
+    }
+
+    /** The language that is learned, and when a subtitle in it is turned on: "ja original". */
+    public static String choice() {
+        return Backend.post("subtitle-choice", "");
     }
 
     public static void failed(Throwable t) {

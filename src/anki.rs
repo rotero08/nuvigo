@@ -12,6 +12,18 @@ pub struct Connection<'a> {
     pub settings: &'a Anki,
 }
 
+/// Nobody listens where Anki would.
+#[derive(Debug)]
+pub struct Closed(String);
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Anki does not answer at {}. Is it open, with AnkiConnect installed?", self.0)
+    }
+}
+
+impl std::error::Error for Closed {}
+
 impl Connection<'_> {
     pub async fn ask(&self, action: &str, params: Value) -> Result<Value> {
         self.ask_within(Duration::from_secs(30), action, params).await
@@ -31,7 +43,7 @@ impl Connection<'_> {
             .await
             .map_err(|e| {
                 if e.is_connect() || e.is_timeout() {
-                    anyhow::anyhow!("Anki does not answer at {}. Is it open, with AnkiConnect installed?", self.settings.url)
+                    anyhow::Error::new(Closed(self.settings.url.clone()))
                 } else {
                     e.into()
                 }

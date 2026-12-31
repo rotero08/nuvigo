@@ -49,6 +49,7 @@ kanji-size = 96
 custom-css = ""             # path of a CSS file added to the popup
 
 [subtitle]
+choose = "original"         # turn on the first one in your language: "original" for videos that were made in it, "always" or "never"
 enabled = true              # draw the subtitles here, so their words can be pointed at
 hide-native = true          # hide Nuvio's own copy. Image subtitles always stay as they are.
 remove = []                 # regular expressions cut from the text, for example ['\(.*?\)', '（.*?）']
@@ -104,8 +105,9 @@ search-seeks = false        # jump the video to each match
 hide-pause-screen = true    # keep Nuvio's title screen from covering the subtitles while paused
 button = true               # a small button in Nuvio's control bar for the second subtitle and the list
 settings-button = true      # and one for the settings
+picture-button = true       # and one that reads text in the picture
 
-# A video opens with the stream you chose last, and the next episode with one of the same kind.
+# The stream you used last is on top of the list, also for the next episode.
 # "Reuse Last Link" and "Reuse Binge Group" in Nuvio's playback settings turn that off.
 [streams]
 search-ahead = true         # look for streams as soon as a film or series is on the screen, not only after a click
@@ -303,7 +305,8 @@ scripts = []                # paths of mpv scripts to load
 
 [mpv.options]
 # hr-seek = "yes"
-# demuxer-max-back-bytes = "100M"
+# demuxer-max-bytes = "300MiB"       # how much of the video is loaded ahead,
+# demuxer-max-back-bytes = "300MiB"  # and how much stays in memory behind it, for quick jumps back
 
 # Which Nuvio to start. Empty: the newest one, installed by you or downloaded as an update.
 # Or the path of the program, or "flatpak".
@@ -316,7 +319,8 @@ nuvio = "auto"              # "auto": download new versions that Nuvigo works wi
 self = "auto"               # the same for Nuvigo
 check-every-hours = 6       # while Nuvigo is open. It also looks at every start
 
-# Read text from the picture. The command gets the path of an image as its last argument
-# and prints the text, for example ["manga-ocr-cli"] or ["tesseract-ja.sh"].
+# Reads text in the picture. Empty: with MeikiOCR for Japanese and PaddleOCR for the other languages, which are
+# downloaded when they are needed for the first time. Another program gets the path of an image as its last argument
+# and prints the text.
 [ocr]
 command = []

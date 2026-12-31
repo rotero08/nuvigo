@@ -98,7 +98,7 @@
       // A word that is usually written in kana has them as its name, and the other way to write it above.
       `<article class="entry">${view.kana && reading ? head(word, reading) : head(reading, word)}` +
       `${view.trace.length ? `<div class="conjugation">${view.trace.map((name) => `‹ ${escape(name)}`).join(" ")}</div>` : ""}` +
-      `${often.length || said.length ? `<div class="chips" ${tongue()}>${often.join("")}${said.join("")}</div>` : ""}${definitions.join("")}</article>`
+      `${[often, said].map((kind) => (kind.length ? `<div class="chips" ${tongue()}>${kind.join("")}</div>` : "")).join("")}${definitions.join("")}</article>`
     );
   }
 

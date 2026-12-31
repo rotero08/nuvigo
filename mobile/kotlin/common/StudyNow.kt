@@ -13,6 +13,10 @@ object StudyNow {
     /** What Nuvio chooses subtitles by, as long as nobody has told it something else: the language that is learned, or "none". */
     internal val LEARNED get() = studyKept("learned").ifEmpty { "none" }
 
+    /** What a subtitle is chosen by, see StudyChoice.kt. */
+    internal fun subtitles(nuvios: List<String>, original: String?) = studySubtitles(nuvios, original, LEARNED, studyKept("choose"))
+    internal fun wants(targets: List<String>) = studyWants(targets, LEARNED)
+
     /** Any thread may say it. */
     @Volatile
     var text: String = ""

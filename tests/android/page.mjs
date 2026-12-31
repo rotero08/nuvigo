@@ -379,6 +379,9 @@ try {
   await said();
   await tv.js(`NuvigoTV.set("language", "de"); 0`);
   const told = (await said()).filter(([name]) => name === "language");
+  await tv.js(`NuvigoTV.set("choose", "always"); NuvigoTV.set("choose", "original"); 0`);
+  const learner = (await said()).filter(([name]) => name === "choice").map(([, { language, choose }]) => `${language} ${choose}`);
+  ok("and when a subtitle in it is chosen", learner.join() === "de always,de original", learner);
   ok("Nuvio hears which language is learned, for its choice of subtitles", JSON.stringify(told) === '[["language",{"before":"ja","now":"de"}]]', told);
   ok("then a Japanese line has no words", await state("!s.words"), await tv.js("last"));
   await tv.js(`NuvigoTV.set("second", true); NuvigoTV.set("language", "none"); 0`);

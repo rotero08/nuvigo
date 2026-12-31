@@ -464,7 +464,8 @@ const parts = {
   /** What the TV leaves out of the sound after a pause is there, because it goes back while the words are read. */
   async sound(check) {
     const { tv } = check;
-    check.ok("it is on for a TV that leaves something out", await tv.js("NuvigoTV.settings.again"));
+    check.ok("the line is only played again for who wants it", !(await tv.js("NuvigoTV.settings.again")));
+    await tv.js("NuvigoTV.set('again', true); 0");
     for (const [name, wait] of [["read", 900], ["closed at once", 0]]) {
       await tv.js("__tv.keys = 2500; 0");
       await check.line(2, 1.6);
@@ -1495,7 +1496,7 @@ const starts = {
   services: { video: false, dictionary: false },
   home: { video: false, dictionary: false, before: start, settings: null }, // it brings settings from before there was a choice of none
   german: { subtitles: "german.srt", language: "ger", load: [DICTIONARIES[0], ...OTHERS] },
-  chinese: { subtitles: "chinese.srt", language: "chi", load: OTHERS },
+  chinese: { subtitles: "chinese.srt", language: "chi", settings: { language: "zh" }, load: OTHERS },
   links: { video: false },
   adding: { load: [] },
   trouble: { before: `{ const { open } = IDBFactory.prototype; IDBFactory.prototype.open = function (name) { if (name.startsWith("nuvigo")) throw new Error("no storage"); return open.apply(this, arguments); }; }`, dictionary: false },

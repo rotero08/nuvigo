@@ -64,7 +64,7 @@ export async function connectTo(app, query = "") {
       const pid = adb("shell", "pidof", app).trim().split(/\s+/)[0];
       adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
       const pages = await (await fetch("http://127.0.0.1:9333/json")).json();
-      const page = pages.find((p) => p.url.includes("nuvigo.invalid") && p.url.includes(query));
+      const page = pages.find((p) => p.url.includes("nuvigo.invalid") && (query ? p.url.includes(query) : !p.url.includes("page=main")));
       if (page) {
         socket?.close();
         socket = new WebSocket(page.webSocketDebuggerUrl);

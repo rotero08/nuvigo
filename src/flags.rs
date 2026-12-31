@@ -49,13 +49,14 @@ const BRAND: &[(&str, &str)] = &[
 /// The classes that StreamsTransformer.java changes and Streams.java uses, with what they look for in them.
 const STREAMS: &[(&str, &str)] = &[
     ("com/nuvio/app/features/details/MetaDetailsScreenKt", "canPlay"),
-    ("com/nuvio/app/features/player/PlayerSettingsRepository", "loadStreamAutoPlayReuseBingeGroup"),
-    ("com/nuvio/app/features/player/PlayerSettingsRepository", "loadStreamAutoPlayTimeoutSeconds"),
-    ("com/nuvio/app/features/player/PlayerSettingsRepository", "loadStreamReuseLastLinkEnabled"),
+    ("com/nuvio/app/features/player/PlayerScreenRuntimeTrackActionsKt", "tryAutoSelectPreferredSubtitleFromAvailableTracks"),
+    ("com/nuvio/app/features/player/PlayerTrackSelectionKt", "resolveSubtitleAutoSelectionPlan"),
     ("com/nuvio/app/features/streams/StreamBehaviorHints", "bingeGroup"),
     ("com/nuvio/app/features/streams/StreamFetchSupportKt", "toStreamItem"),
     ("com/nuvio/app/features/streams/StreamItem", "behaviorHints"),
     ("com/nuvio/app/features/streams/StreamParser", "parse"),
+    ("com/nuvio/app/features/streams/StreamsRepository", "load"),
+    ("com/nuvio/app/features/streams/StreamsScreenKt", "StreamList"),
 ];
 /// The class that TrackingTransformer.java changes, and the ones that Watching.java reads.
 const TRACKING: &[(&str, &str)] = &[
@@ -215,10 +216,11 @@ const NEEDS: &[Need] = &[
     Need {
         name: "streams",
         vital: false,
-        expects: "the defaults of three playback settings, the functions that make a stream out of what an addon or a plugin says, the play button of a details page, \
-            the cards of Continue watching, and the player's search for the streams of an episode, to open videos with the last stream and to search ahead",
-        ours: "agent/src/study/agent/StreamsTransformer.java, Streams.java, agent/streams/Ahead.kt",
-        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/ (StreamDestination.kt, features/streams/, features/player/PlayerSettingsRepository.kt, PlayerStreamsRepository.kt)",
+        expects: "the list of streams with its place for the stream of a watch party, the search that fills it, the functions that make a stream out of what an addon \
+            or a plugin says, the play button of a details page, the cards of Continue watching, the player's search for the streams of an episode, and its choice of a \
+            subtitle, to show the last stream on top, to search ahead and to turn on a subtitle in the language that is learned",
+        ours: "agent/src/study/agent/StreamsTransformer.java, Streams.java, agent/streams/, mobile/kotlin/common/StudyLast.kt, android/tv/kotlin/StudyChoice.kt",
+        theirs: "composeApp/src/commonMain/kotlin/com/nuvio/app/features/ (streams/StreamsScreen.kt, StreamsRepository.kt, player/PlayerScreenRuntimeTrackActions.kt, PlayerTrackSelection.kt, PlayerStreamsRepository.kt)",
     },
     Need {
         name: "tracking",

@@ -385,7 +385,16 @@ impl Describe<'_> {
 
     fn subtitles(&self) -> Page {
         let c = &self.facts.config.subtitle;
+        let name = self.facts.config.search.language.name();
         Page::new("subtitles", "Subtitles", "What happens with the text of both subtitles", "subtitles")
+            .group(
+                "choice",
+                "Choice",
+                vec![
+                    self.choice("subtitle.choose", "Turn one on by itself", &[("original", "With original audio"), ("always", "Always"), ("never", "Never")])
+                        .note(format!("The first one in {name}, for videos that were made in {name} or for all. With Never you choose one yourself.")),
+                ],
+            )
             .group(
                 "drawing",
                 "Drawing",
@@ -880,6 +889,7 @@ impl Describe<'_> {
                         .note("Keeps Nuvio's title screen from covering the subtitles while the video is paused."),
                     self.switch("player.button", "Button for words").note("In Nuvio's control bar, with the second subtitle and the line list."),
                     self.switch("player.settings-button", "Button for these settings").note("Next to it."),
+                    self.switch("player.picture-button", "Button for text in the picture").note("Mark a place in the video, and the text there can be looked up."),
                 ],
             )
             .group(
@@ -891,8 +901,8 @@ impl Describe<'_> {
                 ],
             )
             .note(
-                "A video opens with the stream you chose last, and the next episode with one of the same kind. \
-                 Reuse Last Link and Reuse Binge Group in Nuvio's playback settings turn that off.",
+                "The stream you used last is on top of the list, also for the next episode. \
+                 With Reuse Last Link and Reuse Binge Group in Nuvio's playback settings, a video opens with it at once.",
             )
             .group(
                 "mpv",
@@ -917,12 +927,12 @@ impl Describe<'_> {
                 "ocr",
                 "Text in the picture",
                 vec![
-                    self.formed(Kind::Text, Form::Command, "ocr.command", "ocr.command", "Program")
+                    self.formed(Kind::Text, Form::Command, "ocr.command", "ocr.command", "Another program")
                         .code()
-                        .placeholder("manga-ocr-cli")
-                        .note("Reads the text in a part of the picture. It gets the path of an image as its last argument and prints the text."),
+                        .note("In place of the one that is built in. It gets the path of an image as its last argument and prints the text."),
                 ],
             )
+            .note(&format!("{} reads it, which is downloaded when you use it for the first time.", crate::ocr::reader(self.facts.config.search.language).0))
     }
 
     /// Whose account it is, or why a service does not accept the key.

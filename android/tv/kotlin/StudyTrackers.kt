@@ -47,6 +47,14 @@ internal object StudyAccounts {
         kept(context).edit().putBoolean("learns", now).apply()
     }
 
+    fun choose(context: Context, language: String, choose: String) = kept(context).edit().putString("language", language).putString("choose", choose).apply()
+
+    /** What a subtitle is chosen by, see StudyChoice.kt. */
+    fun subtitles(context: Context, nuvios: List<String>, original: String?) =
+        studySubtitles(nuvios, original, kept(context).getString("language", "").orEmpty(), kept(context).getString("choose", "").orEmpty())
+
+    fun wants(context: Context, targets: List<String>) = studyWants(targets, kept(context).getString("language", "").orEmpty())
+
     /** The page leaves out whose account it is until it has asked. */
     fun hear(context: Context, said: JSONObject) {
         read(context)

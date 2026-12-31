@@ -175,6 +175,8 @@
     state: () => ((told = ""), state()),
   };
   setInterval(state, 250);
+  // What a finger or a key has done is known at once.
+  for (const kind of ["click", "keyup"]) addEventListener(kind, () => setTimeout(state));
   // The study tools are in the scripts after this one, and take a moment to find the player. Kotlin asks for them as
   // soon as it hears this.
   const wait = setInterval(() => {

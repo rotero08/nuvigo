@@ -99,13 +99,16 @@ internal fun LazyListScope.studyTrackers(isTablet: Boolean) = item {
 
 /** "Study tools" on the first page of Nuvio's settings. */
 @Composable
-internal fun StudySettingsRow(isTablet: Boolean) = SettingsNavigationRow(
-    title = "Study tools",
-    description = "Look up the words of subtitles, dictionaries, tracking",
-    icon = Icons.Rounded.Translate,
-    isTablet = isTablet,
-    onClick = { StudyWindow.open("main") },
-)
+internal fun StudySettingsRow(isTablet: Boolean) {
+    StudyWindow.Door()
+    SettingsNavigationRow(
+        title = "Study tools",
+        description = "Look up the words of subtitles, dictionaries, tracking",
+        icon = Icons.Rounded.Translate,
+        isTablet = isTablet,
+        onClick = { StudyWindow.open("main") },
+    )
+}
 
 internal val AniListLogo: ImageVector by lazy {
     ImageVector.Builder("AniList", 24.dp, 24.dp, 24f, 24f)

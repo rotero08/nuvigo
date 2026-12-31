@@ -78,9 +78,10 @@
 
 .conjugation { margin-top: 3px; font-size: var(--conjugation-size); color: var(--muted); }
 /* All labels have the same height, whatever is in them, and in each the name is quieter than what it says. */
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 7px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
+.chips + .chips { margin-top: 8px; }
 .chip {
-  display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: var(--tag-size); line-height: 1.55;
+  display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: var(--tag-size); line-height: 1.55;
   color: var(--tag); background: color-mix(in srgb, currentColor 13%, transparent);
 }
 .chip b { font-weight: 600; }
@@ -98,7 +99,7 @@
 .accent .nasal::after { content: "゜"; position: absolute; right: -.45em; top: -.1em; font-size: .7em; }
 .accent i { margin-left: .15em; font-style: normal; font-weight: 400; opacity: .8; }
 
-.definition { margin-top: 9px; }
+.definition { margin-top: 12px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 22px; }
 .head input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .head .number { color: var(--muted); font-size: 13px; }

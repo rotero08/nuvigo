@@ -1,23 +1,23 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 16:49:14 -0500
-Subject: [PATCH 08/11] The home of the last time at every start
+Subject: [PATCH 08/13] The home of the last time at every start
 
 Nuvio keeps the rows of its home, to show them until its addons answer. On a real TV they were hardly ever seen: only when they were less than 12 hours old, when they were read within half a second in which the TV also draws, and when no addon was faster. Then they were gone again as soon as the first six rows had come, and one that did not come at all became an empty one. They were also only written after the very last row, which takes a minute with many addons.
 
 Now they come a few at a time, as soon as they are read, and each one stays until its addon has said something new.
 ---
- js/data/local/homeCatalogSnapshotStore.js     |  8 +-
+ js/data/local/homeCatalogSnapshotStore.js     |  5 +-
  .../local/homeCatalogSnapshotStore.test.mjs   |  4 +-
  .../home/homeScreenMethods-21-load-data.js    | 95 +++++++++++--------
- .../home/homeSnapshotLoadMerge.test.mjs       | 52 ++++++++--
- 4 files changed, 107 insertions(+), 52 deletions(-)
+ .../home/homeSnapshotLoadMerge.test.mjs       | 51 ++++++++--
+ 4 files changed, 103 insertions(+), 52 deletions(-)
 
 diff --git a/js/data/local/homeCatalogSnapshotStore.js b/js/data/local/homeCatalogSnapshotStore.js
-index a976103..aa82a0b 100644
+index 828de247..72116716 100644
 --- a/js/data/local/homeCatalogSnapshotStore.js
 +++ b/js/data/local/homeCatalogSnapshotStore.js
-@@ -11,13 +11,17 @@ const STORE_NAME = "snapshots";
+@@ -12,8 +12,9 @@ const STORE_NAME = "snapshots";
  // it stores are normalized differently; old records are ignored and deleted on
  // read instead of being interpreted as the new shape.
  const SNAPSHOT_VERSION = 3;
@@ -29,16 +29,8 @@ index a976103..aa82a0b 100644
  const MAX_ITEMS_PER_ROW = 60;
  const MAX_RECORDS = 8;
  
- let databasePromise = null;
- 
-+// While Home starts, a TV hardly gets to anything else. By then it is open.
-+void openDatabase();
-+
- function canUseIndexedDb() {
-   return typeof globalThis.indexedDB !== "undefined";
- }
 diff --git a/js/data/local/homeCatalogSnapshotStore.test.mjs b/js/data/local/homeCatalogSnapshotStore.test.mjs
-index f5d2831..83899cf 100644
+index 88b8e85d..7409b3f9 100644
 --- a/js/data/local/homeCatalogSnapshotStore.test.mjs
 +++ b/js/data/local/homeCatalogSnapshotStore.test.mjs
 @@ -149,7 +149,7 @@ test("snapshot freshness rejects another version, missing rows and expired recor
@@ -60,7 +52,7 @@ index f5d2831..83899cf 100644
      assert.equal(await HomeCatalogSnapshotStore.read({ key }), null);
  
 diff --git a/js/ui/screens/home/homeScreenMethods-21-load-data.js b/js/ui/screens/home/homeScreenMethods-21-load-data.js
-index 68d2ce2..e6596ec 100644
+index c19859dc..13a03519 100644
 --- a/js/ui/screens/home/homeScreenMethods-21-load-data.js
 +++ b/js/ui/screens/home/homeScreenMethods-21-load-data.js
 @@ -1,26 +1,16 @@
@@ -97,7 +89,7 @@ index 68d2ce2..e6596ec 100644
  }
  
  function persistHomeCatalogSnapshot(screen, token, { force = false } = {}) {
-@@ -68,6 +58,44 @@ export function createHomeScreenMethods21() {
+@@ -67,6 +57,44 @@ export function createHomeScreenMethods21() {
      buildHeroIdentity
    } = internals;
  
@@ -122,7 +114,7 @@ index 68d2ce2..e6596ec 100644
 +        rowsByKey.set(row.homeCatalogKey, present ? { ...row, retryPending: true } : row);
 +      });
 +      screen.rows = screen.sortAndFilterRows(Array.from(rowsByKey.values()), screen.collections);
-+      screen.heroCandidates = uniqueById(screen.collectHeroCandidates(screen.rows));
++      screen.refreshHeroCandidates();
 +      screen.loadedProfileId = String(ProfileManager.getActiveProfileId() || "");
 +      screen.hasLoadedOnce = true;
 +      if (screen.isInitialHomeLoading) {
@@ -142,7 +134,7 @@ index 68d2ce2..e6596ec 100644
    return {
      async loadData({ background = false, preserveReturnState = false, refreshManifests = true } = {}) {
        const loadStart = HOME_PERF_DEBUG ? homePerfNow() : 0;
-@@ -275,27 +303,7 @@ export function createHomeScreenMethods21() {
+@@ -269,27 +297,7 @@ export function createHomeScreenMethods21() {
            this.maybeStartPendingHomeBackgroundRefresh();
          }
        });
@@ -159,7 +151,7 @@ index 68d2ce2..e6596ec 100644
 -        if (cachedRows?.length && token === this.homeLoadToken && Router.getCurrent() === "home" && !this.hasLoadedOnce) {
 -          this.loadedProfileId = String(ProfileManager.getActiveProfileId() || "");
 -          this.rows = this.sortAndFilterRows(cachedRows, this.collections);
--          this.heroCandidates = uniqueById(this.collectHeroCandidates(this.rows));
+-          this.refreshHeroCandidates();
 -          this.heroItem = this.pickInitialHero();
 -          this.releaseInitialHomeLoading();
 -          this.hasLoadedOnce = true;
@@ -171,7 +163,7 @@ index 68d2ce2..e6596ec 100644
        // Start the visible rows first. Overlap one deferred batch only on a
        // foreground load where the runtime can afford the extra requests.
        // Keep the actual promises: the repository caches completed results only,
-@@ -340,10 +348,10 @@ export function createHomeScreenMethods21() {
+@@ -334,10 +342,10 @@ export function createHomeScreenMethods21() {
          uniqueCatalogDescriptors.map((catalog) => buildCatalogOrderKey(catalog.addonId, catalog.type, catalog.catalogId))
        );
        const nextInitialRows = mergeRefreshedHomeRows(this.rows, initialRows, configuredCatalogKeys, {
@@ -184,7 +176,7 @@ index 68d2ce2..e6596ec 100644
        if (preserveContinueWatching) {
          this.continueWatchingLoading = false;
        } else if (
-@@ -415,6 +423,9 @@ export function createHomeScreenMethods21() {
+@@ -409,6 +417,9 @@ export function createHomeScreenMethods21() {
        });
  
        if (deferredDescriptors.length) {
@@ -194,31 +186,30 @@ index 68d2ce2..e6596ec 100644
          this.fetchCatalogRows(deferredDescriptors, {
            allowLoading: true,
            prefetchedResults,
-@@ -434,6 +445,10 @@ export function createHomeScreenMethods21() {
-             }
-             void this.refreshWatchedTitleState({ token });
-             this.requestBackgroundRender();
-+            if (!snapshotComplete && this.rows.length >= MAX_ROWS) {
-+              snapshotComplete = true;
-+              void snapshotShown.then(() => persistHomeCatalogSnapshot(this, token, { force: true }));
-+            }
+@@ -429,6 +440,10 @@ export function createHomeScreenMethods21() {
+               this.refreshHeroCandidates();
+               void this.refreshWatchedTitleState({ token });
+               this.requestBackgroundRender();
++              if (!snapshotComplete && this.rows.length >= MAX_ROWS) {
++                snapshotComplete = true;
++                void snapshotShown.then(() => persistHomeCatalogSnapshot(this, token, { force: true }));
++              }
+             });
            }
          })
-           .then((extraRows) => {
 diff --git a/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs b/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs
-index cc3b438..4b5a09e 100644
+index 919eb920..baaab519 100644
 --- a/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs
 +++ b/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs
-@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
- import test from "node:test";
- import { mergeRefreshedHomeRows } from "./homeRowMerge.js";
+@@ -5,6 +5,7 @@ import { mergeRefreshedHomeRows } from "./homeRowMerge.js";
  
+ globalThis.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
+ const { createHomeRowCompletionMethods } = await import("./homeRowCompletion.js");
 +globalThis.requestAnimationFrame = (callback) => setImmediate(callback);
-+
+ 
  const loadDataSource = (
    await readFile(new URL("./homeScreenMethods-21-load-data.js", import.meta.url), "utf8")
- )
-@@ -17,6 +19,14 @@ function deferred() {
+@@ -20,6 +21,14 @@ function deferred() {
    return { promise, resolve };
  }
  
@@ -233,7 +224,7 @@ index cc3b438..4b5a09e 100644
  function makeCatalog(index) {
    return {
      id: `cat-${index}`,
-@@ -132,6 +142,7 @@ function createHarness({ catalogCount, initialCount = 4, extraSavedRows = [] })
+@@ -134,6 +143,7 @@ function createHarness({ catalogCount, initialCount = 4, extraSavedRows = [] })
      "catalogRequiredExtraDefaults",
      "startHomeContinueWatchingLoad",
      "HomeCatalogSnapshotStore",
@@ -241,7 +232,7 @@ index cc3b438..4b5a09e 100644
      "buildHomeCatalogSnapshotKey",
      `${loadDataSource}\nreturn createHomeScreenMethods21();`
    )(
-@@ -139,6 +150,7 @@ function createHarness({ catalogCount, initialCount = 4, extraSavedRows = [] })
+@@ -141,6 +151,7 @@ function createHarness({ catalogCount, initialCount = 4, extraSavedRows = [] })
      () => ({}),
      () => {},
      HomeCatalogSnapshotStore,
@@ -249,7 +240,7 @@ index cc3b438..4b5a09e 100644
      () => "profile-1:key"
    );
  
-@@ -207,8 +219,8 @@ for (const catalogCount of [8, 24]) {
+@@ -211,8 +222,8 @@ for (const catalogCount of [8, 24]) {
      const loadPromise = harness.screen.loadData({ background: false });
  
      harness.snapshotRead.resolve(harness.savedRows);
@@ -260,7 +251,7 @@ index cc3b438..4b5a09e 100644
  
      harness.initialGate.resolve();
      await loadPromise;
-@@ -227,6 +239,9 @@ for (const catalogCount of [8, 24]) {
+@@ -231,6 +242,9 @@ for (const catalogCount of [8, 24]) {
        harness.rowCountsAfterSnapshot.every((count) => count === catalogCount),
        true
      );
@@ -270,7 +261,7 @@ index cc3b438..4b5a09e 100644
      assert.equal(harness.snapshotWrites[0].length, catalogCount);
  
      harness.deferredGate.resolve();
-@@ -249,8 +264,7 @@ test("cold launch drops saved rows whose catalogs are no longer configured", asy
+@@ -253,8 +267,7 @@ test("cold launch drops saved rows whose catalogs are no longer configured", asy
    const loadPromise = harness.screen.loadData({ background: false });
  
    harness.snapshotRead.resolve(harness.savedRows);
@@ -280,7 +271,7 @@ index cc3b438..4b5a09e 100644
  
    harness.initialGate.resolve();
    await loadPromise;
-@@ -265,7 +279,7 @@ test("cold launch drops saved rows whose catalogs are no longer configured", asy
+@@ -269,7 +282,7 @@ test("cold launch drops saved rows whose catalogs are no longer configured", asy
    await new Promise((resolve) => setImmediate(resolve));
  });
  
@@ -289,7 +280,7 @@ index cc3b438..4b5a09e 100644
    const harness = createHarness({ catalogCount: 8, initialCount: 4 });
    const loadPromise = harness.screen.loadData({ background: false });
  
-@@ -278,10 +292,32 @@ test("cold launch ignores a late snapshot after network rows have painted", asyn
+@@ -282,10 +295,32 @@ test("cold launch ignores a late snapshot after network rows have painted", asyn
    );
  
    harness.snapshotRead.resolve(harness.savedRows);

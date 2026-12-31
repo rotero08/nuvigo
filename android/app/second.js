@@ -115,6 +115,9 @@
   /** The language of the first subtitle, "off" when it is switched off, or nothing before there are any. */
   now.main = () => (main() ? main().language : all.length ? "off" : undefined);
   study.preferSubtitles = (before, now) => globalThis.NuvigoApp?.tell("language", JSON.stringify({ before, now }));
+  /** Nuvio chooses the subtitle by this, also before the page is there the next time. */
+  study.tellChoice = () => globalThis.NuvigoApp?.tell("choice", JSON.stringify({ language: study.settings.language, choose: study.settings.choose }));
+  study.tellChoice();
   now.hasVideo = () => all.length > 0;
   now.setDelay = (ms) => {
     now.delay = Math.min(MOST, Math.max(-MOST, Math.round(ms) || 0));

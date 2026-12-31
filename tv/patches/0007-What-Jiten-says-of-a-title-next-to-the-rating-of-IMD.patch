@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 16:07:10 -0500
-Subject: [PATCH 07/11] What Jiten says of a title next to the rating of IMDb
+Subject: [PATCH 07/13] What Jiten says of a title next to the rating of IMDb
 
 The study tools have it for the large title of the home, a poster with the focus, the page of a title, and below posters.
 It is apart from the year, because Nuvio saves that with a title, in the library and in the account.
@@ -19,7 +19,7 @@ It is apart from the year, because Nuvio saves that with a title, in the library
  10 files changed, 31 insertions(+), 14 deletions(-)
 
 diff --git a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
-index be84b6a..b60b63d 100644
+index be84b6ae..b60b63d7 100644
 --- a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
 +++ b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
 @@ -270,7 +270,7 @@ export function createCatalogSeeAllScreenMethods02() {
@@ -32,10 +32,10 @@ index be84b6a..b60b63d 100644
                  }
                </article>
 diff --git a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
-index c329da3..db1c05a 100644
+index 5a1b49ba..ece201ac 100644
 --- a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
 +++ b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
-@@ -97,7 +97,7 @@ export function createFolderDetailScreenMethods03() {
+@@ -99,7 +99,7 @@ export function createFolderDetailScreenMethods03() {
              ${renderTitleStatusBadge(item, this.watchedTitleIds)}
            </div>
            <div class="seeall-card-title" dir="auto">${escapeHtml(item.name || "Untitled")}</div>
@@ -45,10 +45,10 @@ index c329da3..db1c05a 100644
        `;
      },
 diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
-index 3711d64..dc508b6 100644
+index a95a00e0..137a3e05 100644
 --- a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
 +++ b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
-@@ -332,7 +332,8 @@ export function createMetaDetailsScreenMethods07() {
+@@ -336,7 +336,8 @@ export function createMetaDetailsScreenMethods07() {
          yearText ? `<span>${escapeHtml(yearText)}</span>` : "",
          imdbText && showStandardDetailRatings(LayoutPreferences.get().homeImdbRatingsVisibility, hasExternalRatings)
            ? renderImdbBadge(imdbText)
@@ -59,7 +59,7 @@ index 3711d64..dc508b6 100644
        const secondaryParts = [];
        if (ageRating && status) {
 diff --git a/js/ui/screens/home/classicExpandedPosterCopy.js b/js/ui/screens/home/classicExpandedPosterCopy.js
-index af8b349..4fe1abd 100644
+index af8b3490..4fe1abd1 100644
 --- a/js/ui/screens/home/classicExpandedPosterCopy.js
 +++ b/js/ui/screens/home/classicExpandedPosterCopy.js
 @@ -37,6 +37,7 @@ export function buildClassicExpandedPosterCopy(item = {}, { showImdbRatings = tr
@@ -81,7 +81,7 @@ index af8b349..4fe1abd 100644
          ${description ? `<p class="home-poster-expanded-description" dir="auto">${escapeHtml(description)}</p>` : ""}
        </div>
 diff --git a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
-index 4f392b3..69f8d3b 100644
+index f82f8000..830b2317 100644
 --- a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
 +++ b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
 @@ -87,6 +87,9 @@ export function buildHeroDisplayModel(hero, layoutMode, layoutPrefs = null) {
@@ -125,7 +125,7 @@ index 4f392b3..69f8d3b 100644
  }
  
 diff --git a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
-index 592e5e2..42c9945 100644
+index 553d5b23..5ca248e1 100644
 --- a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
 +++ b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
 @@ -126,7 +126,8 @@ export function createPosterCardMarkup(
@@ -138,7 +138,7 @@ index 592e5e2..42c9945 100644
    // Android's "always backdrop with logo" ignores supplied landscape artwork and
    // draws the backdrop with the clearlogo/title overlay instead.
    const ignoreLandscapePoster = (layoutMode === "modern" || preferLandscapePoster) && Boolean(cardSettings.alwaysShowLandscapeClearlogo);
-@@ -273,7 +274,7 @@ export function createPosterCardMarkup(
+@@ -269,7 +270,7 @@ export function createPosterCardMarkup(
                  ? `<img class="home-poster-landscape-logo" ${buildLazyImageAttributes(normalized.logo, { defer: deferPosterImages })} alt="" />`
                  : `<div class="home-poster-landscape-title">${escapeHtml(normalized.name || "Untitled")}</div>`
              }
@@ -147,7 +147,7 @@ index 592e5e2..42c9945 100644
            </div>
          `
              : ""
-@@ -284,7 +285,7 @@ export function createPosterCardMarkup(
+@@ -280,7 +281,7 @@ export function createPosterCardMarkup(
            ? `
          <div class="home-poster-copy">
            <div class="home-poster-title" dir="auto">${escapeHtml(normalized.name || "Untitled")}</div>
@@ -157,10 +157,10 @@ index 592e5e2..42c9945 100644
        `
            : isLoading
 diff --git a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
-index 1c87f81..34a52d2 100644
+index 8845a998..b6d78632 100644
 --- a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
 +++ b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
-@@ -217,6 +217,10 @@ export function createHomeScreenMethods14() {
+@@ -223,6 +223,10 @@ export function createHomeScreenMethods14() {
          if (node.classList.contains("hero-description-autoscroll") || this.heroDescriptionAutoScrollFrame) {
            return;
          }
@@ -172,10 +172,10 @@ index 1c87f81..34a52d2 100644
          const storedText = node.dataset.fullText || "";
          const shouldRefresh = !storedText || (currentText && currentText !== storedText && !currentText.trim().endsWith("..."));
 diff --git a/js/ui/screens/home/modernHomeLayout.js b/js/ui/screens/home/modernHomeLayout.js
-index 67ddd5c..7f7d922 100644
+index d8a888b0..f5704c0a 100644
 --- a/js/ui/screens/home/modernHomeLayout.js
 +++ b/js/ui/screens/home/modernHomeLayout.js
-@@ -311,7 +311,8 @@ function renderModernHeroMarkup({
+@@ -366,7 +366,8 @@ function renderModernHeroMarkup({
        </span>
      `
      : "";
@@ -185,7 +185,7 @@ index 67ddd5c..7f7d922 100644
    const secondaryParts = [];
    if (display.secondaryHighlightText) {
      secondaryParts.push(
-@@ -365,7 +366,7 @@ function renderModernHeroMarkup({
+@@ -421,7 +422,7 @@ function renderModernHeroMarkup({
              </div>
              ${primaryLeft && hasPrimaryRight ? '<span class="home-hero-dot"></span>' : ""}
              <div class="home-modern-hero-meta-group home-modern-hero-meta-group-trailing">
@@ -195,7 +195,7 @@ index 67ddd5c..7f7d922 100644
            </div>
            <div class="home-modern-hero-secondary${display.secondaryHighlightText || display.badges.length || display.showImdbSecondary || display.languageText || display.mdbListMarkup ? "" : " is-empty"}">
 diff --git a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
-index e2f95e2..bce2a2c 100644
+index e2f95e25..bce2a2c3 100644
 --- a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
 +++ b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
 @@ -390,7 +390,7 @@ export function createDiscoverScreenMethods01() {
@@ -208,7 +208,7 @@ index e2f95e2..bce2a2c 100644
                   `;
              })
 diff --git a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
-index b7ebf86..a3f50c1 100644
+index b7ebf861..a3f50c12 100644
 --- a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
 +++ b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
 @@ -373,7 +373,7 @@ export function createSearchScreenMethods02() {

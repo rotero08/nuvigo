@@ -39,13 +39,25 @@ Nuvigo is [Nuvio](https://github.com/NuvioMedia/NuvioDesktop) with a player for 
 
 ### Looks words up
 
-Rest the pointer on a subtitle to see the word under it, in any form: *went* finds *go*, *ging … aus* finds *ausgehen*, and 食べられなかった finds 食べる. For Japanese there are pitch accents and kanji, too. It reads [Yomitan](https://yomitan.wiki) dictionaries, looks up words inside definitions, plays recordings of them, and can read text in the picture with an OCR program of your choice.
+Rest the pointer on a subtitle to see the word under it, in any form: *went* finds *go*, *ging … aus* finds *ausgehen*, and 食べられなかった finds 食べる. For Japanese there are pitch accents and kanji, too. It reads [Yomitan](https://yomitan.wiki) dictionaries, looks up words inside definitions, and plays recordings of them.
 
 <p>
   <img src=".github/assets/de.jpg" width="32%" alt="A German subtitle. The popup for vergossen leads to vergießen">
   <img src=".github/assets/fr.jpg" width="32%" alt="A French subtitle. The popup for souvienne leads to souvenir, to remember">
   <img src=".github/assets/zh.jpg" width="32%" alt="A Chinese subtitle. The popup shows 寻找 with its pinyin and meaning">
 </p>
+
+### Reads text in the picture (computers only)
+
+For subtitles that are part of the video, and for signs and letters. Press `Ctrl+O` or the button in the player, mark the place, and the text opens in the popup, where every word can be looked up. This is in the versions for Windows, macOS and Linux, and not in those for TVs and phones.
+
+| Language you learn | Read by |
+| --- | --- |
+| Japanese, in rows and in columns | [MeikiOCR](https://github.com/rtr46/meikiocr) |
+| Chinese, simplified and traditional | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) (PP-OCRv6) |
+| English, French, German, Spanish | PaddleOCR (PP-OCRv6) |
+
+It reads these six languages and no others. Both are small and run on your computer, without a graphics card and without sending anything away. The one for your language is downloaded when you use it for the first time, 46 MB for Japanese and 31 MB for the others.
 
 ### Makes Anki cards
 
@@ -59,7 +71,7 @@ The second one appears when you point at its place, or always, or when paused. B
 
 ### Remembers your stream
 
-A video opens with the stream you chose last, and the next episode with one of the same kind. Streams are looked for as soon as you open a film or series, so the list is mostly there before you ask for it.
+The stream you used last is on top of the list, for the same video and for the next episode, so one more click goes on. Streams are looked for as soon as you open a film or series, so the list is mostly there before you ask for it.
 
 ### Logs to NihongoTracker and AniList
 
@@ -233,6 +245,7 @@ agent/build.sh && cargo build --release
 - JMdict and KANJIDIC are from the [Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html), packaged by [jmdict-yomitan](https://github.com/yomidevs/jmdict-yomitan).
 - The free dictionaries for the other languages are from [Wiktionary](https://www.wiktionary.org), packaged by [wiktionary-to-yomitan](https://github.com/yomidevs/wiktionary-to-yomitan), and for Chinese from [CC-CEDICT](https://cc-cedict.org), packaged by [cc-cedict-yomitan](https://github.com/MarvNC/cc-cedict-yomitan). Both are [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
 - Recordings of words come from [Tofugu's collection for WaniKani](https://github.com/tofugu/japanese-vocabulary-pronunciation-audio) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), the volunteers of [Wikimedia Commons](https://commons.wikimedia.org), and JapanesePod101.
+- Text in the picture is read by [MeikiOCR](https://github.com/rtr46/meikiocr) by rtr46 and by [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) by PaddlePaddle (both Apache-2.0, the networks of MeikiOCR LGPL-3.0), with [RTen](https://github.com/robertknight/rten).
 - What Nuvigo says about the Japanese of a title comes from [Jiten](https://jiten.moe) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). [arm](https://github.com/BeeeQueue/arm-server) knows which numbers an anime has on other sites. The large pictures of recommended titles are the ones that Stremio shows, from metahub.space.
 - The pictures and the video show [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 

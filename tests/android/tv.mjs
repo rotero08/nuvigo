@@ -2,6 +2,7 @@
 // It needs the test build (android/build.py tv FOLDER --check) installed, `adb`, `ffmpeg`, and the internet for JMdict.
 //
 //     node tests/android/tv.mjs [srt] [ass]
+//     node tests/android/tv.mjs new             only the settings right after it was installed
 //     node tests/android/tv.mjs tracking        only Nuvio's page for tracking
 //     node tests/android/tv.mjs home            only Nuvio's home with recommendations and stats
 import { addon } from "../tv/addon.mjs";
@@ -92,6 +93,40 @@ async function see(what, test, seconds = 20) {
     } catch {} // it cannot look while something moves
   }
   ok(what, false, texts);
+}
+
+/** Somebody has just installed it: no language is learned yet, and "Study tools" is where that begins. */
+async function fresh() {
+  adb("shell", "pm", "clear", APP);
+  adb("shell", "am", "start", "-W", "-n", ENTRY, "--es", "url", "settings");
+  await see("new: Nuvio's settings have Study tools", (texts) => texts.includes("Study tools"), 40);
+  await sleep(1000);
+  press("DPAD_CENTER");
+  await connectTo(APP);
+  const text = "document.querySelector('.nuvigo-panel')?.innerText ?? ''", chosen = "NuvigoTV.settings.language";
+  await until(`/Language you learn[^]*None[^]*Tracking/.test(${text})`, 20, "the page after OK");
+  ok("new: OK opens a page that asks for a language, and has the tracking", true);
+  picture("new-settings");
+  press("DPAD_DOWN");
+  await sleep(300);
+  press("DPAD_CENTER");
+  await until(`/AniList/.test(${text}) && !/Language you learn/.test(${text})`, 8, "the tracking after Down and OK");
+  picture("new-tracking");
+  press("BACK");
+  await until(`/Language you learn/.test(${text})`, 8, "the page after Back");
+  press("DPAD_UP");
+  await sleep(300);
+  press("DPAD_CENTER");
+  await sleep(700);
+  picture("new-languages");
+  press("DPAD_DOWN");
+  await sleep(300);
+  press("DPAD_CENTER");
+  await until(`${chosen} !== "none"`, 8, "a language after OK");
+  await until(`/Dictionaries/.test(${text})`, 8, "all the rest");
+  ok("new: the remote chooses a language, and then there is all the rest", true);
+  picture("new-language");
+  adb("shell", "pm", "clear", APP); // the rest begins with a new one, too
 }
 
 /** Nuvio's own page for tracking: AniList is one of its services, and the trackers of the study tools are below. */
@@ -351,10 +386,11 @@ async function player() {
 }
 
 try {
-  const only = ["tracking", "home"].includes(parts[0]) ? parts[0] : "";
+  const only = ["new", "tracking", "home"].includes(parts[0]) ? parts[0] : "";
+  if (!only || only === "new") await fresh();
   if (!only) await player();
-  if (only !== "home") await tracking();
-  if (only !== "tracking") await home();
+  if (!only || only === "tracking") await tracking();
+  if (!only || only === "home") await home();
 } catch (error) {
   ok("it runs to the end", false, error.message);
   try {

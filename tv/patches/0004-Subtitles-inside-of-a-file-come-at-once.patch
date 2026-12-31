@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 20:19:33 -0500
-Subject: [PATCH 04/11] Subtitles inside of a file come at once
+Subject: [PATCH 04/13] Subtitles inside of a file come at once
 
 The reader went through the forwarding address of the addon for every line,
 opened a connection each time and read 64 KB for a line, 120 seconds of the
@@ -10,16 +10,16 @@ reads what is needed, and learns the index while the video opens.
 ---
  .../localMediaEmbeddedSubtitleRepository.js   |  25 ++
  ...se-current-engine-fs-stream-best-effort.js |   2 +
- ...ad-web-os-embedded-text-subtitle-window.js |  86 ++++--
+ ...ad-web-os-embedded-text-subtitle-window.js |  89 ++++--
  scripts/test-embedded-text-requests.mjs       | 254 ++++++++++++++++++
  scripts/test-tizen-bitmap-subtitle.mjs        |   2 +-
  .../test-tizen-embedded-subtitle-fallback.mjs | 103 ++++++-
  services/webos/src/bitmapSubtitles.js         | 190 ++++++++++---
- 7 files changed, 595 insertions(+), 67 deletions(-)
+ 7 files changed, 598 insertions(+), 67 deletions(-)
  create mode 100644 scripts/test-embedded-text-requests.mjs
 
 diff --git a/js/data/repository/localMediaEmbeddedSubtitleRepository.js b/js/data/repository/localMediaEmbeddedSubtitleRepository.js
-index 8d8569f..5cd1243 100644
+index 0d0e86cd..3d70d9c4 100644
 --- a/js/data/repository/localMediaEmbeddedSubtitleRepository.js
 +++ b/js/data/repository/localMediaEmbeddedSubtitleRepository.js
 @@ -209,6 +209,31 @@ async function requestTizenEmbeddedTextWindow({ url, trackOrdinal, startSeconds,
@@ -55,7 +55,7 @@ index 8d8569f..5cd1243 100644
      const targetUrl = String(url || "").trim();
      const targetTrack = Math.trunc(Number(trackNumber));
 diff --git a/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js b/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
-index a59c5af..1f94695 100644
+index a59c5af7..1f946950 100644
 --- a/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
 +++ b/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
 @@ -7,6 +7,7 @@ export function createPlayerScreenMethods11() {
@@ -75,7 +75,7 @@ index a59c5af..1f94695 100644
      shouldUseEmbeddedSubtitleTracks() {
        if (!this.canDiscoverEmbeddedSubtitleTracks() || this.embeddedSubtitleTracks.length <= 0) {
 diff --git a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
-index 5a3b651..985d929 100644
+index 0a678c00..80080ecd 100644
 --- a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
 +++ b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
 @@ -37,6 +37,20 @@ export function shouldPreserveWebOsEmbeddedHtmlSubtitleRenderer({
@@ -147,7 +147,7 @@ index 5a3b651..985d929 100644
          const assBody = String(windowData.assBody || "");
          // Select the renderer from stable track metadata. The advanced-tag flag
          // is local to this extraction window and can otherwise switch from the
-@@ -254,6 +280,8 @@ export function createPlayerScreenMethods44() {
+@@ -256,6 +282,8 @@ export function createPlayerScreenMethods44() {
            const isTizenAssFallback = isTizenAssEmbeddedSubtitleTrack(track);
            const isTizenFallbackTrack = Environment.isTizen() && (isTizenEmbeddedTextSubtitleFallbackTrack(track) || isTizenAssFallback);
            const isTizenSubRipFallback = isTizenFallbackTrack && isTizenSubRipEmbeddedSubtitleTrack(track);
@@ -156,7 +156,7 @@ index 5a3b651..985d929 100644
            const hasExistingRenderer =
              !windowRequestCompleted && (this.webOsEmbeddedTextSubtitleUsingAss || this.webOsEmbeddedTextSubtitleUsingHtml);
            if (TOO_LARGE_WINDOW_CODES.includes(error?.code)) {
-@@ -261,7 +289,8 @@ export function createPlayerScreenMethods44() {
+@@ -263,7 +291,8 @@ export function createPlayerScreenMethods44() {
              // soon as it starts, and the current cues stay until they end.
              this.webOsEmbeddedTextSubtitleWindowStart = startSeconds;
              this.webOsEmbeddedTextSubtitleWindowEnd =
@@ -166,15 +166,18 @@ index 5a3b651..985d929 100644
              if (hasExistingRenderer || isTizenAssFallback) {
                this.webOsEmbeddedTextSubtitleWindowFailureCount = 0;
                console.warn("Embedded text subtitle window skipped", { startSeconds, code: error.code });
-@@ -308,16 +337,21 @@ export function createPlayerScreenMethods44() {
+@@ -310,16 +339,24 @@ export function createPlayerScreenMethods44() {
              this.webOsEmbeddedTextSubtitleWindowFailureCount = tizenFailureCount;
            }
            const hadActiveHtmlWindow = this.webOsEmbeddedTextSubtitleUsingHtml;
--          const preferAvPlayHtmlCallbacks = isTizenSubRipFallback && !hadActiveHtmlWindow;
+-          const preferAvPlayHtmlCallbacks = isTizenSubRipFallback && !PlayerController.tizenMkvSession && !hadActiveHtmlWindow;
 +          // The player's own lines take over after the first failure, but they do not come for every file. So the first
 +          // window is asked for again before that is all there is.
 +          const preferAvPlayHtmlCallbacks =
-+            isTizenSubRipFallback && !hadActiveHtmlWindow && tizenFailureCount >= WEBOS_EMBEDDED_TEXT_SUBTITLE_MAX_TRANSIENT_FAILURES;
++            isTizenSubRipFallback &&
++              !PlayerController.tizenMkvSession &&
++              !hadActiveHtmlWindow &&
++              tizenFailureCount >= WEBOS_EMBEDDED_TEXT_SUBTITLE_MAX_TRANSIENT_FAILURES;
            const tizenFallbackExhausted =
              isTizenFallbackTrack &&
 +            !hasWorked &&
@@ -193,7 +196,7 @@ index 5a3b651..985d929 100644
            ) {
              this.webOsEmbeddedTextSubtitleFallbackUnavailable = true;
            }
-@@ -349,7 +383,7 @@ export function createPlayerScreenMethods44() {
+@@ -351,7 +388,7 @@ export function createPlayerScreenMethods44() {
              details: error?.details || null,
              error: error?.message || String(error || "")
            });
@@ -201,8 +204,8 @@ index 5a3b651..985d929 100644
 +          if (isTx3gSubtitleTrack(track) || (isTizenAssFallback && !hasWorked && !preserveExistingTizenRenderer)) {
              this.markEmbeddedTextSubtitleUnsupported(track);
            }
-           if (isTizenEmbeddedTextSubtitleFallbackTrack(track)) {
-@@ -360,7 +394,13 @@ export function createPlayerScreenMethods44() {
+           if (PlayerController.tizenMkvSession) {
+@@ -364,7 +401,13 @@ export function createPlayerScreenMethods44() {
              // that would draw nothing and stop the callbacks.
              const nativeTrackIndex = Number(this.selectedSubtitleTrackIndex);
              const renderMode = isTizenSubRipFallback || preserveExistingTizenRenderer ? "html" : "native";
@@ -217,7 +220,7 @@ index 5a3b651..985d929 100644
                PlayerController.setAvPlaySubtitleTrack(nativeTrackIndex, { renderMode });
              } else {
                PlayerController.applyAvPlaySubtitleRenderMode?.(renderMode);
-@@ -386,8 +426,24 @@ export function createPlayerScreenMethods44() {
+@@ -390,8 +433,24 @@ export function createPlayerScreenMethods44() {
        const approachingWindowEnd =
          this.webOsEmbeddedTextSubtitleWindowEnd > 0 &&
          subtitleTime >= this.webOsEmbeddedTextSubtitleWindowEnd - EMBEDDED_TEXT_SUBTITLE_PREFETCH_SECONDS;
@@ -245,7 +248,7 @@ index 5a3b651..985d929 100644
          }
 diff --git a/scripts/test-embedded-text-requests.mjs b/scripts/test-embedded-text-requests.mjs
 new file mode 100644
-index 0000000..986094d
+index 00000000..986094d6
 --- /dev/null
 +++ b/scripts/test-embedded-text-requests.mjs
 @@ -0,0 +1,254 @@
@@ -504,7 +507,7 @@ index 0000000..986094d
 +  });
 +});
 diff --git a/scripts/test-tizen-bitmap-subtitle.mjs b/scripts/test-tizen-bitmap-subtitle.mjs
-index 8bac459..2fe594a 100644
+index 8bac459c..2fe594a7 100644
 --- a/scripts/test-tizen-bitmap-subtitle.mjs
 +++ b/scripts/test-tizen-bitmap-subtitle.mjs
 @@ -353,7 +353,7 @@ test("Tizen keeps AVPlay subtitle callbacks armed when the extractor is unavaila
@@ -517,7 +520,7 @@ index 8bac459..2fe594a 100644
    } finally {
      localMediaEmbeddedSubtitleRepository.getWindow = previousGetWindow;
 diff --git a/scripts/test-tizen-embedded-subtitle-fallback.mjs b/scripts/test-tizen-embedded-subtitle-fallback.mjs
-index 365d7bb..90ae70b 100644
+index 365d7bbc..90ae70b2 100644
 --- a/scripts/test-tizen-embedded-subtitle-fallback.mjs
 +++ b/scripts/test-tizen-embedded-subtitle-fallback.mjs
 @@ -191,7 +191,7 @@ test("Tizen SubRip keeps the AVPlay callback overlay when the extractor is unava
@@ -700,7 +703,7 @@ index 365d7bb..90ae70b 100644
    const harness = await createHarness({
      isTizen: false,
 diff --git a/services/webos/src/bitmapSubtitles.js b/services/webos/src/bitmapSubtitles.js
-index e1653d7..58104b5 100644
+index ea960fe4..894c6bfe 100644
 --- a/services/webos/src/bitmapSubtitles.js
 +++ b/services/webos/src/bitmapSubtitles.js
 @@ -57,31 +57,42 @@ function parseUrl(input, base) {
@@ -817,7 +820,7 @@ index e1653d7..58104b5 100644
    return {
      "http:": new http.Agent(options),
      "https:": new https.Agent(options)
-@@ -296,7 +328,7 @@ function createRangeRequestContext() {
+@@ -299,7 +331,7 @@ function createRangeRequestContext(sharedAgents) {
    };
  }
  
@@ -826,7 +829,7 @@ index e1653d7..58104b5 100644
    var redirectCount = Number(redirects || 0);
    return new Promise(function (resolve, reject) {
      var settled = false;
-@@ -337,10 +369,13 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+@@ -340,10 +372,13 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
          "User-Agent": "NuvioTV/bitmap-subtitles"
        }
      };
@@ -840,10 +843,10 @@ index e1653d7..58104b5 100644
 +    var agents = (requestContext && requestContext.agents) || sharedAgents;
 +    var rangeAgent = agents && agents[parsed.protocol];
 +    if (rangeAgent) requestOptions.agent = rangeAgent;
-     if (parsed.auth) {
-       requestOptions.auth = parsed.auth;
-     } else if (parsed.username || parsed.password) {
-@@ -382,10 +417,15 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+     if (requestContext && requestContext.strictMkvRange && requestContext.lookup) {
+       requestOptions.lookup = requestContext.lookup;
+       requestOptions.family = 4;
+@@ -417,10 +452,15 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
            finishReject(bitmapSubtitleError("INVALID_URL", "Invalid bitmap subtitle redirect URL"));
            return;
          }
@@ -863,7 +866,7 @@ index e1653d7..58104b5 100644
          return;
        }
  
-@@ -456,7 +496,7 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+@@ -491,7 +531,7 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
  
      if (requestContext) requestContext.requests.add(req);
  
@@ -872,7 +875,7 @@ index e1653d7..58104b5 100644
        var timeoutError = bitmapSubtitleError(
          "RANGE_TIMEOUT",
          "Bitmap subtitle range request timed out"
-@@ -473,6 +513,43 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
+@@ -508,6 +548,43 @@ function requestRange(url, start, end, maxBytes, redirects, requestContext) {
    });
  }
  
@@ -916,7 +919,7 @@ index e1653d7..58104b5 100644
  function vintWidth(firstByte) {
    if (!firstByte) return 0;
    for (var width = 1; width <= 8; width += 1) {
-@@ -631,6 +708,7 @@ function parseHeader(data, totalSize) {
+@@ -666,6 +743,7 @@ function parseHeader(data, totalSize) {
    var seekPositions = {};
    var timecodeScaleNs = 1000000;
    var tracks = [];
@@ -924,7 +927,7 @@ index e1653d7..58104b5 100644
    var childOffset = segment.dataStart;
    while (childOffset < data.length) {
      var child = readElement(data, childOffset, data.length, true);
-@@ -643,6 +721,7 @@ function parseHeader(data, totalSize) {
+@@ -678,6 +756,7 @@ function parseHeader(data, totalSize) {
          if (targetId != null && position != null) seekPositions[targetId] = position;
        });
      } else if (child.id === ID_INFO) {
@@ -932,7 +935,7 @@ index e1653d7..58104b5 100644
        var scale = readUnsigned(data, findChild(data, child, ID_TIMECODE_SCALE));
        if (scale) timecodeScaleNs = scale;
      } else if (child.id === ID_TRACKS) {
-@@ -665,6 +744,7 @@ function parseHeader(data, totalSize) {
+@@ -700,6 +779,7 @@ function parseHeader(data, totalSize) {
        segment.totalSize == null ? totalSize : Math.min(totalSize, segment.declaredDataEnd),
      cuesOffset: segment.dataStart + seekPositions[ID_CUES],
      timecodeScaleNs: timecodeScaleNs,
@@ -940,7 +943,7 @@ index e1653d7..58104b5 100644
      tracks: tracks
    };
  }
-@@ -767,18 +847,33 @@ function indexCues(metadata, data) {
+@@ -802,18 +882,33 @@ function indexCues(metadata, data) {
    };
  }
  
@@ -979,7 +982,7 @@ index e1653d7..58104b5 100644
        mediaUrl,
        metadata.cuesOffset,
        cuesProbeEnd,
-@@ -796,14 +891,13 @@ async function loadMetadata(mediaUrl) {
+@@ -831,14 +926,13 @@ async function loadMetadata(mediaUrl) {
      }
      var cuesBuffer = cuesProbe.buffer;
      if (cuesBuffer.length < cuesHeader.totalSize) {
@@ -1001,7 +1004,7 @@ index e1653d7..58104b5 100644
      }
      indexCues(metadata, cuesBuffer);
      setCached(metadataCache, mediaUrl, metadata, METADATA_CACHE_TTL_MS, MAX_METADATA_CACHE_ENTRIES);
-@@ -1436,17 +1530,26 @@ async function loadCuedBlockFrame(mediaUrl, metadata, track, cue, requestContext
+@@ -1471,17 +1565,26 @@ async function loadCuedBlockFrame(mediaUrl, metadata, track, cue, requestContext
      probeStart + MIN_SHARED_PROBE_BLOCK_BYTES > probe.end ||
      clusterEnd !== probe.clusterEnd
    ) {
@@ -1032,7 +1035,7 @@ index e1653d7..58104b5 100644
          requestContext
        )
      };
-@@ -1469,12 +1572,11 @@ async function loadCuedBlockFrame(mediaUrl, metadata, track, cue, requestContext
+@@ -1504,12 +1607,11 @@ async function loadCuedBlockFrame(mediaUrl, metadata, track, cue, requestContext
    var blockData = probeData.slice(element.start);
    if (blockData.length < element.totalSize) {
      blockData = (
@@ -1046,7 +1049,7 @@ index e1653d7..58104b5 100644
          requestContext
        )
      ).buffer;
-@@ -1526,7 +1628,11 @@ async function loadCueFrames(mediaUrl, metadata, track, cues, requestContext) {
+@@ -1561,7 +1663,11 @@ async function loadCueFrames(mediaUrl, metadata, track, cues, requestContext) {
            requestContext,
            shared
          );
@@ -1059,7 +1062,7 @@ index e1653d7..58104b5 100644
          if (requestContext && requestContext.cancelled) {
            throw bitmapSubtitleError("REQUEST_SUPERSEDED", "Bitmap subtitle request was superseded");
          }
-@@ -2033,11 +2139,11 @@ async function mapWithConcurrency(items, concurrency, iteratee) {
+@@ -2068,11 +2174,11 @@ async function mapWithConcurrency(items, concurrency, iteratee) {
  function requestClusterRange(mediaUrl, absoluteStart, clusterSize, requestContext) {
    var absoluteEnd = absoluteStart + clusterSize - 1;
    if (requestContext) {
@@ -1073,7 +1076,7 @@ index e1653d7..58104b5 100644
    var trackedRequest = request.then(
      function (result) {
        if (clusterRangeRequests.get(key) === trackedRequest) clusterRangeRequests.delete(key);
-@@ -2576,7 +2682,10 @@ async function getEmbeddedTextSubtitleWindow(options) {
+@@ -2611,7 +2717,10 @@ async function getEmbeddedTextSubtitleWindow(options) {
        "Embedded text subtitle track number or ordinal is invalid"
      );
    }
@@ -1085,7 +1088,7 @@ index e1653d7..58104b5 100644
    var bucketStart = normalizedWindow.startSeconds;
    var bucketEnd = normalizedWindow.endSeconds;
    var trackKey =
-@@ -2755,6 +2864,7 @@ async function prepareBitmapSubtitleSource(options) {
+@@ -2793,6 +2902,7 @@ async function prepareBitmapSubtitleSource(options) {
  
  function clearBitmapSubtitleCaches() {
    metadataCache.clear();

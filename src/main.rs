@@ -21,6 +21,7 @@ mod memento;
 mod mkv;
 mod mpv;
 mod nuvio;
+mod ocr;
 mod paths;
 mod player;
 mod quick;

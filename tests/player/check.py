@@ -355,6 +355,11 @@ def drawing():
     check("nor in the page", until(lambda: before() is not None, 8) is True and before() == "", lambda: js("shown"))
 
 
+def in_memory():
+    sizes = [nuvio.get(f"demuxer-max-{side}bytes") for side in ("", "back-")]
+    check("as much stays in memory of what was seen as of what comes", sizes == [300 * 2**20] * 2, sizes)
+
+
 def controls():
     seek(14)
     pause(True)
@@ -451,10 +456,28 @@ def card():
     check("and the message says so", "shows::Test_video" in js("toasts.textContent"), lambda: js("toasts.textContent"))
 
 
+def anki_closed():
+    with_anki = nuvio.settings
+    nuvio.settings = with_anki.replace(f"http://127.0.0.1:{nuvio.anki.port}", "http://127.0.0.1:9")
+    configure()
+    js("popup.open && closePopup(), 0")
+    point(0)
+    time.sleep(1)
+    shown = js("[view().notice.textContent, [...popup.node.querySelectorAll('[data-do=add], [data-do=kana]')].filter(n => !n.hidden).length]")
+    check("while Anki is closed, the popup has nothing of it and says nothing", shown == ["", 0], shown)
+    nuvio.settings = with_anki
+    configure()
+    js("closePopup(), 0")
+    point(0)
+    check("and with it the button is there", until(lambda: js("!popup.node.querySelector('[data-do=add]').hidden")))
+
+
 def kanji():
     point(0)
     js("popup.node.querySelector('.entry.kanji').scrollIntoView(), 0")
     fields = add_card(lambda: click(".entry.kanji [data-do=add]")) or {}
+    told = js("[...popup.node.querySelectorAll('.entry.kanji .kanji-info')].map(n => n.textContent)")
+    check("each dictionary says something about it", told and not any("[object" in text for text in told) and "[object" not in js("popup.node.textContent"), told)
     check("a card for a kanji", fields.get("Front") == "食" and all(part in fields["Back"] for part in ("ショク", "た.べる", "9", "eat")), fields)
 
 
@@ -1269,7 +1292,7 @@ def tracking():
     check("without a setting there is no button", until(lambda: not js("logger.isConnected")))
 
 
-CHECKS = [drawing, controls, lookup, middle_click, card, kanji, ocr, sound, recordings, definitions, lines, keys, second_subtitle, words_in_second, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, no_language, tracking, flags, updates, installing]
+CHECKS = [drawing, in_memory, controls, lookup, middle_click, card, kanji, anki_closed, ocr, sound, recordings, definitions, lines, keys, second_subtitle, words_in_second, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, no_language, tracking, flags, updates, installing]
 
 
 def start_again():

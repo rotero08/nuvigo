@@ -1,5 +1,6 @@
 package com.nuvio.tv.nuvigo
 
+import android.content.Context
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.PlayerSubtitleUtils
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.currentPlaybackPositionMs
+import com.nuvio.tv.ui.screens.player.isPlaybackCurrentlyPlaying
 import com.nuvio.tv.ui.screens.player.onEvent
 import com.nuvio.tv.ui.screens.settings.SettingsActionRow
 import kotlinx.coroutines.delay
@@ -70,7 +72,8 @@ internal fun StudyOverlay(study: Study, controller: PlayerRuntimeController, ui:
     val density = LocalDensity.current
 
     DisposableEffect(study) {
-        study.onPlay = { play -> if (play != now.isPlaying) controller.onEvent(PlayerEvent.OnPlayPause, showPlaybackControls = false) }
+        // What the player says itself: the state on the screen is a moment late, and OK can follow right after Up.
+        study.onPlay = { play -> if (play != controller.isPlaybackCurrentlyPlaying()) controller.onEvent(PlayerEvent.OnPlayPause, showPlaybackControls = false) }
         study.onSeek = { controller.onEvent(PlayerEvent.OnSeekTo(it), showPlaybackControls = false) }
         study.onControls = { if (!now.showControls) controller.onEvent(PlayerEvent.OnToggleControls) }
         onDispose { StudyLines.clear() }
@@ -211,6 +214,12 @@ private val SIZE = 24.sp // EXO_SUBTITLE_BASE_SP in PlayerScreen.kt
 @Composable
 internal fun StudySettingsContent(initialFocusRequester: FocusRequester?) {
     var open by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(open) {
+        delay(400) // what was opened comes first
+        if (!open) StudyReady.prepare(context)
+    }
+    DisposableEffect(Unit) { onDispose { StudyReady.drop() } }
     SettingsActionRow(
         title = "Study tools",
         subtitle = "Look up the words of subtitles, dictionaries, cards for Anki",
@@ -220,11 +229,29 @@ internal fun StudySettingsContent(initialFocusRequester: FocusRequester?) {
     if (open) StudyDialog("main") { open = false }
 }
 
+/** The page of the study tools, loaded before somebody opens it, because that takes a TV a second or more. */
+private object StudyReady {
+    private var study: Study? = null
+
+    fun prepare(context: Context) {
+        if (study?.ended != false) study = Study(context)
+    }
+
+    fun take(context: Context) = study?.takeIf { !it.ended }.also { study = null } ?: Study(context)
+
+    fun drop() {
+        study?.end()
+        study = null
+    }
+}
+
 /** A page of the study tools over the whole screen, without a video. */
 @Composable
 internal fun StudyDialog(page: String, close: () -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val study = rememberStudy()
+        val context = LocalContext.current
+        val study = remember { StudyReady.take(context) }
+        DisposableEffect(study) { onDispose { study.end() } }
         val focus = remember { FocusRequester() }
         val view = study.view
         LaunchedEffect(study) {

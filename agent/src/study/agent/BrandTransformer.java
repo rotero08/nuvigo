@@ -49,12 +49,15 @@ final class BrandTransformer implements ClassFileTransformer {
     /** Called with the window before the system shows it. */
     private static final String WINDOW = "com/nuvio/app/features/player/desktop/DesktopWindowChromeKt", PREPARE = "configureMacosWindowBeforePeer";
 
+    /** The page about the program says below the logo who has made Nuvio, which is not who made this. The licences stay. */
+    private static final String ABOUT = "com/nuvio/app/features/settings/AboutSettingsPageKt", MAKERS = "getCompose_about_made_with";
+
     /** Reads what other classes extend from their files: a class cannot be loaded while it is changed. */
     private static final ClassFile FILES = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(ClassHierarchyResolver.ofResourceParsing(ClassLoader.getSystemClassLoader())));
 
     @Override
     public byte[] transform(ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
-        if (name == null || !(TEXTS.containsKey(name) || READERS.contains(name) || OFF.contains(name) || WINDOW.equals(name))) return null;
+        if (name == null || !(TEXTS.containsKey(name) || READERS.contains(name) || OFF.contains(name) || WINDOW.equals(name) || ABOUT.equals(name))) return null;
         try {
             byte[] changed = change(name, bytes);
             if (changed == null) Backend.flag("brand", name + " has nothing to change");
@@ -89,6 +92,17 @@ final class BrandTransformer implements ClassFileTransformer {
                         code.with(one);
                     }
                 }));
+            } else if (ABOUT.equals(name) && method.code().get().elementStream().anyMatch(e -> calls(e, MAKERS))) {
+                found[0] = true;
+                boolean[] next = {false};
+                builder.transformMethod(method, MethodTransform.transformingCode((code, one) -> {
+                    code.with(one);
+                    if (calls(one, MAKERS)) next[0] = true;
+                    else if (next[0] && calls(one, "stringResource")) {
+                        next[0] = false;
+                        code.pop().loadConstant("");
+                    }
+                }));
             } else if (method.code().get().elementStream().anyMatch(e -> text(name, e) != null || reads(name, e))) {
                 found[0] = true;
                 builder.transformMethod(method, MethodTransform.transformingCode((code, one) -> {
@@ -115,6 +129,7 @@ final class BrandTransformer implements ClassFileTransformer {
         names.addAll(READERS);
         names.addAll(OFF);
         names.add(WINDOW);
+        names.add(ABOUT);
         for (String name : names) {
             byte[] changed = change(name, SettingsTransformer.read(name));
             if (changed == null) throw new IllegalStateException(name + " has nothing to change");
@@ -126,6 +141,10 @@ final class BrandTransformer implements ClassFileTransformer {
     private static String text(String name, CodeElement element) {
         Map<String, String> texts = TEXTS.get(name);
         return texts != null && element instanceof ConstantInstruction constant && constant.constantValue() instanceof String text ? texts.get(text) : null;
+    }
+
+    private static boolean calls(CodeElement element, String name) {
+        return element instanceof InvokeInstruction call && call.name().equalsString(name);
     }
 
     private static boolean reads(String name, CodeElement element) {

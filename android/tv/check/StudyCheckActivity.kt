@@ -13,8 +13,11 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -49,7 +52,7 @@ private const val ELSEWHERE = "elsewhere"
 
 /**
  * Only in test builds: Nuvio's real player with the video of `--es url`, without an account and without addons. Instead
- * of a video, "tracking" is its page for tracking, and "home" its home with only the addon of `--es addon`, in the
+ * of a video, "settings" is "Study tools" in its settings, "tracking" is its page for tracking, and "home" its home with only the addon of `--es addon`, in the
  * layout of `--es layout`.
  */
 @AndroidEntryPoint
@@ -96,12 +99,21 @@ class StudyCheckActivity : ComponentActivity() {
         setContent {
             NuvioTheme {
                 when (video) {
+                    "settings" -> Settings()
                     "tracking" -> TrackingSettingsScreen(onBackPress = { finish() })
                     "home" -> Home()
                     else -> Player(video)
                 }
             }
         }
+    }
+
+    /** What "Study tools" is in Nuvio's settings. */
+    @Composable
+    private fun Settings() {
+        val focus = remember { FocusRequester() }
+        Column { StudySettingsContent(focus) }
+        LaunchedEffect(Unit) { focus.requestFocus() }
     }
 
     @Composable

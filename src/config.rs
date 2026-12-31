@@ -28,6 +28,7 @@ choice!(Theme { Dark, Black, Light });
 choice!(GlossaryStyle { Bullets, Lines, Pipes });
 choice!(Visibility { Always, Hover, Paused, PausedOrHover, Hidden });
 choice!(Edge { Top, Bottom });
+choice!(Choose { Original, Always, Never });
 choice!(Side { Left, Right });
 choice!(SourceType { File, Json, Commons });
 choice!(Duplicates { Deny, AllowOtherDeck, Allow });
@@ -114,6 +115,7 @@ section!(Popup {
 });
 
 section!(Subtitle {
+    choose: Choose,
     enabled: bool,
     hide_native: bool,
     remove: Vec<String>,
@@ -153,7 +155,7 @@ pub struct SecondarySubtitle {
 
 section!(SubtitleList { side: Side, width: f64, text_size: f64, timestamps: bool, ignore_whitespace: bool, search_seeks: bool });
 
-section!(Player { hide_pause_screen: bool, button: bool, settings_button: bool });
+section!(Player { hide_pause_screen: bool, button: bool, settings_button: bool, picture_button: bool });
 section!(Streams { search_ahead: bool });
 section!(Tracking { at: LogAt, percent: f64, button: bool, nihongotracker: NihongoTracker, anilist: AniList });
 section!(NihongoTracker { enabled: bool, key: String, time: LoggedTime, japanese_sound: bool, private: bool });
@@ -390,6 +392,7 @@ impl Config {
         self.player.hide_pause_screen = false;
         self.player.button = false;
         self.player.settings_button = false;
+        self.player.picture_button = false;
         self.keys.retain(|name, _| ["open-config", "mpv"].contains(&name.as_str()));
         self
     }

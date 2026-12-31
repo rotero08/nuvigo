@@ -1,0 +1,2296 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DelfosT <45806562+delfostdev@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:09:53 -0500
+Subject: [PATCH 12/13] The film stays in memory around the place that is
+ watched, and its sound is converted there
+
+---
+ ...lerMethods-02-is-likely-direct-file-url.js |   3 +
+ ...llerMethods-08-set-av-play-display-rect.js |   1 +
+ ...rControllerMethods-09-play-with-av-play.js |   9 +-
+ .../player/playerControllerMethods-18-play.js |  30 +-
+ js/data/local/deviceLocalPlayerPreferences.js |   4 +-
+ js/platform/tizen/tizenDtsAudioTranscoder.js  |  42 ++-
+ js/platform/tizen/tizenPlaybackBuffer.js      | 116 ++++++++
+ js/platform/webos/webosPlaybackBuffer.js      |   7 +-
+ .../metaDetailsScreenMethods-02-mount.js      |   2 +
+ .../player/playerScreenDirectConversion.js    |  55 +++-
+ .../player/playerScreenMethods-01-mount.js    |   4 +-
+ ...ayerScreenMethods-34-play-stream-by-url.js |   5 +-
+ ...ethods-38-schedule-playback-stall-guard.js |  14 +
+ ...-50-scroll-subtitle-rail-node-into-view.js |   9 +
+ js/ui/screens/player/playerStatsHud.js        |   7 +-
+ .../player/playerVideoEventHandlers.js        |   1 +
+ js/ui/screens/player/tizenDtsAudioEntries.js  |   1 +
+ js/ui/screens/settings/playbackBufferLabel.js |   8 +
+ .../settingsPlaybackInterfaceSection.test.mjs |   1 +
+ ...ettingsScreenContextDependenciesSources.js |   2 +
+ .../settingsScreenPlaybackActions-02.js       |   7 +-
+ ...settingsScreenPlaybackMarkup-06-section.js |  48 ++--
+ .../stream/streamScreenMethods-03-mount.js    |   2 +
+ scripts/package-tizen.mjs                     |  12 +
+ scripts/test-audio-transcode-thread.mjs       | 100 +++++++
+ scripts/test-playback-buffer-jumps.mjs        | 231 ++++++++++++++++
+ scripts/test-webos-playback-buffer.mjs        |   2 +
+ .../tizen/runtime/tx3g-subtitle-service.cjs   |  82 ++++++
+ services/webos/runtime/dts/thread.js          | 150 ++++++++++
+ services/webos/src/audioTranscode.js          |  82 +++++-
+ services/webos/src/audioTranscodeThread.js    | 129 +++++++++
+ services/webos/src/bitmapSubtitles.js         |  14 +
+ services/webos/src/playbackBuffer.js          | 261 ++++++++++++++++--
+ 33 files changed, 1344 insertions(+), 97 deletions(-)
+ create mode 100644 js/platform/tizen/tizenPlaybackBuffer.js
+ create mode 100644 js/ui/screens/settings/playbackBufferLabel.js
+ create mode 100644 scripts/test-audio-transcode-thread.mjs
+ create mode 100644 scripts/test-playback-buffer-jumps.mjs
+ create mode 100644 services/webos/runtime/dts/thread.js
+ create mode 100644 services/webos/src/audioTranscodeThread.js
+
+diff --git a/js/core/player/playerControllerMethods-02-is-likely-direct-file-url.js b/js/core/player/playerControllerMethods-02-is-likely-direct-file-url.js
+index 170625c3..234815e4 100644
+--- a/js/core/player/playerControllerMethods-02-is-likely-direct-file-url.js
++++ b/js/core/player/playerControllerMethods-02-is-likely-direct-file-url.js
+@@ -1,3 +1,4 @@
++import { TizenPlaybackBuffer } from "../../platform/tizen/tizenPlaybackBuffer.js";
+ import { isWebOsCompanionServiceAvailable } from "../../platform/webos/webosCompanionService.js";
+ import * as internals from "./playerController.js";
+ 
+@@ -61,6 +62,8 @@ export function createPlayerControllerMethods02() {
+       const sessionId = String(this.webOsPlaybackBufferSessionId || "").trim();
+       this.webOsPlaybackBufferSessionId = "";
+       if (sessionId) WebOsPlaybackBuffer.stop(sessionId);
++      if (this.tizenPlaybackBufferId) TizenPlaybackBuffer.stop(this.tizenPlaybackBufferId);
++      this.tizenPlaybackBufferId = "";
+     },
+     startWebOsPlaybackKeepAlive() {
+       if (!Platform.isWebOS()) {
+diff --git a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
+index 7b32e0dc..be04644c 100644
+--- a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
++++ b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
+@@ -140,6 +140,7 @@ export function createPlayerControllerMethods08() {
+       this.tizenMkvOpenRequest = null;
+       this.tizenMkvSession?.close();
+       this.tizenMkvSession = null;
++      this.avplayLocalSession = null;
+       if (!avplay) {
+         return false;
+       }
+diff --git a/js/core/player/playerControllerMethods-09-play-with-av-play.js b/js/core/player/playerControllerMethods-09-play-with-av-play.js
+index cdb85e3b..e13f968e 100644
+--- a/js/core/player/playerControllerMethods-09-play-with-av-play.js
++++ b/js/core/player/playerControllerMethods-09-play-with-av-play.js
+@@ -21,10 +21,13 @@ export function createPlayerControllerMethods09() {
+       }
+ 
+       this.teardownAvPlay();
+-      this.tizenMkvSession = mkvSession;
++      // The buffer gives the file as it is; only a rewritten one has track numbers of its own.
++      this.avplayLocalSession = mkvSession;
++      this.tizenMkvSession = mkvSession?.buffered ? null : mkvSession;
+       // A direct retry uses the same token and source. Ignore any late
+       // notifications from the discarded local session.
+-      const isCurrent = () => (!mkvSession || this.tizenMkvSession === mkvSession) && this.isPlaybackRequestActive(playToken, requestUrl);
++      const isCurrent = () =>
++        (!mkvSession || this.avplayLocalSession === mkvSession) && this.isPlaybackRequestActive(playToken, requestUrl);
+       const retryDirect = () =>
+         mkvSession && !this.avplayPreparedHandled && this.playWithAvPlay(requestUrl, requestHeaders, _sourceType, playToken);
+ 
+@@ -379,7 +382,7 @@ export function createPlayerControllerMethods09() {
+       try {
+         if (typeof avplay.prepareAsync === "function") {
+           avplay.prepareAsync(onPrepared, onPrepareError);
+-          if (!mkvSession || this.tizenMkvSession === mkvSession) pollPreparedState();
++          if (!mkvSession || this.avplayLocalSession === mkvSession) pollPreparedState();
+         } else if (typeof avplay.prepare === "function") {
+           avplay.prepare();
+           onPrepared();
+diff --git a/js/core/player/playerControllerMethods-18-play.js b/js/core/player/playerControllerMethods-18-play.js
+index 54bd9086..3618fdb3 100644
+--- a/js/core/player/playerControllerMethods-18-play.js
++++ b/js/core/player/playerControllerMethods-18-play.js
+@@ -6,6 +6,7 @@ import { normalizeClearKeys } from "../streams/clearKeys.js";
+ import { describeSourceHost, isDirectMediaProbeResponse, resolveTizenDirectRedirect } from "../../platform/tizen/tizenRedirectResolver.js";
+ import { findExpiringLink } from "../streams/expiringLinks.js";
+ import { ExpiringHlsSession } from "./expiringHls.js";
++import { TizenPlaybackBuffer } from "../../platform/tizen/tizenPlaybackBuffer.js";
+ import { openTizenMkvSession } from "./tizenMkvSubtitles.js";
+ import * as internals from "./playerController.js";
+ 
+@@ -486,6 +487,26 @@ export function createPlayerControllerMethods18() {
+             return;
+           }
+         }
++        if (
++          isTizenAvPlayVod &&
++          !mkvSession &&
++          !tizenProxyUnavailable &&
++          !isAdaptiveSource &&
++          !this.currentClearKeys &&
++          !routedThroughLocalProxy &&
++          !forceTizenLocalProxy &&
++          !this.isEngineFsPlaybackUrl(playbackUrl)
++        ) {
++          mkvSession = await TizenPlaybackBuffer.open(requestedUrl, playbackUrl, {
++            headers: requestHeaders,
++            sourceType
++          });
++          if (!this.isPlaybackRequestActive(playToken, playbackUrl)) {
++            TizenPlaybackBuffer.stop(mkvSession?.id);
++            return;
++          }
++          this.tizenPlaybackBufferId = mkvSession?.id || "";
++        }
+         if (this.playbackTeardownPendingToken === playToken) {
+           this.playbackTeardownPendingToken = 0;
+         }
+@@ -507,8 +528,13 @@ export function createPlayerControllerMethods18() {
+             ? { url: requestedUrl, viaLocalProxy: routedThroughLocalProxy }
+             : null;
+         if (preferredEngine === this.getPlatformAvplayEngineName()) {
+-          let avplayStarted = false;
+-          if (mkvSession) {
++          let avplayStarted = Boolean(
++            mkvSession?.buffered && prepareNativeSource && (await this.startTizenConvertedSource(prepareNativeSource, mkvSession.url))
++          );
++          if (!this.isPlaybackRequestActive(playToken, playbackUrl)) {
++            return;
++          }
++          if (mkvSession && !avplayStarted) {
+             avplayStarted = this.playWithAvPlay(mkvSession.url, {}, sourceType, playToken, playbackUrl, mkvSession);
+             if (!avplayStarted) mkvSession.close();
+           }
+diff --git a/js/data/local/deviceLocalPlayerPreferences.js b/js/data/local/deviceLocalPlayerPreferences.js
+index 1b535d65..c66fcfa0 100644
+--- a/js/data/local/deviceLocalPlayerPreferences.js
++++ b/js/data/local/deviceLocalPlayerPreferences.js
+@@ -3,14 +3,14 @@ import { DEFAULT_ASPECT_MODE, normalizeAspectMode } from "../../core/player/play
+ 
+ const KEY = "deviceLocalPlayerPreferences";
+ 
+-export const WEBOS_PLAYBACK_BUFFER_OPTIONS = [0, 64, 128, 256];
++export const WEBOS_PLAYBACK_BUFFER_OPTIONS = [0, -1, 64, 128, 256, 384]; // 0: Auto, -1: off
+ 
+ // Android MemoryBudget MIN_CONNECTIONS..MAX_CONNECTIONS.
+ export const WEBOS_PARALLEL_CONNECTION_OPTIONS = [2, 3, 4];
+ 
+ export function normalizeWebOsPlaybackBufferMb(value) {
+   const number = Number(value);
+-  return number === 64 || number === 128 || number === 256 ? number : 0;
++  return WEBOS_PLAYBACK_BUFFER_OPTIONS.includes(number) ? number : 0;
+ }
+ 
+ function readPreferences() {
+diff --git a/js/platform/tizen/tizenDtsAudioTranscoder.js b/js/platform/tizen/tizenDtsAudioTranscoder.js
+index f861ec15..1bc133fb 100644
+--- a/js/platform/tizen/tizenDtsAudioTranscoder.js
++++ b/js/platform/tizen/tizenDtsAudioTranscoder.js
+@@ -76,7 +76,10 @@ function reload(controller, state, url) {
+   if (!active(controller, state)) return Promise.reject(new Error("cancelled"));
+   const position = Math.max(
+     0,
+-    Number(controller.getCurrentTimeSeconds()) || state.lastPosition || 0
++    // Nothing has played yet: the clock can still be the one of the last film.
++    (!state.startsAtPosition && Number(controller.getCurrentTimeSeconds())) ||
++      state.lastPosition ||
++      0
+   );
+   const positionMs = Math.round(position * 1000);
+   const converted = url !== state.originalUrl;
+@@ -112,12 +115,17 @@ function reload(controller, state, url) {
+       // here is audible from the first frame.
+       state.onReady?.(converted);
+       emitChanged(controller);
++      const settle = () => {
++        state.startsAtPosition = false;
++      };
+       if (!converted || positionMs <= 0) {
++        settle();
+         if (controller.startupAudioGateActive || state.resumePlayback) done();
+         return;
+       }
+       clearTimeout(timer);
+-      prepareSeek(controller, state, positionMs).then(() => {
++      const ready = state.threaded ? Promise.resolve() : prepareSeek(controller, state, positionMs);
++      ready.then(() => {
+         if (!state.resumePlayback) controller.avplayStartAfterSeek = null;
+         controller.avplaySeekInFlight = false;
+         state.seekBypass = true;
+@@ -125,6 +133,7 @@ function reload(controller, state, url) {
+           if (!controller.seekAvPlayTo(positionMs)) throw new Error("seek");
+         } finally {
+           state.seekBypass = false;
++          settle();
+         }
+         done();
+       }, failed);
+@@ -238,7 +247,7 @@ function poll(controller, state) {
+       }
+       // One worker follows every generation: AVPlay blocks this page while it
+       // seeks, so a worker started here would arrive after AVPlay gave up.
+-      if (result.g && !state.worker && result.g !== state.finishedGeneration) {
++      if (result.g && !state.threaded && !state.worker && result.g !== state.finishedGeneration) {
+         const url = URL.createObjectURL(
+           new Blob(
+             [`importScripts(${JSON.stringify(`${state.base}/audio-transcode/assets/worker.js`)});`],
+@@ -330,6 +339,8 @@ export function createTizenDtsAudioMethods() {
+       if (
+         !state?.mediaUrl ||
+         state.seekBypass ||
++        // The service converts on its own, also while AVPlay stops this page: the player just jumps.
++        state.threaded ||
+         state.preparing ||
+         state.fallingBack ||
+         this.avplayUrl !== state.mediaUrl
+@@ -392,7 +403,28 @@ export function createTizenDtsAudioMethods() {
+     },
+     // `selectTrack(converted)` picks the AVPlay audio track once the source is
+     // ready; `selectFallback()` restores a supported track after a failure.
++    /** Like startReplacementSource() on webOS: opens the converted file without the original before it. */
++    async startTizenConvertedSource(prepare, localUrl) {
++      const token = this.playRequestToken;
++      const engine = this.playbackEngine;
++      // Nothing is open yet, but the list of the tracks asks who is going to play them.
++      this.playbackEngine = this.getPlatformAvplayEngineName();
++      this.avplayActive = true;
++      let started = false;
++      try {
++        const start = await prepare(localUrl);
++        started = Boolean(
++          start && this.playRequestToken === token && start() && this.tizenDtsAudioState?.preparing
++        );
++      } catch (_) {}
++      if (this.playRequestToken === token) {
++        this.avplayActive = false;
++        if (!started) this.playbackEngine = engine;
++      }
++      return started;
++    },
+     setTizenAudioTrackWithDtsConversion({
++      startSeconds = null,
+       track,
+       embeddedIndex,
+       attempt = false,
+@@ -413,7 +445,8 @@ export function createTizenDtsAudioMethods() {
+         targetIndex: embeddedIndex,
+         key,
+         startedAt: performance.now(),
+-        lastPosition: Number(this.getCurrentTimeSeconds()) || 0,
++        lastPosition: startSeconds ?? (Number(this.getCurrentTimeSeconds()) || 0),
++        startsAtPosition: startSeconds != null,
+         cancelled: false,
+         fallingBack: false,
+         resumePlayback: Boolean(resumeAfterSwitch || this.isPlaying || this.startupAudioGateActive),
+@@ -463,6 +496,7 @@ export function createTizenDtsAudioMethods() {
+           }
+           state.id = created.id;
+           state.path = created.path;
++          state.threaded = created.threaded === true;
+           state.downmix = created.downmix === true;
+           state.format = ["truehd", "flac"].includes(created.format) ? created.format : "dts";
+           state.bitrate = Number(created.bitrate) || 640;
+diff --git a/js/platform/tizen/tizenPlaybackBuffer.js b/js/platform/tizen/tizenPlaybackBuffer.js
+new file mode 100644
+index 00000000..2bb68dff
+--- /dev/null
++++ b/js/platform/tizen/tizenPlaybackBuffer.js
+@@ -0,0 +1,116 @@
++import { TizenCapabilities } from "./tizenCapabilities.js";
++import { TizenEngineFsService } from "./tizenEngineFsService.js";
++import { normalizeHttpHeaderEntries } from "../../core/player/httpHeaderValidation.js";
++import { DeviceLocalPlayerPreferences } from "../../data/local/deviceLocalPlayerPreferences.js";
++
++// AVPlay throws away what it has read on every jump and asks for it again. This keeps the film around the
++// place that is watched in RAM, in the service of the app (services/webos/src/playbackBuffer.js), and AVPlay
++// reads it from there. Without the service or enough memory the film plays as before.
++const AUTO_MB = 384; // lowered to what is free on the TV
++const SERVICE_PORT = "2715";
++const SERVICE_START_MS = 3000;
++const CREATE_MS = 7000; // the service waits up to 5 s for the first answer of the host
++
++const broken = new Set();
++
++function serviceOrigin() {
++  const base = new URL(TizenEngineFsService.getLocalBaseUrls()[0]);
++  if (base.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(base.hostname)) return "";
++  base.port = SERVICE_PORT;
++  return base.origin;
++}
++
++function before(promise, ms) {
++  return Promise.race([
++    promise,
++    new Promise((resolve) => {
++      setTimeout(() => resolve(null), ms);
++    })
++  ]);
++}
++
++async function ask(path, body = null, ms = 3000) {
++  const response = await before(
++    fetch(serviceOrigin() + path, {
++      method: body ? "POST" : "GET",
++      cache: "no-store",
++      ...(body ? { body: JSON.stringify(body) } : {})
++    }),
++    ms
++  );
++  return response?.ok ? response.json() : null;
++}
++
++export const TizenPlaybackBuffer = {
++  isSupported() {
++    const caps = TizenCapabilities.get();
++    return Boolean(caps.engineFsServicePackaged && caps.tizenMajorVersion >= 5);
++  },
++
++  getRequestedMb() {
++    return Math.max(0, DeviceLocalPlayerPreferences.getWebOsPlaybackBufferMb() || AUTO_MB);
++  },
++
++  /** Starts the service before it is needed: a cold start takes seconds on some TVs. */
++  warmUp() {
++    if (!this.isSupported()) return;
++    void TizenEngineFsService.ensureStarted({ purpose: "subtitle" })
++      .then((started) => (started?.status === "success" ? ask("/warm-up") : null))
++      .catch(() => null);
++  },
++
++  /** A file that could not be played through the buffer is played without it from then on. */
++  avoid(url) {
++    if (broken.size > 50) broken.clear();
++    broken.add(String(url || ""));
++  },
++
++  async open(requestedUrl, url, { headers = {}, sourceType = "" } = {}) {
++    if (!this.isSupported() || !this.getRequestedMb() || broken.has(requestedUrl) || !/^https?:\/\//i.test(url)) return null;
++    if (/^https?:\/\/(127\.|localhost)/i.test(url)) return null;
++    const requestId = `${Date.now()}:${Math.random().toString(36).slice(2)}`;
++    try {
++      const started = await before(TizenEngineFsService.ensureStarted({ purpose: "subtitle" }), SERVICE_START_MS);
++      if (started?.status !== "success") return null;
++      const opened = await ask(
++        "/playback-buffer-create",
++        {
++          requestId,
++          url: new URL(requestedUrl).href,
++          finalUrl: new URL(url).href,
++          fallbackUrl: new URL(url).href,
++          headers: Object.fromEntries(normalizeHttpHeaderEntries(headers)),
++          bufferMb: this.getRequestedMb(),
++          sourceType: String(sourceType || ""),
++          userAgent: String(globalThis.navigator?.userAgent || "")
++        },
++        CREATE_MS
++      );
++      if (!/^\/playback-buffer\/[a-f0-9]{32}\/media(\.[a-z0-9]{1,5})?$/.test(opened?.path || "")) {
++        if (!opened) this.stop("", requestId);
++        return null;
++      }
++      return {
++        id: opened.id,
++        url: serviceOrigin() + opened.path,
++        buffered: true,
++        bufferMb: Number(opened.bufferMb) || 0,
++        close() {} // stop() ends it: a conversion of the sound opens the player again with the same buffer
++      };
++    } catch (_) {
++      this.stop("", requestId);
++      return null;
++    }
++  },
++
++  async status(id) {
++    if (!id) return null;
++    const found = await ask(`/playback-buffer-status?id=${id}`, null, 1000).catch(() => null);
++    return found?.active ? { usedBytes: Number(found.bufferedBytes), targetBytes: Number(found.capacityBytes) } : null;
++  },
++
++  stop(id, requestId = "") {
++    if (!id && !requestId) return;
++    void ask(`/playback-buffer-stop?id=${id}&requestId=${encodeURIComponent(requestId)}`).catch(() => null);
++  }
++};
+diff --git a/js/platform/webos/webosPlaybackBuffer.js b/js/platform/webos/webosPlaybackBuffer.js
+index a3fa7d3e..95de8771 100644
+--- a/js/platform/webos/webosPlaybackBuffer.js
++++ b/js/platform/webos/webosPlaybackBuffer.js
+@@ -42,6 +42,7 @@ function headersObject(headers = {}) {
+ 
+ // A cold start of the service takes more than 5 seconds on a 2020 LG. The answer ends the wait.
+ const CREATE_TIMEOUT_MS = 15000;
++const AUTO_MB = 128; // lowered to what is free on the TV
+ 
+ export const WebOsPlaybackBuffer = {
+   isSupported() {
+@@ -53,8 +54,10 @@ export const WebOsPlaybackBuffer = {
+   },
+ 
+   getRequestedMb() {
+-    // Parallel downloads are reassembled in the RAM buffer, so with Auto they use the smallest one.
+-    return DeviceLocalPlayerPreferences.getWebOsPlaybackBufferMb() || (this.getConnections() > 1 ? 64 : 0);
++    // Auto keeps what was played and what comes, for jumps both ways.
++    const chosen = DeviceLocalPlayerPreferences.getWebOsPlaybackBufferMb() || AUTO_MB;
++    // Parallel downloads are reassembled in the RAM buffer, so without one they use the smallest.
++    return chosen > 0 ? chosen : this.getConnections() > 1 ? 64 : 0;
+   },
+ 
+   getConnections() {
+diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
+index 5cce6b2f..2b2f5128 100644
+--- a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
++++ b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
+@@ -1,4 +1,5 @@
+ import { detailShuffleSettings } from "./detailEpisodeShuffle.js";
++import { TizenPlaybackBuffer } from "../../../platform/tizen/tizenPlaybackBuffer.js";
+ import { nextShuffleVisit } from "../../../core/player/episodeShuffle.js";
+ import { renderKnownTitle } from "./detailKnownTitle.js";
+ import * as internals from "./metaDetailsScreenContext.js";
+@@ -10,6 +11,7 @@ export function createMetaDetailsScreenMethods02() {
+ 
+   return {
+     async mount(params = {}, navigationContext = {}) {
++      TizenPlaybackBuffer.warmUp();
+       this.container = document.getElementById("detail");
+       ScreenUtils.show(this.container);
+       this.stopTrailerPlayback({
+diff --git a/js/ui/screens/player/playerScreenDirectConversion.js b/js/ui/screens/player/playerScreenDirectConversion.js
+index 4888d1c0..1a2bb6e1 100644
+--- a/js/ui/screens/player/playerScreenDirectConversion.js
++++ b/js/ui/screens/player/playerScreenDirectConversion.js
+@@ -1,6 +1,10 @@
+ import * as internals from "./playerScreenContext.js";
++import { fetchMatroskaTracks } from "../../../data/repository/matroskaTrackMetadata.js";
++import { canUseTizenDtsAudioConversion } from "../../../platform/tizen/tizenDtsAudioTranscoder.js";
+ 
+ const TRACK_LIST_MAX_WAIT_MS = 2500;
++// For a name that says nothing of its sound: the header is on its way already.
++const HEADER_MAX_WAIT_MS = 600;
+ 
+ // A file whose preferred audio needs converting was opened twice: as it is, only to
+ // find that out and stop, and then converted. Read its track list first and, when
+@@ -17,7 +21,7 @@ export function createPlayerScreenDirectConversionMethods() {
+   return {
+     // Resolves the function that starts the conversion in place of the original
+     // source, or null when playback has to start the usual way.
+-    async prepareDirectAudioConversion() {
++    async prepareDirectAudioConversion(localUrl = "") {
+       this.directConversionStartSeconds = null;
+       const restore = this.pendingPlaybackRestore;
+       const startSeconds = Number(restore?.timeSeconds || 0);
+@@ -26,10 +30,12 @@ export function createPlayerScreenDirectConversionMethods() {
+       );
+       const filename = this.getCurrentStreamFilenameHint();
+       const probeUrl = this.getTrackProbeUrl();
++      const named = /dts|true-?hd/i.test(filename);
+       if (
+-        !Environment.isWebOS() ||
+-        // Most names end here, without waiting for the TV's answer below.
+-        !/dts|true-?hd/i.test(filename) ||
++        !(Environment.isWebOS() || canUseTizenDtsAudioConversion()) ||
++        // Most names end here, without waiting for the TV's answer below. Samsung's page has already
++        // asked for the header of the file.
++        !(named || Environment.isTizen()) ||
+         positionUnknown ||
+         !this.canDiscoverEmbeddedAudioTracks() ||
+         this.isLivePlayback?.() ||
+@@ -38,17 +44,25 @@ export function createPlayerScreenDirectConversionMethods() {
+         return null;
+       }
+       // Which codecs this TV lacks is known only after asking it.
+-      await PlayerController.refreshWebOsDeviceInfo();
+-      if (!PlayerController.mayNeedWebOsAudioConversion(filename)) {
+-        return null;
++      if (Environment.isWebOS()) {
++        await PlayerController.refreshWebOsDeviceInfo();
++        if (!PlayerController.mayNeedWebOsAudioConversion(filename)) {
++          return null;
++        }
+       }
+-      const tracks = await this.readTracksBeforePlayback(probeUrl, filename);
++      const tracks = await this.readTracksBeforePlayback(
++        probeUrl,
++        filename,
++        named ? TRACK_LIST_MAX_WAIT_MS : HEADER_MAX_WAIT_MS,
++        localUrl
++      );
+       if (!tracks?.length || this.getTrackProbeUrl() !== probeUrl) {
+         return null;
+       }
+       // webOS 6 refuses an MKV that declares these (#2085): the original has to fail
+       // first for the conversion to hide them.
+       if (
++        Environment.isWebOS() &&
+         tracks.some((track) =>
+           /flac|opus/i.test(String(getAuthoritativeAudioCodecValue(track) || ""))
+         )
+@@ -62,10 +76,13 @@ export function createPlayerScreenDirectConversionMethods() {
+       this.lastEmbeddedTrackProbeUrl = probeUrl;
+       this.invalidateTrackDialogCaches();
+       const remembered = this.findRememberedAudioOption();
+-      if (!remembered && this.isOriginalAudioLanguageUnknown()) {
++      // With one track there is nothing to choose.
++      const options = Environment.isTizen() ? this.collectAudioOptionItems() : [];
++      const only = options.length === 1 ? options[0] : null;
++      if (!remembered && !only && this.isOriginalAudioLanguageUnknown()) {
+         return null;
+       }
+-      const option = remembered || this.findStartupPreferredAudioOption();
++      const option = remembered || only || this.findStartupPreferredAudioOption();
+       if (
+         !option?.requiresAudioConversion ||
+         !Number.isFinite(option.entry?.embeddedAudioTrackIndex)
+@@ -83,7 +100,7 @@ export function createPlayerScreenDirectConversionMethods() {
+           this.startupAudioPreferenceApplying = false;
+           this.directConversionStartSeconds = null;
+         }
+-        return Boolean(PlayerController.webOsDtsAudioState);
++        return Boolean(PlayerController.webOsDtsAudioState || PlayerController.tizenDtsAudioState);
+       };
+     },
+     // "Original language" is chosen again once the metadata names it.
+@@ -98,14 +115,22 @@ export function createPlayerScreenDirectConversionMethods() {
+     },
+     // These files are read before the player opens them, unlike the usual start. If
+     // it takes too long the player opens too, and the answer still fills the menus.
+-    async readTracksBeforePlayback(probeUrl, filename) {
++    async readTracksBeforePlayback(
++      probeUrl,
++      filename,
++      maxWaitMs = TRACK_LIST_MAX_WAIT_MS,
++      localUrl = ""
++    ) {
+       let timer = null;
+       const timeout = new Promise((resolve) => {
+-        timer = setTimeout(resolve, TRACK_LIST_MAX_WAIT_MS, null);
++        timer = setTimeout(resolve, maxWaitMs, null);
+       });
+       try {
+         const tracks = await Promise.race([
+-          localMediaTracksRepository.getTracks(probeUrl, { filename }),
++          // The start of the file is in the buffer of the TV already.
++          localUrl
++            ? fetchMatroskaTracks(localUrl)
++            : localMediaTracksRepository.getTracks(probeUrl, { filename }),
+           timeout
+         ]);
+         return tracks || null;
+@@ -118,6 +143,8 @@ export function createPlayerScreenDirectConversionMethods() {
+     // The converted file opens at the resume position by itself: another seek to it
+     // meanwhile would start over.
+     isDirectConversionPositioning() {
++      const tizen = PlayerController.tizenDtsAudioState;
++      if (tizen?.startsAtPosition && !tizen.fallingBack) return true;
+       const state = PlayerController.webOsDtsAudioState;
+       return Boolean(
+         state?.startsAtPosition &&
+diff --git a/js/ui/screens/player/playerScreenMethods-01-mount.js b/js/ui/screens/player/playerScreenMethods-01-mount.js
+index 4fe6ba4c..f2ee07a8 100644
+--- a/js/ui/screens/player/playerScreenMethods-01-mount.js
++++ b/js/ui/screens/player/playerScreenMethods-01-mount.js
+@@ -270,8 +270,8 @@ export function createPlayerScreenMethods01() {
+           }
+           this.scheduleSourceStartupTimeout?.();
+           const playbackContext = this.buildPlaybackContext(sourceCandidate);
+-          if (prioritizeWebOsRemoteMkvPlayback) {
+-            playbackContext.prepareNativeSource = () => this.prepareDirectAudioConversion?.();
++          if (prioritizeWebOsRemoteMkvPlayback || Environment.isTizen()) {
++            playbackContext.prepareNativeSource = (localUrl) => this.prepareDirectAudioConversion?.(localUrl);
+           }
+           if (this.hdrAwaitingStreamStartToken === awaitingStreamStartToken) {
+             this.hdrAwaitingStreamStart = "starting";
+diff --git a/js/ui/screens/player/playerScreenMethods-34-play-stream-by-url.js b/js/ui/screens/player/playerScreenMethods-34-play-stream-by-url.js
+index c4b47f57..36fab898 100644
+--- a/js/ui/screens/player/playerScreenMethods-34-play-stream-by-url.js
++++ b/js/ui/screens/player/playerScreenMethods-34-play-stream-by-url.js
+@@ -331,9 +331,12 @@ export function createPlayerScreenMethods34() {
+           Promise.resolve(playbackPromise).then(clearAwaitingStreamStart, clearAwaitingStreamStart);
+           return playbackPromise;
+         };
++        if (Environment.isTizen() && !preserveWebOsTrackSelections) {
++          playbackContext.prepareNativeSource = (localUrl) => this.prepareDirectAudioConversion?.(localUrl);
++        }
+         if (prioritizeWebOsRemoteMkvPlayback) {
+           if (!preserveWebOsTrackSelections) {
+-            playbackContext.prepareNativeSource = () => this.prepareDirectAudioConversion?.();
++            playbackContext.prepareNativeSource = (localUrl) => this.prepareDirectAudioConversion?.(localUrl);
+           }
+           // Claim the remote media request before the companion service probes the
+           // same URL. Some providers rate-limit simultaneous Range requests.
+diff --git a/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js b/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js
+index 8992ac26..87c89dbc 100644
+--- a/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js
++++ b/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js
+@@ -1,3 +1,4 @@
++import { TizenPlaybackBuffer } from "../../../platform/tizen/tizenPlaybackBuffer.js";
+ import * as internals from "./playerScreenContext.js";
+ 
+ // Android keeps the same player buffering/retrying while the network is slow.
+@@ -60,6 +61,7 @@ export function createPlayerScreenMethods38() {
+         engine: PlayerController.playbackEngine,
+         positionSeconds
+       });
++      if (PlayerController.tizenPlaybackBufferId) TizenPlaybackBuffer.avoid(PlayerController.currentPlaybackUrl);
+       const existingRestore = this.pendingPlaybackRestore;
+       if (positionSeconds > 1 || !existingRestore) {
+         this.pendingPlaybackRestore =
+@@ -85,6 +87,18 @@ export function createPlayerScreenMethods38() {
+       PlayerController.teardownAvPlay();
+       this.reopenCurrentPlayback();
+     },
++    /** The film stopped with an error while it came out of the TV's memory: goes on without that. */
++    reopenWithoutPlaybackBuffer() {
++      if (!PlayerController.tizenPlaybackBufferId || !this.hasPresentedPlaybackFrame) return false;
++      const seconds = Number(this.getPlaybackCurrentSeconds()) || 0;
++      TizenPlaybackBuffer.avoid(PlayerController.currentPlaybackUrl);
++      this.pendingPlaybackRestore =
++        seconds > 0 ? { timeSeconds: seconds, paused: Boolean(this.paused), attempts: 0, lastAttemptAt: 0 } : null;
++      this.clearSeekLoading();
++      PlayerController.teardownAvPlay();
++      this.reopenCurrentPlayback();
++      return true;
++    },
+     // Opens the same file again, at the pending restore position if there is one.
+     reopenCurrentPlayback() {
+       const url = this.activePlaybackUrl;
+diff --git a/js/ui/screens/player/playerScreenMethods-50-scroll-subtitle-rail-node-into-view.js b/js/ui/screens/player/playerScreenMethods-50-scroll-subtitle-rail-node-into-view.js
+index 900c1135..8344b74a 100644
+--- a/js/ui/screens/player/playerScreenMethods-50-scroll-subtitle-rail-node-into-view.js
++++ b/js/ui/screens/player/playerScreenMethods-50-scroll-subtitle-rail-node-into-view.js
+@@ -184,6 +184,15 @@ export function createPlayerScreenMethods50() {
+     },
+     isTizenStartupAudioTrackListComplete() {
+       const avplayTracks = PlayerController.isUsingAvPlay?.() ? PlayerController.getAvPlayAudioTracks?.() || [] : [];
++      // AVPlay never lists sound that has to be converted: once the file named only such tracks, nothing
++      // more comes.
++      if (
++        this.embeddedAudioTracks?.length > 0 &&
++        this.lastEmbeddedTrackProbeUrl === this.getTrackProbeUrl() &&
++        this.collectAudioOptionItems().every((option) => option.requiresAudioConversion)
++      ) {
++        return true;
++      }
+       if (!avplayTracks.length || !this.canDiscoverEmbeddedAudioTracks()) {
+         return false;
+       }
+diff --git a/js/ui/screens/player/playerStatsHud.js b/js/ui/screens/player/playerStatsHud.js
+index de17e04a..46a17f36 100644
+--- a/js/ui/screens/player/playerStatsHud.js
++++ b/js/ui/screens/player/playerStatsHud.js
+@@ -9,6 +9,7 @@ import {
+   usenetProviderServerUrl
+ } from "../../../data/local/usenetSourcesStore.js";
+ import { DeviceLocalPlayerPreferences } from "../../../data/local/deviceLocalPlayerPreferences.js";
++import { TizenPlaybackBuffer } from "../../../platform/tizen/tizenPlaybackBuffer.js";
+ import { WebOsPlaybackBuffer } from "../../../platform/webos/webosPlaybackBuffer.js";
+ 
+ const MB = 1024 * 1024;
+@@ -492,9 +493,9 @@ export const PlayerStatsHudMethods = {
+         ? String(this.activePlaybackUrl || "")
+         : null;
+       const live = usenetUrl ? await UsenetResolver.liveStats(usenetUrl) : null;
+-      const native = await WebOsPlaybackBuffer.status(
+-        PlayerController.webOsPlaybackBufferSessionId
+-      );
++      const native = PlayerController.tizenPlaybackBufferId
++        ? await TizenPlaybackBuffer.status(PlayerController.tizenPlaybackBufferId)
++        : await WebOsPlaybackBuffer.status(PlayerController.webOsPlaybackBufferSessionId);
+       if (!alive()) return;
+       const stats = this.playerStatsSampler.sample(
+         { ...this.playerStatsSnapshot(), native },
+diff --git a/js/ui/screens/player/playerVideoEventHandlers.js b/js/ui/screens/player/playerVideoEventHandlers.js
+index dbe8e4d3..fcba96f0 100644
+--- a/js/ui/screens/player/playerVideoEventHandlers.js
++++ b/js/ui/screens/player/playerVideoEventHandlers.js
+@@ -85,6 +85,7 @@ export function createPlayerVideoEventHandlers(video, isTizenAvPlayPlayback) {
+     }
+     const mountToken = this.playerMountToken;
+     const errorPlaybackUrl = this.activePlaybackUrl;
++    if (this.reopenWithoutPlaybackBuffer?.()) return;
+     this.seekLoading = false;
+     this.bufferingActive = false;
+     this.seekLoadingBaselineSeconds = null;
+diff --git a/js/ui/screens/player/tizenDtsAudioEntries.js b/js/ui/screens/player/tizenDtsAudioEntries.js
+index 36716736..26fae96b 100644
+--- a/js/ui/screens/player/tizenDtsAudioEntries.js
++++ b/js/ui/screens/player/tizenDtsAudioEntries.js
+@@ -147,6 +147,7 @@ export function applyTizenConvertibleAudioTrack(screen, entry, { rememberSelecti
+   const applied = PlayerController.setTizenAudioTrackWithDtsConversion({
+     track: embeddedTrack,
+     embeddedIndex,
++    startSeconds: screen.directConversionStartSeconds ?? null,
+     attempt: Boolean(entry.canTryAudioConversion),
+     resumeAfterSwitch: Boolean(rememberSelection),
+     selectTrack: (converted) =>
+diff --git a/js/ui/screens/settings/playbackBufferLabel.js b/js/ui/screens/settings/playbackBufferLabel.js
+new file mode 100644
+index 00000000..81350d50
+--- /dev/null
++++ b/js/ui/screens/settings/playbackBufferLabel.js
+@@ -0,0 +1,8 @@
++import { I18n } from "../../../i18n/index.js";
++
++export function playbackBufferLabel(mb) {
++  if (mb > 0) return `${mb} MB`;
++  return mb < 0
++    ? I18n.t("nuvigo_playback_buffer_off", {}, { fallback: "Off" })
++    : I18n.t("playback_buffer_auto", {}, { fallback: "Auto" });
++}
+diff --git a/js/ui/screens/settings/settingsPlaybackInterfaceSection.test.mjs b/js/ui/screens/settings/settingsPlaybackInterfaceSection.test.mjs
+index 7a7d8f57..2756c4e0 100644
+--- a/js/ui/screens/settings/settingsPlaybackInterfaceSection.test.mjs
++++ b/js/ui/screens/settings/settingsPlaybackInterfaceSection.test.mjs
+@@ -233,6 +233,7 @@ test("webOS exposes the Buffer & Network group and shows the configured size", a
+         Platform: { isWebOS: () => true },
+         TizenCapabilities: { isP2pUnsupported: () => false },
+         WebOsPlaybackBuffer: { isSupported: () => true },
++        playbackBufferLabel: (mb) => `${mb} MB`,
+         DeviceLocalPlayerPreferences: {
+           getWebOsPlaybackBufferMb: () => 128,
+           isWebOsParallelConnectionsEnabled: () => true,
+diff --git a/js/ui/screens/settings/settingsScreenContextDependenciesSources.js b/js/ui/screens/settings/settingsScreenContextDependenciesSources.js
+index b9f40766..ff6ff527 100644
+--- a/js/ui/screens/settings/settingsScreenContextDependenciesSources.js
++++ b/js/ui/screens/settings/settingsScreenContextDependenciesSources.js
+@@ -103,6 +103,8 @@ export { SupabaseApi } from "../../../data/remote/supabase/supabaseApi.js";
+ export { Platform } from "../../../platform/index.js";
+ 
+ export { WebOsPlaybackBuffer } from "../../../platform/webos/webosPlaybackBuffer.js";
++export { TizenPlaybackBuffer } from "../../../platform/tizen/tizenPlaybackBuffer.js";
++export { playbackBufferLabel } from "./playbackBufferLabel.js";
+ 
+ export {
+   DeviceLocalPlayerPreferences,
+diff --git a/js/ui/screens/settings/settingsScreenPlaybackActions-02.js b/js/ui/screens/settings/settingsScreenPlaybackActions-02.js
+index e57fc94a..1c1f2693 100644
+--- a/js/ui/screens/settings/settingsScreenPlaybackActions-02.js
++++ b/js/ui/screens/settings/settingsScreenPlaybackActions-02.js
+@@ -20,6 +20,7 @@ import {
+   splitBackgroundColor,
+   subtitleAppearanceResetValues
+ } from "./subtitleAppearanceEditor.js";
++import { playbackBufferLabel } from "./playbackBufferLabel.js";
+ 
+ export function registerPlaybackActionsPart02(model) {
+   const {
+@@ -141,14 +142,14 @@ export function registerPlaybackActionsPart02(model) {
+   this.actionMap.set("playback:bufferSize", () => {
+     const options = (WEBOS_PLAYBACK_BUFFER_OPTIONS || [0, 64, 128, 256]).map((mb) => ({
+       id: mb,
+-      label: mb ? `${mb} MB` : t("playback_buffer_auto", {}, "Auto")
++      label: playbackBufferLabel(mb)
+     }));
+     this.openOptionDialog({
+       title: t("playback_buffer_target", {}, "Target Buffer Size"),
+       message: t(
+-        "playback_webos_buffer_sub",
++        "nuvigo_playback_buffer_sub",
+         {},
+-        "RAM read-ahead buffer for direct MKV/MP4 playback on webOS 5 and newer. Pick 64, 128 or 256 MB for high-bitrate files; Auto keeps the TV's default. Memory is checked on the TV and lowered when little is free. Applies from the next video."
++        "Keeps the video around the place you are watching in the TV's memory, so jumps back and forward come at once. Auto suits most TVs. A larger one keeps more; the TV lowers it when little memory is free. Applies from the next video."
+       ),
+       options,
+       selectedId: DeviceLocalPlayerPreferences.getWebOsPlaybackBufferMb(),
+diff --git a/js/ui/screens/settings/settingsScreenPlaybackMarkup-06-section.js b/js/ui/screens/settings/settingsScreenPlaybackMarkup-06-section.js
+index 8ee1e81a..87fb97a2 100644
+--- a/js/ui/screens/settings/settingsScreenPlaybackMarkup-06-section.js
++++ b/js/ui/screens/settings/settingsScreenPlaybackMarkup-06-section.js
+@@ -12,6 +12,8 @@ export function renderPlaybackSectionMarkup(model) {
+     TizenCapabilities,
+     DeviceLocalPlayerPreferences,
+     WebOsPlaybackBuffer,
++    TizenPlaybackBuffer,
++    playbackBufferLabel,
+     SECTION_META,
+     t
+   } = internals;
+@@ -34,12 +36,10 @@ export function renderPlaybackSectionMarkup(model) {
+     p2pCacheClearedBytes: this.p2pCacheClearedBytes ?? null,
+     p2pCacheState: this.p2pCacheState || null
+   });
+-  const bufferSupported = Boolean(WebOsPlaybackBuffer?.isSupported?.());
+-  const bufferMb = bufferSupported
+-    ? Number(DeviceLocalPlayerPreferences?.getWebOsPlaybackBufferMb?.() || 0)
+-    : 0;
+-  const parallelConnections =
+-    bufferSupported && DeviceLocalPlayerPreferences.isWebOsParallelConnectionsEnabled();
++  const parallelSupported = Boolean(WebOsPlaybackBuffer?.isSupported?.());
++  const bufferSupported = parallelSupported || Boolean(TizenPlaybackBuffer?.isSupported());
++  const bufferMb = bufferSupported ? Number(DeviceLocalPlayerPreferences?.getWebOsPlaybackBufferMb?.() || 0) : 0;
++  const parallelConnections = parallelSupported && DeviceLocalPlayerPreferences.isWebOsParallelConnectionsEnabled();
+   const bufferBody = bufferSupported
+     ? `
+           <div class="settings-stack">
+@@ -47,22 +47,26 @@ export function renderPlaybackSectionMarkup(model) {
+               focusKey: "playback:bufferSize",
+               title: t("playback_buffer_target", {}, "Target Buffer Size"),
+               subtitle: t(
+-                "playback_webos_buffer_sub",
++                "nuvigo_playback_buffer_sub",
+                 {},
+-                "RAM read-ahead buffer for direct MKV/MP4 playback on webOS 5 and newer. Pick 64, 128 or 256 MB for high-bitrate files; Auto keeps the TV's default. Memory is checked on the TV and lowered when little is free. Applies from the next video."
++                "Keeps the video around the place you are watching in the TV's memory, so jumps back and forward come at once. Auto suits most TVs. A larger one keeps more; the TV lowers it when little memory is free. Applies from the next video."
+               ),
+-              value: bufferMb ? `${bufferMb} MB` : t("playback_buffer_auto", {}, "Auto")
+-            })}
+-            ${this.renderToggleRow({
+-              focusKey: "playback:parallelConnections",
+-              title: t("playback_net_parallel", {}, "Parallel Connections"),
+-              subtitle: t(
+-                "playback_net_parallel_sub",
+-                {},
+-                "Use multiple connections in parallel for fetching streams. Activate when you experience buffering although your download speed is definitely more than sufficient."
+-              ),
+-              checked: parallelConnections
++              value: playbackBufferLabel(bufferMb)
+             })}
++            ${
++              parallelSupported
++                ? this.renderToggleRow({
++                    focusKey: "playback:parallelConnections",
++                    title: t("playback_net_parallel", {}, "Parallel Connections"),
++                    subtitle: t(
++                      "playback_net_parallel_sub",
++                      {},
++                      "Use multiple connections in parallel for fetching streams. Activate when you experience buffering although your download speed is definitely more than sufficient."
++                    ),
++                    checked: parallelConnections
++                  })
++                : ""
++            }
+             ${
+               parallelConnections
+                 ? this.renderActionRow({
+@@ -138,7 +142,11 @@ export function renderPlaybackSectionMarkup(model) {
+                       focusKey: "playback:toggle:buffer",
+                       leadingIcon: "memory",
+                       title: t("playback_section_buffer_network", {}, "Buffer & Network"),
+-                      subtitle: t("playback_section_buffer_network_desc", {}, "How much content to keep in memory and how to fetch streams."),
++                      subtitle: t(
++                        "playback_section_buffer_network_desc",
++                        {},
++                        "How much content to keep in memory and how to fetch streams."
++                      ),
+                       expanded: Boolean(expanded.buffer),
+                       bodyHtml: bufferBody
+                     })
+diff --git a/js/ui/screens/stream/streamScreenMethods-03-mount.js b/js/ui/screens/stream/streamScreenMethods-03-mount.js
+index 0387b670..add1d205 100644
+--- a/js/ui/screens/stream/streamScreenMethods-03-mount.js
++++ b/js/ui/screens/stream/streamScreenMethods-03-mount.js
+@@ -1,4 +1,5 @@
+ import { activeStreamLinkProfile } from "../../../data/local/streamLinkCacheStore.js";
++import { TizenPlaybackBuffer } from "../../../platform/tizen/tizenPlaybackBuffer.js";
+ import { warmStreamingLibsForPlayback } from "../../../runtime/loadStreamingLibs.js";
+ import * as internals from "./streamScreen.js";
+ 
+@@ -21,6 +22,7 @@ export function createStreamScreenMethods03() {
+ 
+   return {
+     async mount(params = {}, navigationContext = {}) {
++      TizenPlaybackBuffer.warmUp();
+       streamRepository.setLocalPluginSearchPaused(false);
+       this.container = document.getElementById("stream");
+       warmStreamingLibsForPlayback();
+diff --git a/scripts/package-tizen.mjs b/scripts/package-tizen.mjs
+index 75c08423..7e9c7b46 100644
+--- a/scripts/package-tizen.mjs
++++ b/scripts/package-tizen.mjs
+@@ -373,6 +373,17 @@ async function stageTizenEngineFsService() {
+     banner: { js: '"use strict";' },
+     logLevel: "silent"
+   });
++  // The RAM buffer of the player, shared with webOS as well.
++  await esbuildBuild({
++    entryPoints: [path.join(rootDir, "services", "webos", "src", "playbackBuffer.js")],
++    outfile: path.join(stagingDir, `${tizenEngineFsRuntimeDirRelativePath}/playback-buffer.cjs`),
++    bundle: true,
++    platform: "node",
++    format: "cjs",
++    target: "es2015",
++    supported: { "default-argument": false, destructuring: false, "rest-argument": false },
++    logLevel: "silent"
++  });
+   await cp(
+     path.join(rootDir, "services", "webos", "runtime", "dts"),
+     path.join(stagingDir, `${tizenEngineFsRuntimeDirRelativePath}/dts`),
+@@ -852,6 +863,7 @@ function requiredTizenServiceFiles({
+           `${tizenEngineFsRuntimeDirRelativePath}/mkv-source.cjs`,
+           `${tizenEngineFsRuntimeDirRelativePath}/embedded-text-subtitle-parser.cjs`,
+           `${tizenEngineFsRuntimeDirRelativePath}/audio-transcode.cjs`,
++          `${tizenEngineFsRuntimeDirRelativePath}/playback-buffer.cjs`,
+           `${tizenEngineFsRuntimeDirRelativePath}/legacy-trusted-ca.cjs`,
+           tizenPluginServiceCaRelativePath,
+           `${tizenEngineFsRuntimeDirRelativePath}/dts/ffmpeg-core.js`,
+diff --git a/scripts/test-audio-transcode-thread.mjs b/scripts/test-audio-transcode-thread.mjs
+new file mode 100644
+index 00000000..6cc850aa
+--- /dev/null
++++ b/scripts/test-audio-transcode-thread.mjs
+@@ -0,0 +1,100 @@
++import assert from "node:assert/strict";
++import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { createRequire } from "node:module";
++import { tmpdir } from "node:os";
++import path from "node:path";
++import test from "node:test";
++
++const require = createRequire(import.meta.url);
++const threads = require("../services/webos/src/audioTranscodeThread.js");
++
++// A converter that hands back what it reads, with the way of asking that thread.js has.
++const COPIES = `
++const { parentPort, workerData, receiveMessageOnPort } = require("worker_threads");
++const signal = new Int32Array(workerData.signal);
++const ask = (message) => {
++  let last = Atomics.load(signal, 0);
++  parentPort.postMessage(message);
++  for (;;) {
++    const got = receiveMessageOnPort(workerData.answers);
++    if (got && got.message.g === message.g) { if (got.message.error) throw Error(got.message.error); return got.message; }
++    if (!got) Atomics.wait(signal, 0, last);
++    last = Atomics.load(signal, 0);
++  }
++};
++parentPort.on("message", ({ g }) => {
++  let error = "";
++  try {
++    for (let b; (b = ask({ type: "input", g }).bytes).length; ) ask({ type: "output", g, bytes: b });
++  } catch (e) { error = e.message; }
++  if (error !== "superseded") parentPort.postMessage({ type: "done", g, error });
++});`;
++
++function inFolder(t) {
++  const folder = mkdtempSync(path.join(tmpdir(), "thread-"));
++  t.after(() => rmSync(folder, { recursive: true }));
++  writeFileSync(path.join(folder, "thread.js"), COPIES);
++  return folder;
++}
++const until = async (ready) => {
++  for (let i = 0; i < 400 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
++  assert.ok(ready());
++};
++
++test("a thread takes the place of the page only where everything for it is there", (t) => {
++  const folder = inFolder(t);
++  assert.equal(threads.find(folder), path.join(folder, "thread.js"));
++  assert.equal(threads.find(path.join(folder, "none")), "");
++});
++
++test("the sound goes through the thread, and a jump ends what is asked for the old place", async (t) => {
++  const made = [];
++  const failures = [];
++  const never = new Promise(() => {});
++  let release;
++  const held = new Promise((resolve) => (release = resolve));
++  const left = { 2: [Buffer.from("cd"), Buffer.from("ef"), Buffer.alloc(0)] };
++  let asked = 0;
++  const thread = threads.createThread(threads.find(inFolder(t)), {
++    input: async (g) => {
++      asked++;
++      if (g === 1) return held;
++      return left[g]?.shift() ?? never;
++    },
++    output: async (g, bytes) => void made.push([g, bytes.toString()]),
++    failed: (g, error) => failures.push([g, error])
++  });
++  t.after(() => thread.stop());
++  thread.start({ g: 1 });
++  await until(() => asked === 1);
++  thread.start({ g: 2 });
++  release(Buffer.from("ab"));
++  await until(() => made.length === 2);
++  assert.deepEqual(made, [
++    [2, "cd"],
++    [2, "ef"]
++  ]);
++  assert.deepEqual(failures, []);
++});
++
++test("a source that fails is told once, and the thread is good for the next film", async (t) => {
++  const failures = [];
++  const made = [];
++  const next = [Buffer.from("x"), Buffer.alloc(0)];
++  const thread = threads.createThread(threads.find(inFolder(t)), {
++    input: async (g) => {
++      if (g === 1) throw new Error("HTTP 500");
++      return next.shift();
++    },
++    output: async (g, bytes) => void made.push(bytes.toString()),
++    failed: (g, error) => failures.push([g, error])
++  });
++  t.after(() => thread.stop());
++  thread.start({ g: 1 });
++  await until(() => failures.length === 1);
++  assert.deepEqual(failures, [[1, "HTTP 500"]]);
++  thread.rest();
++  assert.equal(thread.broken(), false);
++  thread.start({ g: 2 });
++  await until(() => made.length === 1);
++});
+diff --git a/scripts/test-playback-buffer-jumps.mjs b/scripts/test-playback-buffer-jumps.mjs
+new file mode 100644
+index 00000000..086b6319
+--- /dev/null
++++ b/scripts/test-playback-buffer-jumps.mjs
+@@ -0,0 +1,231 @@
++// Jumps with the RAM buffer: back and forward within it need no download, and every byte is the right one.
++import assert from "node:assert/strict";
++import { createServer } from "node:http";
++import { createRequire } from "node:module";
++import test from "node:test";
++
++const buffer = createRequire(import.meta.url)("../services/webos/src/playbackBuffer.js");
++const MB = 1024 * 1024;
++const byteAt = (offset) => (offset * 2654435761 + (offset >>> 13)) >>> 24;
++const bytes = (start, length) => {
++  const out = Buffer.allocUnsafe(length);
++  for (let i = 0; i < length; i++) out[i] = byteAt(start + i);
++  return out;
++};
++
++async function host(t, size, { hangUpAfterMs = 0 } = {}) {
++  const asked = [];
++  const server = createServer((request, response) => {
++    const [, from, to] = /bytes=(\d+)-(\d*)/.exec(request.headers.range);
++    const start = Number(from);
++    const end = to ? Number(to) : size - 1;
++    const entry = { start, sent: 0 };
++    asked.push(entry);
++    response.writeHead(206, {
++      "content-type": "video/x-matroska",
++      "content-length": end - start + 1,
++      "content-range": `bytes ${start}-${end}/${size}`
++    });
++    let at = start;
++    const more = () => {
++      while (at <= end) {
++        const length = Math.min(65536, end - at + 1);
++        const going = response.write(bytes(at, length));
++        at += length;
++        entry.sent += length;
++        if (!going) return;
++      }
++      response.end();
++    };
++    response.on("drain", more);
++    if (hangUpAfterMs) setTimeout(() => response.destroy(), hangUpAfterMs);
++    more();
++  });
++  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
++  t.after(() => {
++    buffer._test.stopAll();
++    server.closeAllConnections();
++    server.close();
++  });
++  return { url: `http://127.0.0.1:${server.address().port}/film.mkv`, asked };
++}
++
++/** The player's side: one open-ended request, read as far as it is asked to. */
++async function player(t) {
++  const server = createServer((request, response) => {
++    if (!buffer.handle(request, response)) response.end();
++  });
++  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
++  t.after(() => {
++    server.closeAllConnections();
++    server.close();
++  });
++  const base = `http://127.0.0.1:${server.address().port}`;
++  let current = null;
++  return {
++    hangUp: () => current?.abort(),
++    async read(path, start, length, end = "") {
++      current?.abort();
++      current = new AbortController();
++      const response = await fetch(base + path, {
++        headers: { range: `bytes=${start}-${end}` },
++        signal: current.signal
++      });
++      assert.equal(response.status, 206);
++      const reader = response.body.getReader();
++      let at = start;
++      while (at < start + length) {
++        const { value, done } = await reader.read();
++        if (done) break;
++        for (let i = 0; i < value.length; i += 997)
++          if (value[i] !== byteAt(at + i)) assert.fail(`wrong byte at ${at + i}`);
++        at += value.length;
++      }
++      return at - start;
++    }
++  };
++}
++
++const settled = async (session) => {
++  for (let last = -1; last !== session.hi;) {
++    last = session.hi;
++    await new Promise((resolve) => setTimeout(resolve, 60));
++  }
++};
++
++test("a jump within the buffer asks the host for nothing", async (t) => {
++  const { url, asked } = await host(t, 200 * MB);
++  const play = await player(t);
++  const { id, path } = buffer._test.createSessionForTest({
++    url,
++    allowLoopback: true,
++    capacityBytes: 48 * MB
++  });
++  const session = buffer._test.getSession(id);
++  await play.read(path, 0, 30 * MB);
++  await settled(session);
++  const before = asked.length;
++  await play.read(path, 16 * MB, 4 * MB); // back
++  await play.read(path, 40 * MB, 4 * MB); // forward
++  await play.read(path, 28 * MB, 4 * MB); // and back again
++  assert.equal(asked.length, before);
++  assert.ok(session.hi - session.lo > 40 * MB);
++});
++
++test("a jump far away and back again finds what was there, and joins the pieces", async (t) => {
++  const { url, asked } = await host(t, 400 * MB);
++  const play = await player(t);
++  const { id, path } = buffer._test.createSessionForTest({
++    url,
++    allowLoopback: true,
++    capacityBytes: 48 * MB
++  });
++  const session = buffer._test.getSession(id);
++  await play.read(path, 100 * MB, 6 * MB);
++  play.hangUp();
++  const first = { start: session.lo, end: session.hi };
++  await play.read(path, 96 * MB, 2 * MB); // a little before what is there
++  await settled(session);
++  assert.ok(session.lo <= 96 * MB && session.hi > first.end, "one piece again");
++  const refetched = asked.filter(
++    ({ start }) => start > 96 * MB && start < first.end && start !== 100 * MB
++  );
++  assert.deepEqual(refetched, []);
++  assert.deepEqual(session.kept, []);
++});
++
++test("the index at the end of the file does not empty the buffer", async (t) => {
++  const { url } = await host(t, 100 * MB);
++  const play = await player(t);
++  const { id, path } = buffer._test.createSessionForTest({
++    url,
++    allowLoopback: true,
++    capacityBytes: 32 * MB
++  });
++  const session = buffer._test.getSession(id);
++  await play.read(path, 0, 4 * MB);
++  play.hangUp();
++  await new Promise((resolve) => setTimeout(resolve, 50));
++  await play.read(path, 98 * MB, 2 * MB);
++  assert.equal(session.lo, 0);
++  assert.ok(session.hi > 4 * MB);
++});
++
++test("a long pause does not end the film, though the host hangs up again and again", async (t) => {
++  const { url, asked } = await host(t, 100 * MB, { hangUpAfterMs: 120 });
++  const play = await player(t);
++  const { id, path } = buffer._test.createSessionForTest({
++    url,
++    allowLoopback: true,
++    capacityBytes: 16 * MB
++  });
++  const session = buffer._test.getSession(id);
++  await play.read(path, 0, MB);
++  await new Promise((resolve) => setTimeout(resolve, 1500));
++  assert.equal(session.error, null);
++  assert.ok(asked.length < 6, `asked ${asked.length} times during the pause`);
++  assert.ok((await play.read(path, MB, 40 * MB)) >= 40 * MB);
++});
++
++test("readers of subtitles get bytes from the buffer, and only when all are there", async (t) => {
++  const { url } = await host(t, 100 * MB);
++  const play = await player(t);
++  const { id, path } = buffer._test.createSessionForTest({
++    url,
++    allowLoopback: true,
++    capacityBytes: 32 * MB
++  });
++  await play.read(path, 0, 4 * MB);
++  await settled(buffer._test.getSession(id));
++  assert.deepEqual(buffer.read(url, 3 * MB, 3 * MB + 99).bytes, bytes(3 * MB, 100));
++  assert.equal(buffer.read(url, 60 * MB, 60 * MB + 99), null);
++  assert.equal(buffer.read("http://other/film.mkv", 0, 99), null);
++});
++
++test("random jumps always give the right bytes", async (t) => {
++  const size = 160 * MB;
++  const { url } = await host(t, size);
++  const play = await player(t);
++  const { path } = buffer._test.createSessionForTest({
++    url,
++    allowLoopback: true,
++    capacityBytes: 20 * MB
++  });
++  let seed = 7;
++  const random = (below) => (seed = (seed * 48271) % 2147483647) % below;
++  let at = 0;
++  for (let i = 0; i < 120; i++) {
++    const wide = random(4) === 0;
++    at = wide
++      ? random(size - 8 * MB)
++      : Math.min(size - 8 * MB, Math.max(0, at + random(24 * MB) - 12 * MB));
++    const length = 65536 + random(3 * MB);
++    assert.ok((await play.read(path, at, length)) >= length, `jump ${i} to ${at}`);
++    at += length;
++  }
++});
++
++test("what converts the sound reads through the buffer and takes it along", async (t) => {
++  const { url, asked } = await host(t, 400 * MB);
++  const { id } = buffer._test.createSessionForTest({
++    url,
++    allowLoopback: true,
++    capacityBytes: 48 * MB
++  });
++  const session = buffer._test.getSession(id);
++  const read = async (start, length) => {
++    const got = await buffer.follow(url, start, start + length - 1, {});
++    assert.equal(got.buffer.length, length);
++    assert.equal(got.buffer[5], byteAt(start + 5));
++  };
++  assert.equal(buffer.follow("http://example.test/other.mkv", 0, 9, {}), null);
++  await settled(session);
++  await read(0, 4 * MB);
++  await read(4 * MB, 4 * MB);
++  assert.equal(asked.length, 1, "one connection for both");
++  await read(200 * MB, 4 * MB);
++  assert.ok(session.lo >= 200 * MB - MB && session.lo <= 200 * MB);
++  // The index is small and at the end: that is read on its own.
++  assert.equal(buffer.follow(url, 399 * MB, 399 * MB + 1000, {}), null);
++  await read(0, 4 * MB);
++});
+diff --git a/scripts/test-webos-playback-buffer.mjs b/scripts/test-webos-playback-buffer.mjs
+index 50720e88..27e2db8f 100644
+--- a/scripts/test-webos-playback-buffer.mjs
++++ b/scripts/test-webos-playback-buffer.mjs
+@@ -850,6 +850,8 @@ test("webOS playback buffer setting and companion request are normalized", async
+     assert.equal(WebOsPlaybackBuffer.canBufferSource("https://cdn.example/live.m3u8"), false);
+     assert.equal(WebOsPlaybackBuffer.canBufferSource("https://cdn.example/live.mpd"), false);
+ 
++    assert.equal(WebOsPlaybackBuffer.getRequestedMb(), 128, "Auto");
++    assert.equal(DeviceLocalPlayerPreferences.setWebOsPlaybackBufferMb(-1), -1);
+     const notRequired = await WebOsPlaybackBuffer.resolve(
+       "https://cdn.example/movie.mkv",
+       {},
+diff --git a/services/tizen/runtime/tx3g-subtitle-service.cjs b/services/tizen/runtime/tx3g-subtitle-service.cjs
+index c64605d8..0fd24da8 100644
+--- a/services/tizen/runtime/tx3g-subtitle-service.cjs
++++ b/services/tizen/runtime/tx3g-subtitle-service.cjs
+@@ -12,6 +12,85 @@ var DEFAULT_PORT = 2715;
+ var service = null;
+ var audioTranscode = null;
+ var mkv = null;
++var playbackBuffer = null;
++
++function getPlaybackBuffer() {
++  // Packaged from services/webos/src/playbackBuffer.js; loaded with the first video.
++  if (!playbackBuffer) playbackBuffer = require("./playback-buffer.cjs");
++  return playbackBuffer;
++}
++
++function readJson(request, done) {
++  var text = "";
++  request.on("data", function (piece) {
++    text += piece;
++    if (text.length > 65536) request.destroy();
++  });
++  request.on("end", function () {
++    var value = null;
++    try {
++      value = JSON.parse(text);
++    } catch (_) {}
++    done(value);
++  });
++}
++
++function handlePlaybackBufferRequest(request, response, parsed) {
++  if (parsed.pathname === "/playback-buffer-create" && request.method === "POST") {
++    readJson(request, function (options) {
++      var buffer = getPlaybackBuffer();
++      Promise.resolve()
++        .then(function () {
++          return buffer.createReady(options || {});
++        })
++        .then(
++          function (result) {
++            sendJson(response, 200, result);
++          },
++          function () {
++            sendJson(response, 422, { disabled: true, reason: "failed" });
++          }
++        );
++    });
++    return true;
++  }
++  // Before a film is opened: what plays it takes a moment to load.
++  if (parsed.pathname === "/warm-up") {
++    sendJson(response, 200, { returnValue: true });
++    setTimeout(function () {
++      try {
++        getPlaybackBuffer();
++        getAudioTranscode().warmUp();
++      } catch (_) {}
++    }, 0);
++    return true;
++  }
++  if (parsed.pathname === "/about") {
++    sendJson(response, 200, Object.assign({ freeMb: getPlaybackBuffer().availableMb() }, getAudioTranscode().about()));
++    return true;
++  }
++  if (parsed.pathname === "/playback-buffer-status") {
++    var found = playbackBuffer && playbackBuffer.status(parsed.query.id);
++    sendJson(response, 200, Object.assign({ active: Boolean(found) }, found || {}));
++    return true;
++  }
++  if (parsed.pathname === "/playback-buffer-stop") {
++    if (playbackBuffer) playbackBuffer.stop(parsed.query.id, parsed.query.requestId);
++    sendJson(response, 200, { returnValue: true });
++    return true;
++  }
++  if (String(parsed.pathname || "").indexOf("/playback-buffer/") === 0) {
++    // The page reads the header of the file here too.
++    response.setHeader("Access-Control-Allow-Origin", "*");
++    if (request.method === "OPTIONS") {
++      response.writeHead(204, { "Access-Control-Allow-Headers": "Range", "Access-Control-Max-Age": "86400" });
++      response.end();
++      return true;
++    }
++    return getPlaybackBuffer().handle(request, response);
++  }
++  return false;
++}
+ 
+ function getAudioTranscode() {
+   if (!audioTranscode) {
+@@ -119,6 +198,9 @@ function handleRequest(request, response) {
+   if (handleAudioTranscodeRequest(request, response, parsed)) {
+     return;
+   }
++  if (handlePlaybackBufferRequest(request, response, parsed)) {
++    return;
++  }
+   if (request.method === "OPTIONS") {
+     response.writeHead(204, {
+       "Access-Control-Allow-Origin": "*",
+diff --git a/services/webos/runtime/dts/thread.js b/services/webos/runtime/dts/thread.js
+new file mode 100644
+index 00000000..b0ac66d2
+--- /dev/null
++++ b/services/webos/runtime/dts/thread.js
+@@ -0,0 +1,150 @@
++// worker.js for a thread of the service: Samsung's player freezes the page during a jump, and with it
++// everything that a Worker of the page asks for. Nothing here goes through the page.
++"use strict";
++const { parentPort, workerData, receiveMessageOnPort } = require("worker_threads");
++const fs = require("fs");
++const path = require("path");
++const vm = require("vm");
++
++const CPU_BUDGET = 0.95; // as in worker.js
++const SUPERSEDED = "superseded";
++const signal = new Int32Array(workerData.signal);
++const answers = workerData.answers;
++
++// The module was built for a Worker of a browser.
++globalThis.self = globalThis;
++globalThis.location = { href: "file:///ffmpeg-core.js" };
++vm.runInThisContext(
++  `${fs.readFileSync(path.join(__dirname, "ffmpeg-core.js"), "utf8")};globalThis.createFFmpegCore=createFFmpegCore;`
++);
++const compiled = WebAssembly.compile(fs.readFileSync(path.join(__dirname, "ffmpeg-core.wasm")));
++
++/** Asks the service and waits for the answer: FFmpeg reads and writes in one go. */
++function ask(message) {
++  const seen = Atomics.load(signal, 0);
++  parentPort.postMessage(message, message.bytes ? [message.bytes.buffer] : []);
++  for (let last = seen; ; last = Atomics.load(signal, 0)) {
++    const answer = receiveMessageOnPort(answers);
++    if (answer && answer.message.g === message.g) {
++      if (answer.message.error) throw Error(answer.message.error);
++      return answer.message;
++    }
++    if (!answer) Atomics.wait(signal, 0, last);
++  }
++}
++
++async function run({ g, downmix, format, bitrate }) {
++  let chunk = new Uint8Array(0);
++  let cursor = 0;
++  let ended = false;
++  let waited = 0;
++  let outputBytes = 0;
++  let warm = null;
++  let started = 0;
++  let batch = new Uint8Array(65536);
++  let filled = 0;
++  const wait = (message) => {
++    const from = performance.now();
++    const answer = ask(message);
++    waited += performance.now() - from;
++    return answer;
++  };
++  const flush = () => {
++    if (!filled) return;
++    const bytes = batch.slice(0, filled);
++    filled = 0;
++    wait({ type: "output", g, bytes });
++    const busy = performance.now() - started - waited;
++    if (!warm) {
++      if (outputBytes >= bitrate * 250) warm = { busy, outputBytes };
++    } else if (outputBytes - warm.outputBytes >= bitrate * 1000) {
++      const load = (busy - warm.busy) / ((outputBytes - warm.outputBytes) / (bitrate / 8));
++      if (load > CPU_BUDGET) throw Error(`cpu-budget ${load.toFixed(2)}`);
++    }
++  };
++  const module = await compiled;
++  const core = await createFFmpegCore({
++    mainScriptUrlOrBlob: `#${Buffer.from("{}").toString("base64")}`,
++    instantiateWasm(imports, done) {
++      WebAssembly.instantiate(module, imports).then((instance) => done(instance, module));
++      return {};
++    }
++  });
++  const logs = [];
++  core.setLogger(({ message }) => {
++    logs.push(message);
++    if (logs.length > 8) logs.shift();
++  });
++  const input = core.FS.makedev(64, 0);
++  const output = core.FS.makedev(64, 1);
++  core.FS.registerDevice(input, {
++    open(stream) {
++      stream.seekable = false;
++    },
++    read(stream, buffer, offset, length) {
++      if (cursor === chunk.length && !ended) {
++        // The player waits for the first seconds: hand them over before asking for more.
++        if (outputBytes < bitrate * 250) flush();
++        chunk = wait({ type: "input", g }).bytes;
++        cursor = 0;
++        ended = chunk.length === 0;
++      }
++      const size = Math.min(length, chunk.length - cursor);
++      buffer.set(chunk.subarray(cursor, cursor + size), offset);
++      cursor += size;
++      return size;
++    }
++  });
++  core.FS.registerDevice(output, {
++    open(stream) {
++      stream.seekable = false;
++    },
++    write(stream, buffer, offset, length) {
++      if (filled + length > batch.length) flush();
++      if (length > batch.length) batch = new Uint8Array(length);
++      batch.set(buffer.subarray(offset, offset + length), filled);
++      filled += length;
++      outputBytes += length;
++      if (filled >= 65536) flush();
++      return length;
++    }
++  });
++  core.FS.mkdev("/input", 438, input);
++  core.FS.mkdev("/output", 438, output);
++  core.reset();
++  core.setTimeout(-1);
++  started = performance.now();
++  // The arguments of worker.js, which says why.
++  const code = core.exec(
++    "-xerror", "-err_detect", "explode", "-y", "-hide_banner", "-loglevel", "error", "-threads", "1",
++    "-probesize", "65536", "-analyzeduration", "100000",
++    ...(downmix ? ["-downmix", "5.1(side)"] : []),
++    ...(format === "dts" ? ["-core_only", "1"] : []),
++    "-f", format === "truehd" || format === "flac" ? format : "dts", "-i", "/input",
++    ...(downmix ? ["-ac", "6", "-af", "aresample=rematrix_maxval=1"] : []),
++    "-ar", "48000", "-c:a", "ac3", "-b:a", `${bitrate}k`, "-flush_packets", "1", "-f", "ac3", "/output"
++  );
++  flush();
++  if (code !== 0) throw Error(`exit ${code} ${logs.join(" ").slice(0, 200)}`);
++}
++
++let next = null;
++let running = false;
++parentPort.on("message", async (job) => {
++  next = job;
++  if (running) return;
++  running = true;
++  while (next) {
++    const now = next;
++    next = null;
++    let error = "";
++    try {
++      await run(now);
++    } catch (problem) {
++      error = String((problem && problem.message) || problem);
++    }
++    // What arrived for a place that nobody waits for any more is thrown away.
++    if (error !== SUPERSEDED) parentPort.postMessage({ type: "done", g: now.g, error });
++  }
++  running = false;
++});
+diff --git a/services/webos/src/audioTranscode.js b/services/webos/src/audioTranscode.js
+index 0e271960..9401a7a8 100644
+--- a/services/webos/src/audioTranscode.js
++++ b/services/webos/src/audioTranscode.js
+@@ -13,7 +13,8 @@ var fs = require("fs"),
+   createSourceRequest = require("./audioTranscodeUnits").createSourceRequest,
+   withRetry = require("./audioTranscodeUnits").withRetry,
+   patches = require("./audioTranscodePatches"),
+-  reconcileDtsClock = require("./audioTranscodeClock").reconcileDtsClock;
++  reconcileDtsClock = require("./audioTranscodeClock").reconcileDtsClock,
++  threads = require("./audioTranscodeThread");
+ const BUFFER_BUDGET = 24 * 1024 * 1024;
+ // Convert past the next cue so a Tizen seek has enough contiguous audio for
+ // AVPlay to finish seeking, without converting an unbounded sparse cue range.
+@@ -37,6 +38,7 @@ var source = null,
+   mediaError = null,
+   creation = 0;
+ const waiters = new Set();
++let thread = null;
+ let generation = 0,
+   session = null,
+   playhead = 0;
+@@ -55,6 +57,10 @@ const wait = () =>
+ const fetchRange = (start, end, context) => {
+   const request = source.request,
+     ctx = context || requestContext;
++  // The buffer of the player brings the film for both, and what was heard is still in it.
++  const buffer = typeof global === "undefined" ? null : global.nuvigoPlaybackBuffer;
++  const followed = buffer ? buffer.follow(source.url, start, end, ctx) : null;
++  if (followed) return followed;
+   return withRetry(ctx, () => request(start, end, 8 * 1024 * 1024, ctx));
+ };
+ const sourceReader = (ctx) =>
+@@ -208,6 +214,13 @@ function createGeneration(unit) {
+     trackNumber: source.trackNumber
+   };
+   wake();
++  if (thread)
++    thread.start({
++      g: session.g,
++      downmix: source.downmix,
++      format: source.format,
++      bitrate: source.frameBytes / 4
++    });
+   return session;
+ }
+ async function noteEmptyInput(s, index) {
+@@ -441,6 +454,43 @@ function converted(s, index) {
+   s.conversions.set(index, promise);
+   return promise;
+ }
++/** Takes AC3 frames of the encoder, and lets it wait when it is far ahead. */
++async function takeFrames(s, bytes) {
++  while (!s.cancelled && s.frames.length > Math.max(96, s.wanted)) await wait();
++  if (s.cancelled) throw Error("cancelled");
++  const b = Buffer.concat([s.partial, bytes]);
++  let p = 0;
++  const frameBytes = source.frameBytes;
++  while (p + frameBytes <= b.length) {
++    if (b[p] !== 11 || b[p + 1] !== 119) throw Error("ac3-sync");
++    s.frames.push(Buffer.from(b.subarray(p, p + frameBytes)));
++    p += frameBytes;
++  }
++  s.partial = Buffer.from(b.subarray(p));
++  s.outputBytes += bytes.length;
++  wake();
++}
++// The thread stays for the next film: on a TV it takes seconds to get ready.
++let standing = null;
++function startThread() {
++  if (standing && !standing.broken()) return standing;
++  const file = threads.find(root);
++  if (!file) return null;
++  const of = (g) => {
++    if (!session || session.g !== g) throw Error("cancelled");
++    return session;
++  };
++  standing = threads.createThread(file, {
++    input: async (g) => input(of(g)),
++    output: async (g, bytes) => takeFrames(of(g), bytes),
++    failed(g, error) {
++      if (!session || session.g !== g || session.cancelled) return;
++      session.error = error;
++      wake();
++    }
++  });
++  return standing;
++}
+ function cors(res) {
+   res.setHeader("Access-Control-Allow-Origin", "*");
+ }
+@@ -587,19 +637,7 @@ async function handleRequest(req, res) {
+         req.on("error", onError);
+         req.on("close", onClose);
+       });
+-      while (!s.cancelled && s.frames.length > Math.max(96, s.wanted)) await wait();
+-      if (s.cancelled) throw Error("cancelled");
+-      const b = Buffer.concat([s.partial].concat(parts));
+-      let p = 0;
+-      const frameBytes = source.frameBytes;
+-      while (p + frameBytes <= b.length) {
+-        if (b[p] !== 11 || b[p + 1] !== 119) throw Error("ac3-sync");
+-        s.frames.push(Buffer.from(b.subarray(p, p + frameBytes)));
+-        p += frameBytes;
+-      }
+-      s.partial = Buffer.from(b.subarray(p));
+-      s.outputBytes += bytes;
+-      wake();
++      await takeFrames(s, Buffer.concat(parts));
+       return res.end("ok");
+     }
+     if (u.pathname !== "/media.mkv") {
+@@ -794,6 +832,8 @@ async function handleRequest(req, res) {
+ function stop(id) {
+   if (id && id !== sessionId) return false;
+   creation++;
++  if (thread) thread.rest();
++  thread = null;
+   if (session) {
+     session.cancelled = true;
+     t.cancelRequestContext(session.requestContext);
+@@ -819,6 +859,9 @@ async function createSession(options) {
+   requestContext = ctx;
+   const deadline = setTimeout(() => t.cancelRequestContext(ctx), 25000);
+   let prepared;
++  // The converter gets ready while the file is looked at.
++  const threaded = Number.isFinite(Number(options.ahead)) && !options.compatible;
++  if (threaded) thread = startThread();
+   try {
+     prepared = options.compatible
+       ? await prepareCompatible(options.url, ctx)
+@@ -839,6 +882,8 @@ async function createSession(options) {
+   // webOS window. Without it (webOS) the conversion is not paced by the playhead.
+   const ahead = Number(options.ahead);
+   source = {
++    url: options.url,
++    downmix: prepared.downmix,
+     request: createSourceRequest(options.url, t.requestRange, prepared.resolvedUrl),
+     agents: t.createRangeAgents(),
+     passthrough: Boolean(options.compatible),
+@@ -860,6 +905,7 @@ async function createSession(options) {
+   sessionId = crypto.randomBytes(16).toString("hex");
+   playhead = 0;
+   return {
++    threaded: Boolean(thread),
+     id: sessionId,
+     path: "/audio-transcode/" + sessionId,
+     trackIndex: prepared.trackIndex,
+@@ -905,4 +951,10 @@ function handle(req, res) {
+   void handleRequest(req, res);
+   return true;
+ }
+-module.exports = { createSession: createSession, stop: stop, handle: handle };
++module.exports = {
++  createSession: createSession,
++  stop: stop,
++  handle: handle,
++  warmUp: startThread,
++  about: threads.about
++};
+diff --git a/services/webos/src/audioTranscodeThread.js b/services/webos/src/audioTranscodeThread.js
+new file mode 100644
+index 00000000..283c0258
+--- /dev/null
++++ b/services/webos/src/audioTranscodeThread.js
+@@ -0,0 +1,129 @@
++// Runs the conversion of the sound in a thread of the service, where the TV's Node.js has threads.
++// Elsewhere the page does it in a Worker (runtime/dts/worker.js).
++var fs = require("fs");
++var path = require("path");
++var threads = null;
++try {
++  threads = require("worker_threads");
++} catch (_) {}
++
++/** A little memory that both sides see. Samsung hides the class of it, but not what WebAssembly makes. */
++function sharedMemory() {
++  try {
++    if (typeof SharedArrayBuffer === "function") return new SharedArrayBuffer(4);
++    return new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer;
++  } catch (_) {
++    return null;
++  }
++}
++
++function find(root) {
++  var file = path.join(root, "thread.js");
++  if (
++    !threads ||
++    typeof threads.receiveMessageOnPort !== "function" ||
++    typeof WebAssembly !== "object" ||
++    typeof Atomics !== "object" ||
++    !sharedMemory() ||
++    !fs.existsSync(file)
++  )
++    return "";
++  return file;
++}
++
++/** `input(g)` resolves the next bytes of the source, `output(g, bytes)` takes what was made of them. */
++function createThread(file, handlers) {
++  var memory = sharedMemory();
++  var signal = new Int32Array(memory);
++  var channel = new threads.MessageChannel();
++  var current = 0;
++  var stopped = false;
++  var broken = false;
++  var worker = new threads.Worker(file, {
++    workerData: { signal: memory, answers: channel.port2 },
++    transferList: [channel.port2]
++  });
++  // Neither keeps the service running on its own.
++  worker.unref();
++  channel.port1.unref();
++
++  function answer(message) {
++    if (stopped) return;
++    channel.port1.postMessage(message);
++    Atomics.add(signal, 0, 1);
++    Atomics.notify(signal, 0);
++  }
++  function serve(message, work) {
++    if (message.g !== current) return answer({ g: message.g, error: "superseded" });
++    return work().then(
++      function (bytes) {
++        answer(
++          message.g === current
++            ? { g: message.g, bytes: bytes }
++            : { g: message.g, error: "superseded" }
++        );
++      },
++      function (error) {
++        var cancelled = message.g !== current || (error && error.message === "cancelled");
++        answer({ g: message.g, error: "superseded" });
++        if (!cancelled) handlers.failed(message.g, String((error && error.message) || error));
++      }
++    );
++  }
++  worker.on("message", function (message) {
++    if (stopped) return;
++    if (message.type === "input") {
++      serve(message, function () {
++        return handlers.input(message.g).then(function (bytes) {
++          return new Uint8Array(bytes); // a copy: the pool of small buffers is shared
++        });
++      });
++    } else if (message.type === "output") {
++      serve(message, function () {
++        return handlers.output(message.g, Buffer.from(message.bytes)).then(function () {
++          return new Uint8Array(0);
++        });
++      });
++    } else if (message.type === "done" && message.g === current && message.error) {
++      handlers.failed(message.g, message.error);
++    }
++  });
++  worker.on("error", function (error) {
++    broken = true;
++    if (!stopped) handlers.failed(current, "thread: " + ((error && error.message) || error));
++  });
++  return {
++    start: function (job) {
++      current = job.g;
++      worker.postMessage(job);
++    },
++    broken: function () {
++      return broken || stopped;
++    },
++    /** Lets go of what it does, and waits for the next film. */
++    rest: function () {
++      current = 0;
++    },
++    stop: function () {
++      stopped = true;
++      current = 0;
++      channel.port1.close();
++      worker.terminate();
++    }
++  };
++}
++
++/** What this Node.js has of what the thread needs, for a look from outside. */
++function about() {
++  return {
++    node: process.version,
++    threads: Boolean(threads),
++    ports: Boolean(threads && threads.receiveMessageOnPort),
++    memory: typeof SharedArrayBuffer,
++    shared: String(sharedMemory()),
++    atomics: typeof Atomics,
++    wasm: typeof WebAssembly
++  };
++}
++
++module.exports = { about: about, find: find, createThread: createThread };
+diff --git a/services/webos/src/bitmapSubtitles.js b/services/webos/src/bitmapSubtitles.js
+index 894c6bfe..840602bb 100644
+--- a/services/webos/src/bitmapSubtitles.js
++++ b/services/webos/src/bitmapSubtitles.js
+@@ -333,6 +333,20 @@ function createRangeRequestContext(sharedAgents) {
+ 
+ function requestRange(url, start, end, maxBytes, redirects, requestContext, timeoutMs) {
+   var redirectCount = Number(redirects || 0);
++  // What is being watched may already be in the buffer of the player.
++  var buffer = typeof global === "undefined" ? null : global.nuvigoPlaybackBuffer;
++  var known =
++    buffer && !(requestContext && (requestContext.cancelled || requestContext.strictMkvRange))
++      ? buffer.read(url, start, end)
++      : null;
++  if (known && known.bytes.length <= maxBytes) {
++    return Promise.resolve({
++      buffer: known.bytes,
++      totalSize: known.total,
++      finalUrl: url,
++      statusCode: 206
++    });
++  }
+   return new Promise(function (resolve, reject) {
+     var settled = false;
+     function finishResolve(value) {
+diff --git a/services/webos/src/playbackBuffer.js b/services/webos/src/playbackBuffer.js
+index 8b072d95..e4cfa304 100644
+--- a/services/webos/src/playbackBuffer.js
++++ b/services/webos/src/playbackBuffer.js
+@@ -14,20 +14,30 @@ function resolveUrl(base, location) {
+   return urlModule.resolve(base, String(location || "").replace(/[\x80-\xff]+/g, escape));
+ }
+ 
++// How much of what was played stays in the buffer: half of it, so a jump back needs no download either.
+ var HISTORY_BYTES = 2 * 1024 * 1024;
++var HISTORY_SHARE = 2; // the player itself has read ahead of what it shows
++var HISTORY_FROM_BYTES = 16 * 1024 * 1024; // smaller buffers keep HISTORY_BYTES
++// Pieces that a jump leaves behind are used again when a later jump comes back to them.
++var MIN_KEPT_BYTES = 512 * 1024;
++var REOPEN_BYTES = 4 * 1024 * 1024;
++// The converter of the sound asks for eight blocks of 4 MB at once.
++var FOLLOW_BYTES = 40 * 1024 * 1024;
++var FOLLOW_FROM_BYTES = 256 * 1024;
+ var SKIP_BYTES = 1024 * 1024;
+ var READ_CHUNK_BYTES = 256 * 1024;
+ var SMALL_REQUEST_BYTES = 4 * 1024 * 1024;
+ var MIN_FREE_MB = 100;
+ var ACTIVE_RANGE_ALLOWANCE_MB = 4;
+ var META_WAIT_MS = 3000;
++var READY_WAIT_MS = 5000;
+ var MAX_REDIRECTS = 5;
+ var UPSTREAM_STALL_MS = 15000;
+ var UPSTREAM_RETRY_DELAYS = [250, 500, 1000, 2000];
+ var MAX_HEADER_COUNT = 40;
+ var MAX_HEADER_VALUE = 4096;
+ var MAX_HEAD_PROBE_BYTES = 256;
+-var BUFFER_MIB_VALUES = [64, 128, 256];
++var BUFFER_MIB_VALUES = [64, 128, 256, 384];
+ // Android PlayerSettings: MIN/MAX_PARALLEL_CONNECTION_COUNT and EARNED_PREFETCH_BYTES.
+ var MIN_CONNECTIONS = 2;
+ var MAX_CONNECTIONS = 4;
+@@ -349,14 +359,105 @@ function activeMinCursor(session) {
+     if (stream.closed) return;
+     if (min === null || stream.cursor < min) min = stream.cursor;
+   });
++  session.followers.forEach(function (follower) {
++    if (min === null || follower.start < min) min = follower.start;
++  });
+   return min === null ? session.primaryCursor : Math.min(min, session.primaryCursor);
+ }
+ 
++function historyBytes(session) {
++  return session.capBytes >= HISTORY_FROM_BYTES
++    ? Math.floor(session.capBytes / HISTORY_SHARE)
++    : HISTORY_BYTES;
++}
++
+ function roomForWrite(session) {
+   var cursor = Math.min(activeMinCursor(session), session.hi);
+-  var floor = Math.max(session.lo, cursor - HISTORY_BYTES);
+-  if (floor > session.lo) session.lo = floor;
+-  return session.capBytes - (session.hi - session.lo);
++  var floor = Math.max(session.lo, cursor - historyBytes(session));
++  // Parts write behind `hi`, so what they may overwrite has to be given up first. A single
++  // connection gives it up while it writes: until then it can still be read.
++  if (session.connections > 1 && floor > session.lo) session.lo = floor;
++  return session.capBytes - (session.hi - floor);
++}
++
++function keepPiece(session, start, end) {
++  if (end - start >= MIN_KEPT_BYTES) session.kept.push({ start: start, end: end });
++}
++
++/** Takes out of the kept pieces what `size` bytes at `offset` overwrite in the ring. */
++function overwriteKept(session, offset, size) {
++  if (!session.kept.length) return;
++  var cap = session.capBytes;
++  var pieces = session.kept;
++  session.kept = [];
++  pieces.forEach(function (piece) {
++    var length = piece.end - piece.start;
++    var from = (((offset - piece.start) % cap) + cap) % cap;
++    var to = from + size;
++    var head = Math.max(0, to - cap); // the write goes around the end of the ring
++    if (from >= length) {
++      keepPiece(session, piece.start + Math.min(head, length), piece.end);
++      return;
++    }
++    keepPiece(session, piece.start + head, piece.start + from);
++    if (to < length) keepPiece(session, piece.start + to, piece.end);
++  });
++}
++
++/** The kept piece that comes next in the file. */
++function pieceAhead(session) {
++  var next = null;
++  session.kept.forEach(function (piece) {
++    if (piece.start >= session.hi && (!next || piece.start < next.start)) next = piece;
++  });
++  return next;
++}
++
++/** Goes to another place of the file, with what the buffer still has of it. */
++function moveTo(session, start) {
++  cancelUpstream(session);
++  if (session.connections > 1) session.kept = [];
++  else keepPiece(session, session.lo, session.hi);
++  session.eof = false;
++  session.error = null;
++  session.waitingForRoom = false;
++  session.primaryCursor = start;
++  var known = null;
++  session.kept.forEach(function (piece) {
++    if (piece.start <= start && start < piece.end) known = piece;
++  });
++  if (!known) {
++    session.lo = start;
++    session.hi = start;
++    startUpstream(session, start);
++    return;
++  }
++  session.kept.splice(session.kept.indexOf(known), 1);
++  session.lo = known.start;
++  session.hi = known.end;
++  continueAfterPiece(session);
++}
++
++/** The bytes up to `hi` are there: the download goes on behind them, once there is room for more. */
++function continueAfterPiece(session) {
++  cancelUpstream(session);
++  session.retryAttempt = 0;
++  session.noProgressEnds = 0;
++  if (session.totalBytes > 0 && session.hi >= session.totalBytes) {
++    finishComplete(session);
++    return;
++  }
++  session.waitingForRoom = true;
++  notifyWaiters(session);
++  openWhenRoom(session);
++}
++
++function openWhenRoom(session) {
++  if (!session.waitingForRoom) return;
++  if (roomForWrite(session) < Math.min(REOPEN_BYTES, session.capBytes / 8)) return;
++  session.waitingForRoom = false;
++  session.retryAttempt = 0;
++  openUpstreamRequest(session, session.hi, 0);
+ }
+ 
+ function clearStallTimer(session) {
+@@ -445,6 +546,7 @@ function markFallback(session, reason) {
+   releaseRing(session);
+   session.lo = 0;
+   session.hi = 0;
++  session.kept = [];
+   session.headBytes = null;
+   notifyWaiters(session);
+ }
+@@ -454,6 +556,8 @@ function writeRingBytes(session, source, start, length) {
+   var maxRemaining =
+     session.totalBytes >= 0 ? Math.max(0, session.totalBytes - session.hi) : length;
+   var size = Math.min(length, maxRemaining);
++  var ahead = pieceAhead(session);
++  if (ahead) size = Math.min(size, ahead.start - session.hi);
+   if (size <= 0) return 0;
+   if (session.hi === 0 && !session.sniffedType && !session.sniffDone) {
+     var probeLength = Math.min(size, MAX_HEAD_PROBE_BYTES - session.headBytes.length);
+@@ -478,8 +582,10 @@ function writeRingBytes(session, source, start, length) {
+     }
+   }
+   if (session.stopped || session.fallback || session.error) return 0;
++  overwriteKept(session, session.hi, size);
+   copyToRing(session, session.hi, source, start, size);
+   session.hi += size;
++  if (session.hi - session.lo > session.capBytes) session.lo = session.hi - session.capBytes;
+   return size;
+ }
+ 
+@@ -530,6 +636,13 @@ function writeUpstreamData(session, chunk, start, length) {
+   session.sniffDone = session.sniffDone || session.hi >= Math.min(12, session.totalBytes || 12);
+   session.retryAttempt = 0;
+   session.noProgressEnds = 0;
++  var ahead = pieceAhead(session);
++  if (ahead && ahead.start === session.hi) {
++    session.kept.splice(session.kept.indexOf(ahead), 1);
++    session.hi = ahead.end;
++    continueAfterPiece(session);
++    return 0; // this download is over
++  }
+   if (session.totalBytes >= 0 && session.hi >= session.totalBytes) {
+     finishComplete(session);
+   } else {
+@@ -713,6 +826,7 @@ function pauseUpstream(session) {
+ 
+ function pumpUpstream(session) {
+   if (!session || session.stopped || session.fallback || session.error) return;
++  openWhenRoom(session);
+   pumpParts(session);
+   while (session.pendingChunk) {
+     var pendingRoom = roomForWrite(session);
+@@ -863,6 +977,11 @@ function onUpstreamFailure(session, token, offset, error, status) {
+     return;
+   }
+   if (session.hi > offset) session.retryAttempt = 0;
++  // A host hangs up on a download that stands still while the film is paused: ask again when it is needed.
++  if (session.hi > session.lo && roomForWrite(session) <= 0) {
++    session.waitingForRoom = true;
++    return;
++  }
+   if (session.retryAttempt >= UPSTREAM_RETRY_DELAYS.length) {
+     if (session.streams.size === 0) markFallback(session, "upstream-error");
+     else markSessionError(session, error);
+@@ -1088,22 +1207,6 @@ function startUpstream(session, offset) {
+   openUpstreamRequest(session, offset, 0);
+ }
+ 
+-function restartUpstream(session, offset) {
+-  cancelUpstream(session);
+-  session.lo = offset;
+-  session.hi = offset;
+-  session.eof = false;
+-  session.error = null;
+-  session.primaryCursor = offset;
+-  session.upstreamEnded = false;
+-  session.upstreamPaused = false;
+-  session.pendingChunk = null;
+-  session.pendingOffset = 0;
+-  session.retryAttempt = 0;
+-  session.noProgressEnds = 0;
+-  startUpstream(session, offset);
+-}
+-
+ function stopSession(session) {
+   if (!session || session.stopped) return;
+   session.stopped = true;
+@@ -1112,6 +1215,7 @@ function stopSession(session) {
+   releaseRing(session);
+   session.lo = 0;
+   session.hi = 0;
++  session.kept = [];
+   session.waiters.clear();
+   [session.httpAgent, session.httpsAgent].forEach(function (agent) {
+     if (agent && typeof agent.destroy === "function") {
+@@ -1161,6 +1265,9 @@ function createSessionWithConfig(config) {
+     ring: ring,
+     lo: 0,
+     hi: 0,
++    kept: [],
++    followers: new Set(),
++    waitingForRoom: false,
+     totalBytes: -1,
+     upstreamContentType: "",
+     sniffedType: "",
+@@ -1190,7 +1297,7 @@ function createSessionWithConfig(config) {
+     noProgressEnds: 0,
+     retryTimer: null,
+     stallTimer: null,
+-    finalUrl: "",
++    finalUrl: config.finalUrl || "",
+     finalRetryUsed: false,
+     httpAgent: new http.Agent({
+       keepAlive: true,
+@@ -1249,6 +1356,7 @@ function createSession(options) {
+     requestId: requestId,
+     url: String(options.url).trim(),
+     fallbackUrl: fallbackUrl,
++    finalUrl: parseHttpUrl(options.finalUrl, false) ? String(options.finalUrl).trim() : "",
+     headers: normalizeHeaders(options.headers),
+     sourceType: options.sourceType || "",
+     userAgent: String(options.userAgent || "").slice(0, 512),
+@@ -1259,6 +1367,21 @@ function createSession(options) {
+   });
+ }
+ 
++/** Like createSession, but answers when the host has: a source that cannot be buffered never reaches the player. */
++function createReady(options) {
++  var created = createSession(options);
++  var session = sessions.get(created.id);
++  if (!session) return Promise.resolve(created);
++  return waitForMeta(session, READY_WAIT_MS).then(function () {
++    if (!session.stopped && !session.fallback && !session.error && sessionMetaReady(session)) {
++      return created;
++    }
++    var reason = session.fallbackReason || (session.stopped ? "stopped" : "startup-timeout");
++    stopSession(session);
++    return { disabled: true, reason: reason, requestedMb: created.requestedMb, bufferMb: 0 };
++  });
++}
++
+ function stop(id, requestId) {
+   var key = String(id || "").trim();
+   var session = sessions.get(key);
+@@ -1281,6 +1404,82 @@ function status(id) {
+   return { bufferedBytes: session.hi - session.lo, capacityBytes: session.capBytes };
+ }
+ 
++/** Bytes of a file for the readers of its subtitles, when the buffer has all of them; else null. */
++function read(url, start, end) {
++  var found = null;
++  sessions.forEach(function (session) {
++    if (session.stopped || session.fallback || session.error || !session.ring || !(end >= start))
++      return;
++    if (url !== session.url && url !== session.finalUrl && url !== session.fallbackUrl) return;
++    var inside =
++      (start >= session.lo && end < session.hi) ||
++      session.kept.some(function (piece) {
++        return start >= piece.start && end < piece.end;
++      });
++    if (inside)
++      found = { bytes: readRingBytes(session, start, end - start + 1), total: session.totalBytes };
++  });
++  return found;
++}
++
++/**
++ * The same for the one that converts the sound: it reads the film in the order that it is played, so the
++ * buffer goes where it reads. Null when the bytes have to come from somewhere else.
++ */
++function follow(url, start, end, context) {
++  var known = read(url, start, end);
++  if (known) {
++    return Promise.resolve({ buffer: known.bytes, totalSize: known.total, statusCode: 206 });
++  }
++  var session = null;
++  sessions.forEach(function (candidate) {
++    if (url === candidate.url || url === candidate.finalUrl) session = candidate;
++  });
++  if (!session || session.stopped || session.fallback || session.error || !session.ring)
++    return null;
++  if (!(session.totalBytes > 0) || end >= session.totalBytes) return null;
++  // Headers and the index are small and somewhere else: they do not move the buffer.
++  var small = end - start < FOLLOW_FROM_BYTES;
++  var near = start >= session.lo && start <= session.hi + (small ? SKIP_BYTES : FOLLOW_BYTES);
++  if (!near && small) return null;
++  if (!near) {
++    closeAllStreams(session);
++    session.primaryStream = null;
++    session.followers.clear();
++    moveTo(session, start);
++  }
++  var follower = { start: start };
++  session.followers.add(follower);
++  pumpUpstream(session);
++  function done() {
++    session.followers.delete(follower);
++  }
++  function step() {
++    var bytes = read(url, start, end);
++    if (bytes) {
++      done();
++      session.primaryCursor = Math.max(start, Math.min(end + 1, session.hi));
++      pumpUpstream(session);
++      return { buffer: bytes.bytes, totalSize: bytes.total, statusCode: 206 };
++    }
++    if (
++      session.stopped ||
++      session.fallback ||
++      session.error ||
++      !session.followers.has(follower) ||
++      (context && context.cancelled)
++    ) {
++      done();
++      var gone = new Error("cancelled");
++      gone.code = "REQUEST_SUPERSEDED";
++      throw session.error || gone;
++    }
++    pumpUpstream(session);
++    return waitForChange(session, 1000).then(step);
++  }
++  return Promise.resolve().then(step);
++}
++
+ function sendSimple(res, statusCode, message) {
+   try {
+     var body = String(message || "");
+@@ -1329,11 +1528,12 @@ function waitDrain(res) {
+   });
+ }
+ 
+-function waitForMeta(session) {
++function waitForMeta(session, limitMs) {
+   if (sessionMetaReady(session) || session.fallback || session.stopped || session.error) {
+     return Promise.resolve();
+   }
+-  var timeoutMs = Number(session.metaWaitMs) > 0 ? Number(session.metaWaitMs) : META_WAIT_MS;
++  var timeoutMs =
++    limitMs || (Number(session.metaWaitMs) > 0 ? Number(session.metaWaitMs) : META_WAIT_MS);
+   return new Promise(function (resolve) {
+     var settled = false;
+     var timer = null;
+@@ -1539,9 +1739,9 @@ function serveLocal(session, req, res) {
+     if (
+       (needsRestart || end >= session.hi + roomForWrite(session)) &&
+       rangeLength <= SMALL_REQUEST_BYTES &&
+-      existingPrimary &&
+-      !existingPrimary.closed
++      ((existingPrimary && !existingPrimary.closed) || session.delivered)
+     ) {
++      // Samsung's player hangs up before it looks at the index at the end of the file.
+       await serveAuxiliaryRange(session, res, start, end, total);
+       return;
+     }
+@@ -1550,7 +1750,7 @@ function serveLocal(session, req, res) {
+       if (!sameAsWindowStart) {
+         closeAllStreams(session);
+         session.primaryStream = null;
+-        restartUpstream(session, start);
++        moveTo(session, start);
+         promotePrimary = true;
+       }
+     }
+@@ -1600,6 +1800,7 @@ function serveLocal(session, req, res) {
+         if (position < session.lo) throw new Error("Playback buffer range evicted");
+         if (position >= session.hi) {
+           if (session.eof) break;
++          pumpUpstream(session);
+           await waitForChange(session, 1000);
+           continue;
+         }
+@@ -1652,10 +1853,17 @@ function handle(req, res) {
+   return true;
+ }
+ 
++// The readers of subtitles and of the sound are bundled on their own: they find the buffer here.
++global.nuvigoPlaybackBuffer = { read: read, follow: follow };
++
+ module.exports = {
++  availableMb: readAvailableRamMb,
+   createSession: createSession,
++  createReady: createReady,
+   stop: stop,
+   status: status,
++  read: read,
++  follow: follow,
+   handle: handle,
+   _test: {
+     normalizeBufferMb: normalizeBufferMb,
+@@ -1678,6 +1886,7 @@ module.exports = {
+         fallbackUrl: fallbackParsed
+           ? String(options.fallbackUrl).trim()
+           : String(options.url).trim(),
++        finalUrl: options.finalUrl || "",
+         allowLoopbackSource: allowLoopback,
+         metaWaitMs: Number(options.metaWaitMs) || 0,
+         headers: normalizeHeaders(options.headers),

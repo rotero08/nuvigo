@@ -234,6 +234,10 @@ impl Player {
 
     async fn apply_mpv_settings(&self, config: &Config) {
         let c = &config.mpv;
+        // What was watched stays in memory as long as what comes, so that a jump back shows its picture at once.
+        for side in ["demuxer-max-bytes", "demuxer-max-back-bytes"] {
+            let _ = self.mpv.command(json!(["set", side, "300MiB"])).await;
+        }
         if !c.config_file.trim().is_empty() {
             let file = expand(c.config_file.trim());
             if let Err(e) = self.mpv.command(json!(["load-config-file", file])).await {

@@ -1,8 +1,8 @@
 [package]
 name = "nuvigo"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.94"
 license = "GPL-3.0-or-later"
 authors = ["DelfosT"]
 description = "Nuvio for learners of languages: dictionary popup, two subtitles, Anki cards"
@@ -35,6 +35,8 @@ percent-encoding = "2"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rquickjs = "0.15"
+rten = { version = "0.28", default-features = false, features = ["all-ops", "onnx_format"] }
+rten-tensor = "0.28"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_ignored = "0.1"

@@ -1,14 +1,14 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 19:24:39 -0500
-Subject: [PATCH 1/5] Study tools over the player, in the settings, and updates
+Subject: [PATCH 1/6] Study tools over the player, in the settings, and updates
  from Nuvigo's own release
 
 ---
  app/build.gradle.kts                          |  4 +--
  .../com/nuvio/tv/updater/UpdateRepository.kt  | 27 +++-------------
  app/src/main/AndroidManifest.xml              |  2 ++
- .../tv/data/local/PlayerSettingsDataStore.kt  |  4 +--
+ .../tv/data/local/PlayerSettingsDataStore.kt  |  2 +-
  .../tv/data/remote/api/GitHubReleaseApi.kt    |  7 +++++
  .../player/NuvioAssMatroskaExtractor.kt       | 10 ++++++
  .../ui/screens/player/NuvioMpvSurfaceView.kt  |  5 +++
@@ -16,7 +16,7 @@ Subject: [PATCH 1/5] Study tools over the player, in the settings, and updates
  .../tv/ui/screens/player/PlayerScreen.kt      | 31 +++++++++++++++++++
  .../tv/ui/screens/settings/SettingsCatalog.kt |  1 +
  .../tv/ui/screens/settings/SettingsScreen.kt  |  6 ++++
- 11 files changed, 73 insertions(+), 27 deletions(-)
+ 11 files changed, 72 insertions(+), 26 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index bc5add0..d2020ea 100644
@@ -108,7 +108,7 @@ index df93d3b..558ebee 100644
      <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
-index 21ffe3c..6da85a6 100644
+index 21ffe3c..8067173 100644
 --- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 +++ b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 @@ -1164,7 +1164,7 @@ class PlayerSettingsDataStore @Inject constructor(

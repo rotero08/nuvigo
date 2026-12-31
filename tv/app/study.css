@@ -39,7 +39,7 @@
 .nuvigo-popup i.high::before { content: ""; position: absolute; top: -.08em; right: -.06em; left: 0; height: .34em; border: 0 solid var(--pitch); border-top-width: calc(2.5 * var(--u)); }
 .nuvigo-popup i.drop::before { border-right-width: calc(2.5 * var(--u)); border-top-right-radius: calc(3 * var(--u)); }
 .nuvigo-popup .reading small { font-size: calc(23 * var(--u)); font-weight: 400; color: var(--muted); }
-.nuvigo-popup .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(8 * var(--u)); padding-bottom: calc(8 * var(--u)); }
+.nuvigo-popup .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(10 * var(--u)) calc(12 * var(--u)); padding-bottom: calc(8 * var(--u)); }
 .nuvigo-popup .chip {
   display: inline-block; padding: 0 calc(11 * var(--u)); border-radius: calc(8 * var(--u)); font-size: calc(21 * var(--u)); line-height: 1.55; white-space: nowrap;
   color: var(--tag); background: color-mix(in srgb, currentColor 13%, transparent);

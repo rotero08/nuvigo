@@ -348,17 +348,27 @@ def brand():
     if sys.platform == "darwin":
         names = lambda: re.findall(r'\) "(.*?)"', subprocess.run(["lsappinfo", "list"], capture_output=True, text=True, check=False).stdout)
         check("the menu bar and the Dock say our name", until(lambda: NAME in names()), names)
-    nuvio.click("System") if nuvio.wide else nuvio.scroll("About")
-    credit = until(lambda: next((n["box"] for n in nuvio.screen() if n["text"].startswith("Made with")), None))
+    version = about(nuvio.wide)
+    check("nobody else is said to have made it", version and not any("Tapframe" in text for text in seen()), seen)
     if nuvio.hands.real:
-        left, top, right, _ = map(int, credit)
-        logo = (left, top - 45, right, top - 5)
+        left, top, right, _ = map(int, version)
+        logo = (left - 40, top - 70, right + 40, top - 15)
         check("Nuvio shows our logo", until(lambda: nuvio.hands.share(logo, (255, 84, 104), 40) > 0.004), lambda: nuvio.hands.share(logo, (255, 84, 104), 40))
     nuvio.start()
     nuvio.click("Appearance") if nuvio.wide else (nuvio.scroll("Appearance"), nuvio.click("Appearance"))
     until(lambda: nuvio.shows("Back", "AMOLED Black"))
     # It would change the shortcuts of Nuvio.
     check("no other icon can be chosen", not nuvio.shows("App Icon") and not nuvio.shows("APP ICON"), seen)
+
+
+def about(wide):
+    """Opens what Nuvio says about itself, and finds the line with the version. In a small window that is a page of its own."""
+    if wide:
+        nuvio.click("System")
+    else:
+        nuvio.scroll("About")
+        nuvio.click("About")
+    return until(lambda: next((n["box"] for n in nuvio.screen() if n["text"].startswith("Version ")), None))
 
 
 def a_setting():
@@ -508,6 +518,9 @@ def narrow():
     nuvio.hands.key("Escape")
     check("back leads to the place in the list", until(lambda: nuvio.shows("About", OURS) and not nuvio.shows(PAGE)), seen)
     check("Nuvio's pages open there too", works(), seen)
+    nuvio.start()
+    check("and nobody else is said to have made it", about(False) and not any("Tapframe" in text for text in seen()), seen)
+    nuvio.start()
     nuvio.resize(WIDE)
 
 

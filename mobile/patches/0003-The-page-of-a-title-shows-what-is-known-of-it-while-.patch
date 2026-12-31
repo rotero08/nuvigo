@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: DelfosT <45806562+delfostdev@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 01:35:28 -0500
-Subject: [PATCH 3/3] The page of a title shows what is known of it while an
+Subject: [PATCH 3/4] The page of a title shows what is known of it while an
  addon is asked
 
 ---

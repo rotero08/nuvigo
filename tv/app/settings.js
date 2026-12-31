@@ -22,10 +22,11 @@
     { key: "start", title: "Start with", about: "The word that is marked first", values: [["first", "The first word"], ["rare", "The rarest word"]], when: () => !phone },
     { key: "skip", title: () => (study.learned() === "ja" ? "Skip particles" : "Skip small words"), about: () => `Left and right pass over ${SMALL[study.learned()]} and the like`, values: yes, when: () => !phone },
     { key: "pause", title: "Pause the video", about: "Otherwise it goes on while you look up words, and your line moves up for the next one", values: yes },
-    { key: "again", title: "Play the line again", about: () => (SWALLOWS ? "After looking up a word. Without it, the TV leaves out a moment of the sound when the video goes on" : "After looking up a word, the video goes back to the start of the line"), values: yes, when: () => study.settings.pause },
+    { key: "again", title: "Play the line again", about: () => `After looking up a word, the video goes back to the start of the line${SWALLOWS ? ". Otherwise the TV leaves out a moment of the sound when it goes on" : ""}`, values: yes, when: () => study.settings.pause },
     { key: "pointer", title: "Pointer", about: "Also chooses words. The remote keeps working.", values: [["off", "None"], ["mouse", "Mouse"], ["phone", "Phone"]], when: () => !phone },
     { action: "phone", title: "Connect a phone", about: "Shows a code to scan", when: () => !phone && study.settings.pointer === "phone" },
     { group: "Subtitles" },
+    { key: "choose", title: "Choose the subtitle", about: () => ({ original: `The first one in ${study.language().name}, when the video was made in it`, always: `The first one in ${study.language().name}, whatever the video was made in`, never: "None is chosen. You turn one on yourself" })[study.settings.choose], values: [["original", "Original audio"], ["always", "Always"], ["never", "Never"]] },
     { key: "showMain", title: "Show the main subtitle", about: `When it is hidden, ${phone ? "a tap where it belongs" : "the button for words"} brings it up, with the popup`, values: study.whenShown },
     { key: "second", title: "Second subtitle", about: "The same line in another language, at the other end of the picture", values: yes },
     { key: "secondLanguage", title: "Translation", about: () => `Next to a main one in ${study.language().name}. Otherwise the second one is in ${study.language().name}`, get values() { return TRANSLATIONS.filter(([code]) => code !== study.learned()); }, when: () => study.settings.second },
@@ -36,7 +37,7 @@
     { key: "size", title: "Size", values: [["small", "Small"], ["medium", "Medium"], ["large", "Large"]] },
     { key: "meanings", title: "Meanings", about: "At most, from each dictionary", values: [[1, "1"], [2, "2"], [3, "3"], [5, "5"], [8, "All"]] },
   ];
-  const DEFAULTS = { language: "none", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: SWALLOWS, pointer: "off", size: "medium", meanings: 3, showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "",
+  const DEFAULTS = { language: "none", explainedIn: "en", button: "up", start: "first", skip: true, pause: true, again: false, pointer: "off", size: "medium", meanings: 3, choose: "original", showMain: "always", second: false, secondLanguage: "en", showSecond: "always", original: "bottom", trackAt: "outro", trackPercent: 90, trackButton: false, trackLog: true, trackKey: "", trackTime: "watched", trackSound: true, trackPrivate: false, trackToken: "",
     adviceOn: false, adviceBoth: true, adviceLikely: true, adviceSeen: false, adviceBeginner: false, adviceEasy: false, adviceAverage: false, adviceHard: false, adviceExpert: false, adviceLevel: "auto", adviceHarder: 0, adviceFrom: "jiten", adviceAnime: true, adviceDramas: true, adviceFilms: true, homeStats: false, statsLevel: true, statsStreak: true, statsWeek: true, statsTotal: false, statsWords: false,
     titleStats: false, titleDifficulty: true, titleKnown: true, titleWords: false, titleSpeed: false, titleTime: false, titlePosters: true, jitenKey: "" };
 
@@ -61,6 +62,7 @@
     if (key === "pointer") study.pointerChanged?.();
     if (/^(advice|stats|homeStats|title|track|jiten|language)/.test(key)) study.adviceChanged?.();
     if (["second", "secondLanguage", "original"].includes(key)) study.secondChanged?.(key);
+    if (key === "language" || key === "choose") study.tellChoice?.();
     if (key === "language" && value !== before) {
       study.secondChanged?.("secondLanguage");
       study.pointerChanged?.();
@@ -413,6 +415,11 @@
         })
         .join("");
     if (phone) return study.panelDrawn(panel.node, panel.rows, view.page);
+    show();
+  }
+
+  /** Scrolls to the row that is marked. */
+  function show() {
     const row = panel.at && panel.node.querySelector(".nuvigo-row.on");
     if (!row) return void (panel.node.scrollTop = 0);
     // On TVs from 2020, scrollIntoView moves the whole player to the side as well.
@@ -420,6 +427,15 @@
     panel.node.scrollTop += Math.min(top - edge.top, 0) || Math.max(bottom - edge.bottom, 0);
   }
   redraws.add(draw);
+
+  /** Up and down change nothing but the mark, and drawing everything takes a while on a TV that plays a video. */
+  function mark() {
+    const drawn = panel.node.querySelectorAll(".nuvigo-row:not(.nuvigo-info)");
+    if (phone || drawn.length !== panel.rows.length) return draw();
+    panel.node.querySelector(".nuvigo-row.on")?.classList.remove("on");
+    drawn[panel.at].classList.add("on");
+    show();
+  }
 
   const goTo = (id) => (panel.at = Math.max(0, rows().filter((o) => !o.group && !o.info).findIndex((o) => idOf(o) === id)));
 
@@ -450,6 +466,7 @@
       const press = code === 13 && !event.repeat;
       if (code === 38 || code === 40) {
         panel.at = (panel.at + (code === 40 ? 1 : -1) + panel.rows.length) % panel.rows.length;
+        if (!view.sure) return mark(), true;
         view.sure = false;
       } else if ((code === 37 || code === 39) && option.step) option.step(code === 37 ? -1 : 1);
       else if (press && option.action) return study.panel.close(), study.showPhone?.(), true;
