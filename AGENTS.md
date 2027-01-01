@@ -242,7 +242,7 @@ node tests/mobile/phone.mjs                  # Nuvio's real player on a virtual 
 tests/mobile/ios.sh                          # our Kotlin for iPhones against Apple's libraries, in seconds
 ```
 
-`.github/workflows/mobile.yml` builds both, tries the shrunk Android build on a virtual phone, and publishes the release `phones` with `altstore.json`, from which AltStore and SideStore update iPhones. Push to the branch `try-phones` to try something without a release. The virtual phone needs `GPU=swangle_indirect`, too. An iPhone app can only be built on a Mac, which GitHub has, and takes an hour there, so run `ios.sh` before.
+`.github/workflows/mobile.yml` builds both, tries the shrunk Android build on a virtual phone, and publishes the release `phones` with `altstore.json`, from which AltStore and SideStore update iPhones. Android is released as soon as it has passed, and iPhones follow when their build is done, which takes between one and two and a half hours. If that fails, the next run builds the iPhone app again with the number that Android has. A push to `main` waits for the run before it, so stop that one if only its iPhone build is left: the new one makes it anyway. Push to the branch `try-phones` to try something without a release. The virtual phone needs `GPU=swangle_indirect`, too. An iPhone app can only be built on a Mac, which GitHub has, so run `ios.sh` before.
 
 The Android builds fit into 9 GB of memory with few workers and one process: `--no-daemon --max-workers=4 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1536m"`.
 

@@ -179,7 +179,7 @@ For Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android/re
 <a href="https://delfostdev.github.io/nuvigo/iphone/#feather"><img src=".github/assets/badges/feather.png" height="48" alt="Add to Feather"></a>
 </p>
 
-Apple allows apps from outside of its store only through a tool like [AltStore](https://altstore.io) or [SideStore](https://sidestore.io), which also brings the updates. [Feather](https://github.com/claration/Feather) is for those with a certificate of their own. If a button does nothing, add this source in the app:
+Apple allows apps from outside of its store only through a tool like [AltStore](https://altstore.io) or [SideStore](https://sidestore.io), which also brings the updates, up to a few hours after Android has them. [Feather](https://github.com/claration/Feather) is for those with a certificate of their own. If a button does nothing, add this source in the app:
 
 ```
 https://github.com/delfostdev/nuvigo/releases/download/phones/altstore.json

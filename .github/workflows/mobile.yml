@@ -1,7 +1,8 @@
 # Nuvigo for phones: Android, and iPhone and iPad. Every change is built, and its shrunk Android build is tried on a
 # virtual phone. Once a day so is the newest version of Nuvio's mobile app. Whatever is new and passes becomes the
-# release "phones", from which the apps update themselves. As long as a new Nuvio does not pass, an issue is open and
-# phones keep what they have. On the branch "try-phones" nothing fails and nothing is released: it is for trying things.
+# release "phones", from which the apps update themselves: Android as soon as it has passed, iPhones up to some hours
+# later, as their build takes that long. As long as a new Nuvio does not pass, an issue is open and phones keep what they
+# have. On the branch "try-phones" nothing fails and nothing is released: it is for trying things.
 name: Phones
 
 on:
@@ -30,25 +31,35 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.look.outputs.version }}
+      iphone: ${{ steps.look.outputs.iphone }}
       nuvio: ${{ steps.look.outputs.nuvio }}
       number: ${{ steps.look.outputs.number }}
       source: ${{ steps.look.outputs.source }}
       skip: ${{ steps.look.outputs.skip }}
+      skip-iphone: ${{ steps.look.outputs.skip-iphone }}
     steps:
       - uses: actions/checkout@v7
-      # A release is needed when Nuvio or our part of it is not what the last one was made of.
+      # A release is needed when Nuvio or our part of it is not what the last one was made of. iPhones may still be behind
+      # it, when their build failed or was stopped. Then they get what Android has, with the same number.
       - id: look
         run: |
           nuvio=$(gh api repos/NuvioMedia/NuvioMobile/releases/latest --jq .tag_name)
           source=$(git rev-parse HEAD:mobile HEAD:android/app HEAD:android/build.py HEAD:android/tv/kotlin HEAD:tv/app HEAD:tv/build.py HEAD:assets/brand HEAD:assets/deinflect HEAD:assets/dictionaries.json HEAD:dict HEAD:assets/anilist-client.txt | sha256sum | cut -c1-16)
           release=$(gh release view phones --json name,body 2>/dev/null || echo '{"name":"","body":""}')
           if jq -e --arg made "Nuvio $nuvio, $source" '.body | contains($made)' <<< "$release" > /dev/null; then made=true; else made=false; fi
-          number=$(python3 tv/next.py "$nuvio" "$(jq -r .name <<< "$release")")
+          title=$(jq -r .name <<< "$release")
+          iphone=$(gh release download phones -p altstore.json -O - 2>/dev/null | jq -r '.apps[0].versions[0].version' || true)
+          if [ "$made" = true ] && [ "$iphone" != "$title" ]; then behind=true; else behind=false; fi
+          if [ "$behind" = true ]; then number=$((${title##*.} % 100)); else number=$(python3 tv/next.py "$nuvio" "$title"); fi
           version=$(PYTHONPATH=tv python3 -c 'import build, sys; print(build.version(sys.argv[1], int(sys.argv[2])))' "$nuvio" "$number")
           { echo "nuvio=$nuvio"; echo "source=$source"; echo "number=$number"; } >> "$GITHUB_OUTPUT"
           if [ "$made" = false ]; then echo "version=$version" >> "$GITHUB_OUTPUT"; fi
-          echo "Nuvio $nuvio: $([ "$made" = true ] && echo "released already" || echo "becomes $version")"
-          if [ "$made" = true ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$made" = false ] || [ "$behind" = true ]; then echo "iphone=$version" >> "$GITHUB_OUTPUT"; fi
+          echo "Nuvio $nuvio: $([ "$made" = true ] && echo "released already" || echo "becomes $version")$([ "$behind" = true ] && echo ", but iPhones have ${iphone:-nothing} and get $version")"
+          if [ "$made" = true ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            if [ "$behind" = false ]; then echo "skip-iphone=true" >> "$GITHUB_OUTPUT"; fi
+          fi
 
   android:
     name: Build for Android
@@ -96,7 +107,7 @@ jobs:
   iphone:
     name: Build for iPhone
     needs: look
-    if: needs.look.outputs.skip != 'true'
+    if: needs.look.outputs.skip-iphone != 'true'
     runs-on: xcode-27
     timeout-minutes: 300 # between one and two and a half hours, and more on a slow Mac: joining the parts at the end says nothing for most of it
     continue-on-error: ${{ github.ref != 'refs/heads/main' }}
@@ -168,8 +179,8 @@ jobs:
         with: { name: check, path: out, retention-days: 7 }
 
   release:
-    name: Release
-    needs: [look, iphone, check]
+    name: Release for Android
+    needs: [look, check]
     if: needs.look.outputs.version && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -182,7 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { pattern: "{android,iphone}", path: files, merge-multiple: true }
+        with: { name: android, path: files }
       # The apps read the title, so it changes last. "Latest" stays the version for computers, which look there.
       - run: |
           sed -e "s/@VERSION@/$VERSION/g" -e "s/@NUVIO@/$NUVIO/g" -e "s/@SOURCE@/$SOURCE/g" mobile/release.md > notes.md
@@ -192,12 +203,34 @@ jobs:
             gh release create phones files/* --target "$GITHUB_SHA" --latest=false --title "$VERSION" --notes-file notes.md
           fi
           gh release edit phones --latest=false --title "$VERSION" --notes-file notes.md
+
+  # Never before Android has the version, whose title and check are also those of the iPhone app. What is skipped here
+  # was released earlier. AltStore reads only its own file, so until then iPhones are offered the version before.
+  release-iphone:
+    name: Release for iPhone
+    needs: [look, iphone, release]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.look.outputs.iphone && needs.iphone.result == 'success'
+      && (needs.release.result == 'success' || !needs.look.outputs.version)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    env:
+      VERSION: ${{ needs.look.outputs.iphone }}
+      NUVIO: ${{ needs.look.outputs.nuvio }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: iphone, path: files }
+      - run: |
+          gh release upload phones files/Nuvigo-iPhone.ipa --clobber
+          gh release upload phones files/altstore.json --clobber
           gh issue list --search 'in:title "Phone version:"' --json number,title --jq '.[] | select(.title | startswith("Phone version:")) | .number' | xargs -rn1 gh issue close --comment "$VERSION is made of Nuvio $NUVIO."
 
   # A job that hung until its time limit counts as cancelled, not as failed, so the script looks for itself.
   report:
     name: Tell the result
-    needs: [look, android, iphone, check, release]
+    needs: [look, android, iphone, check, release, release-iphone]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
