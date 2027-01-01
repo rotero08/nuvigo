@@ -287,10 +287,7 @@
     requestAnimationFrame(() =>
       setTimeout(() => {
         if (state.layer !== layer || !inPlayer()) return;
-        if (study.settings.pause && !state.paused) {
-          if (!paused()) player.togglePause({ focusControls: false });
-          if (study.settings.again) goBack(line);
-        }
+        if (study.settings.pause && !state.paused && !paused()) player.togglePause({ focusControls: false });
         settle();
       }),
     );
@@ -418,9 +415,7 @@
   };
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
-  // The way back to the start of a line: `open` while its words are, and `done` when the video is there.
-  let back = null;
-  const LEAST = 1; // second before the place where it stood, which is more than the TV leaves out of the sound
+  let back = null; // the way back to the start of a line, from when its words are closed until the video is there
 
   // How many seconds before the line it asks for. The TV takes the next key picture, which can be behind the line, and
   // one more jump takes seconds. So what was enough for this video is where it begins the next time.
@@ -428,40 +423,31 @@
   let lead = 0;
 
   /**
-   * Goes back to the start of the line while its words are read, so that nobody waits for it afterwards. The TV only
-   * starts at a key picture, the next one after the place that it is asked for. When that is too late, it is asked for
-   * a place further back.
+   * Goes back to the start of the line. Never while its words are read: a TV from Samsung goes on by itself after a jump
+   * that follows a pause at once, and says that it waits.
+   * The TV only starts at a key picture, the next one after the place that it is asked for. When nothing is gained by
+   * that, it is asked for a place further back.
    */
-  function goBack(line) {
-    if (back && back.line.start <= line.start) return Object.assign(back, { open: state.open });
-    const own = (back = { line, open: state.open });
+  async function goBack(line, own) {
     const stood = seconds();
-    const enough = Math.max(line.start + 0.3, stood - LEAST);
-    own.done = (async () => {
-      for (; lead < LEADS.length; lead++) {
-        const to = Math.max(0, line.start - LEADS[lead]);
-        player.suppressControlsForHiddenSeek?.(3000);
-        if (player.seekPlaybackSeconds?.(to) === false) break;
-        const end = Date.now() + 5000;
-        do await wait(40);
-        while (jumping() && Date.now() < end);
-        if (back !== own || !inPlayer() || seconds() < enough || !to) break;
-        // Somebody waits now. Nothing is missing from here on.
-        if (!state.open && seconds() <= stood - 0.3) break;
-      }
-      lead = Math.min(lead, LEADS.length - 1);
-      if (back === own && inPlayer()) settle();
-    })();
-    return own;
+    for (; lead < LEADS.length; lead++) {
+      const to = Math.max(0, line.start - LEADS[lead]);
+      player.suppressControlsForHiddenSeek?.(3000);
+      if (player.seekPlaybackSeconds?.(to) === false) break;
+      const end = Date.now() + 5000;
+      do await wait(40);
+      while (jumping() && Date.now() < end);
+      if (back !== own || !inPlayer() || seconds() <= stood - 0.3 || !to) break;
+    }
+    lead = Math.min(lead, LEADS.length - 1);
   }
 
   /** Plays the line again. */
   async function again(line) {
     state.returning = true;
     settle();
-    const own = goBack(line);
-    own.open = false;
-    await own.done;
+    const own = (back = {});
+    await goBack(line, own);
     state.returning = false;
     if (state.open || back !== own) return;
     back = null;
@@ -694,7 +680,7 @@
     if (code === KEY.left || code === KEY.right) move(code === KEY.right ? 1 : -1, event.repeat);
     else if (code === KEY.up || code === KEY.down) scroll(code === KEY.down ? 1 : -1);
     else if (event.repeat) return;
-    else if (BACK.has(code)) close();
+    else if (BACK.has(code)) study.popup?.back() || close(); // on phones a word can be open inside of another
     else if (!study.settings.pause && code !== KEY.ok && [KEY.play, KEY.pause, KEY.toggle].includes(code)) {
       state.paused = false;
       player.togglePause({ focusControls: false });

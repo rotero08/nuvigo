@@ -276,6 +276,34 @@ const parts = {
       ok("what became of it is told at the lower end of the popup", /^存分 is in Anki now/.test(await text(tv, TOAST)) && told.bottom < around.bottom && told.top > (around.top + around.bottom) / 2, [told, around, await text(tv, TOAST)]);
       await tv.picture("shorter");
 
+      // A word in a definition takes the place of the other one, with a way back
+      const letter = (text) => tv.js(`(() => { for (const li of document.querySelectorAll(".gloss li")) { const node = [...li.childNodes].find((n) => n.nodeType === 3 && n.data.includes(${JSON.stringify(text)})); if (!node) continue; const range = document.createRange(); range.setStart(node, node.data.indexOf(${JSON.stringify(text)})); range.setEnd(node, range.startOffset + 1); const r = range.getBoundingClientRect(); return [(r.left + r.right) / 2 / innerWidth, (r.top + r.bottom) / 2 / innerHeight]; } })()`);
+      const way = () => text(tv, ".nuvigo-way");
+      await line(LINES[1]);
+      await press(await spot("形"));
+      const whole = await words();
+      await press(await letter("人"));
+      ok("a word in a definition opens in the same popup", (await words()).startsWith("人") && (await way()).trim() === "形見 › 人", [whole, await words(), await way()]);
+      await tv.picture("inside");
+      const head = await box(`document.querySelector(".nuvigo-way")`);
+      ok("below the way back to the first", (await box(`document.querySelector(".entry .expression")`)).top >= head.bottom && (await box(`document.querySelector("[data-do=back]")`)).bottom - head.top > 0.08, head);
+      const sentence = () => tv.js(`(async () => { const all = NuvigoTV.state.line.text; const mark = document.querySelector(".nuvigo-popup .expression").textContent; const { fields } = await NuvigoTV.draft(NuvigoTV.popup.views()[0]); return [all, mark, fields.Sentence]; })()`);
+      const [all, , on] = await sentence();
+      ok("its card has the line, with nothing marked that is not there", on === all, on);
+      await press(await middle(`document.querySelector("[data-do=back]")`));
+      ok("the arrow leads back", (await words()) === whole && !(await way()), [await words(), await way()]);
+      await press(await letter("人"));
+      await tv.js("Nuvigo.key(10009, true, false); Nuvigo.key(10009, false, false); 0");
+      ok("and so does Back", (await words()) === whole && (await tv.js("NuvigoTV.state.open")), await words());
+      await tv.js("Nuvigo.key(10009, true, false); Nuvigo.key(10009, false, false); 0");
+      ok("once more closes it", await state(tv, "!s.open"));
+      await line(LINES[0]);
+      await press(await spot("助"));
+      const english = await letter("help").catch(() => null);
+      if (english) await press(english);
+      ok("English in a definition is no word of Japanese", !(await way()), await way());
+      await line(SHORTER[0]);
+
       // The finger in it
       await tv.js(`NuvigoTV.close(); NuvigoTV.set("size", "large"); 0`);
       await press(await spot("存"));

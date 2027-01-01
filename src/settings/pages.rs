@@ -311,7 +311,8 @@ impl Describe<'_> {
                             ("click", "Click them"),
                             ("off", "Off"),
                         ],
-                    ),
+                    )
+                    .note("They open a popup of their own, over the first one."),
                     self.number("search.max-length", "Longest text to search", 1.0, 100.0, 1.0)
                         .unit("characters")
                         .note("Counted from the pointer. Expressions that are longer are not found.")

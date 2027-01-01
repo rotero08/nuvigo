@@ -25,6 +25,7 @@
     done: '<path d="m5.5 12.5 4.5 4.5 9-9.5"/>',
     off: '<path d="M7 7l10 10M17 7 7 17"/>',
     fold: '<path d="m7 10 5 5 5-5"/>',
+    back: '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
     edit: '<path d="M4.8 19.2 5.9 15l9.7-9.7a2 2 0 0 1 2.8 0l.3.3a2 2 0 0 1 0 2.8L9 18.1zM13.6 7.3l3.1 3.1"/>',
     copy: '<rect x="8.7" y="8.7" width="11" height="11" rx="2.2"/><path d="M15.3 8.7V6.5a2.2 2.2 0 0 0-2.2-2.2H6.5a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h2.2"/>',
     // Each system has its own sign for this.
@@ -163,7 +164,8 @@
   // ---- What the buttons do ----
 
   const tell = (name, value) => globalThis.NuvigoApp.tell(name, JSON.stringify(value));
-  const views = () => state.line?.tokens?.[state.at]?.entries ?? [];
+  const inside = []; // words that were opened in a definition, each in the one before: { token, from }
+  const views = () => (inside[inside.length - 1]?.token ?? state.line?.tokens?.[state.at])?.entries ?? [];
   const seen = (view) => state.open && views().includes(view);
   const written = (view) => (view.asKana && view.reading) || view.word;
   const doing = new Map(); // what a button shows for a while, by its name: [view, "busy" | "on" | "done"]
@@ -206,6 +208,7 @@
   }
 
   const actions = {
+    back: () => void back(),
     fold(_, node) {
       node.parentElement.classList.toggle("folded");
       study.place();
@@ -296,6 +299,8 @@
   let watched = null;
   study.popupEnd = () => {
     stop();
+    inside.length = 0;
+    state.popup.classList.remove("deep");
     if (watched !== state.popup) {
       watched = state.popup;
       observer.disconnect();
@@ -307,12 +312,84 @@
   addEventListener("resize", () => {
     if (!state.open || !state.line?.tokens) return;
     delete state.popup.dataset.place;
+    const open = [...inside];
     study.choose(state.at);
+    inside.push(...open);
+    if (open.length) draw();
   });
+
+  // ---- Words in definitions ----
+  //
+  // As on a computer before it had room for several popups: the word takes the place of the other, with a way back.
+
+  /** Draws the newest of them, or the word of the line. `from` is how far it was scrolled. */
+  function draw(from = 0) {
+    stop();
+    const first = state.line.tokens[state.at];
+    const way = [first, ...inside.map(({ token }) => token)];
+    const path = way.map(({ entries }) => escape(entries[0].word)).join(" › ");
+    const top = inside.length ? `<div class="nuvigo-way"><button data-do="back" aria-label="Back">${icon("back")}</button><span ${tongue()}>${path}</span></div>` : "";
+    state.popup.classList.toggle("deep", inside.length > 0);
+    state.popup.innerHTML = `<div class="nuvigo-body">${way[way.length - 1].html}</div>${top}<div class="nuvigo-bar"><i></i></div>`;
+    state.scroll = 0;
+    study.place();
+    scroll(from);
+  }
+
+  /** The character of a definition under a finger: its text, and where in it. */
+  function letterAt(x, y) {
+    const list = document.elementFromPoint(x, y)?.closest(".gloss li");
+    // With spaces, a definition in another language has words that look like some of this one.
+    if (!list || (study.language().spaced && !list.closest("[lang]"))) return null;
+    const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const hit = () => [...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+    while (walker.nextNode()) {
+      const { currentNode: node } = walker;
+      if (node.parentElement.closest("em")) continue;
+      range.selectNodeContents(node);
+      if (!hit()) continue;
+      for (let at = 0; at < node.length; at++) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        if (hit()) return { text: node.data, at };
+      }
+    }
+    return null;
+  }
+
+  let looking = 0;
+  async function openInside(x, y) {
+    const letter = letterAt(x, y);
+    if (!letter) return;
+    const mine = ++looking;
+    const before = views();
+    // Only its own sentence is taken apart.
+    const ends = /[。．！？!?;；「」『』（）()\n]/;
+    let { at: from, at: to } = letter;
+    if (ends.test(letter.text[from])) return;
+    while (from > 0 && !ends.test(letter.text[from - 1])) from -= 1;
+    while (to < letter.text.length && !ends.test(letter.text[to])) to += 1;
+    const tokens = await study.dictionary.split(letter.text.slice(from, to));
+    const token = tokens.find(({ start, end, words }) => words.length && letter.at - from >= start && letter.at - from < end);
+    if (!token) return;
+    token.entries = await study.dictionary.entries(token);
+    // Something else was opened, or all of it closed, meanwhile.
+    if (mine !== looking || !token.entries.length || !before.length || !state.open || views() !== before) return;
+    inside.push({ token, from: state.scroll });
+    draw();
+  }
+
+  /** One step back. Without one there is nothing to do here. */
+  function back() {
+    if (!inside.length) return false;
+    draw(inside.pop().from);
+    return true;
+  }
 
   // ---- The finger in it ----
 
-  const finger = { way: "", x: 0, y: 0, away: 0, steps: [], button: null };
+  const finger = { way: "", x: 0, y: 0, away: 0, steps: [], button: null, still: true };
   let rolling = 0;
   const stop = () => {
     cancelAnimationFrame(rolling);
@@ -348,6 +425,8 @@
   };
 
   study.popup = {
+    back,
+    views,
     has(x, y) {
       const r = state.popup?.getBoundingClientRect();
       return Boolean(r) && !state.popup.classList.contains("empty") && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -356,7 +435,7 @@
       // A finger that stops it from rolling presses nothing.
       const still = !rolling;
       stop();
-      Object.assign(finger, { way: "", x, y, away: 0, steps: [[performance.now(), y]] });
+      Object.assign(finger, { way: "", x, y, away: 0, still, steps: [[performance.now(), y]] });
       press(still ? document.elementFromPoint(x, y)?.closest("[data-do]") : null);
     },
     move(x, y) {
@@ -372,7 +451,7 @@
       Object.assign(finger, { x, y, steps: [...finger.steps.filter(([at]) => now - at < 90), [now, y]] });
     },
     up(lost) {
-      const { way, away, button, steps } = finger;
+      const { way, away, button, steps, still, x, y } = finger;
       press(null);
       if (way === "across") {
         // To the side is away with it, as with a card.
@@ -383,6 +462,7 @@
         const rest = performance.now() - to;
         if (!lost && to > from && rest < 60 && Math.abs(end - start) > 6) roll((start - end) / (to - from));
       } else if (!lost && button) void actions[button.dataset.do](views()[button.dataset.entry], button);
+      else if (!lost && still) openInside(x, y).catch((error) => (study.problem = String(error)));
     },
   };
 })();

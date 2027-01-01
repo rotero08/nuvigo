@@ -53,6 +53,15 @@
 .nuvigo-phone .nuvigo-popup .gloss { margin: calc(2 * var(--u)) 0 0; overflow-wrap: anywhere; }
 .nuvigo-phone .nuvigo-popup .gloss li + li { margin-top: calc(3 * var(--u)); }
 
+/* The way back from a word inside of a definition. It stays while the text below it scrolls. */
+.nuvigo-phone .nuvigo-way { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; align-items: center; height: 76px; padding-right: 24px; border-bottom: 1px solid var(--line); background: inherit; color: var(--muted); font-size: calc(22 * var(--u)); }
+.nuvigo-phone .nuvigo-popup .nuvigo-way { border-radius: 20px 20px 0 0; }
+.nuvigo-phone .nuvigo-way button { --sign: 40px; flex: none; display: flex; align-items: center; justify-content: center; width: 88px; height: 76px; padding: 0; border: 0; background: none; color: inherit; }
+.nuvigo-phone .nuvigo-way button.pressed { color: var(--text); }
+.nuvigo-phone .nuvigo-way span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nuvigo-phone .nuvigo-popup.deep .nuvigo-body { padding-top: 76px; }
+
 .nuvigo-phone .nuvigo-bar { position: absolute; z-index: 1; inset: 16px 5px 16px auto; width: 5px; }
+.nuvigo-phone .deep .nuvigo-bar { top: 92px; }
 .nuvigo-phone .nuvigo-bar[hidden] { display: none; }
 .nuvigo-phone .nuvigo-bar i { display: block; border-radius: 3px; background: var(--muted); opacity: .55; }

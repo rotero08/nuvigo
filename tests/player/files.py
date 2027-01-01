@@ -23,9 +23,9 @@ THIRD = [(start, end, f"Third subtitle, line {i + 1}") for i, (start, end, *_) i
 WORDS = [
     ("食べる", "たべる", "v1", "v1", ["to eat"]),
     ("食べる", "たべる", "v1", "v1", ["to live on (e.g. a salary)", "to live off"]),
-    ("困る", "こまる", "v5", "v5", ["to be troubled", "to be in difficulty"]),
+    ("困る", "こまる", "v5", "v5", ["to be troubled", "映画を見る友達がいない。"]),
     ("食", "しょく", "n", "", ["food", "meal"]),
-    ("映画", "えいが", "n", "", ["movie", "film"]),
+    ("映画", "えいが", "n", "", ["movie", "窓で猫が見る。"]),
     ("昨日", "きのう", "n", "", ["yesterday"]),
     ("友達", "ともだち", "n", "", ["friend"]),
     ("彼女", "かのじょ", "pn", "", ["she", "her"]),

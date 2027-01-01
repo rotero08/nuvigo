@@ -289,7 +289,7 @@ def point(i, slot="primary"):
 def aside():
     """Puts the pointer where neither the popup nor a line is, however large the window is."""
     nuvio.hands.move(*js("""(() => {
-      const near = [popup.node, subs.primary.node, subs.secondary.node].map(n => n.getBoundingClientRect());
+      const near = [...levels().map(one => one.node), subs.primary.node, subs.secondary.node].map(n => n.getBoundingClientRect());
       const free = ([x, y]) => near.every(b => x < b.left - 20 || x > b.right + 20 || y < b.top - 20 || y > b.bottom + 20);
       return [[0.5, 0.35], [0.02, 0.42], [0.85, 0.35], [0.5, 0.15], [0.02, 0.15]].map(([x, y]) => [Math.round(innerWidth * x), Math.round(innerHeight * y)]).find(free);
     })()"""))
@@ -479,6 +479,75 @@ def kanji():
     told = js("[...popup.node.querySelectorAll('.entry.kanji .kanji-info')].map(n => n.textContent)")
     check("each dictionary says something about it", told and not any("[object" in text for text in told) and "[object" not in js("popup.node.textContent"), told)
     check("a card for a kanji", fields.get("Front") == "食" and all(part in fields["Back"] for part in ("ショク", "た.べる", "9", "eat")), fields)
+
+
+def inside():
+    """Words in a definition open popups of their own, one over the other."""
+    names = lambda: js("levels().map(one => one.views.at(-1)?.name)")
+    for way in ("click", "hover", "modifier"):
+        configure(f'\n[search]\nnested = "{way}"\n')
+        js("closePopup(), 0")
+        point(11)
+        until(lambda: js("view()?.name") == "困る")
+        before = js("JSON.stringify(popup.node.getBoundingClientRect())")
+        held = ["Shift"] if way == "modifier" else []
+
+        def pick(text):
+            go(f"where({text!r})")
+            nuvio.hands.hold(held, True)
+            if held:
+                # Input inside the page tells of a key only with the next movement.
+                go(f"where({text!r})")
+            if way == "click":
+                nuvio.hands.click()
+
+        pick("映画")
+        check(f"{way}: a word in a definition opens a popup of its own", until(lambda: names() == ["困る", "映画"]), names)
+        places = js("levels().map(one => one.node.getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom])")
+        word = js("popup.inner[0].origin.ranges[0].getBoundingClientRect().toJSON()")
+        over, sub = places[1], js("subs.primary.node.getBoundingClientRect().toJSON()")
+        check("the first one stays as it is", js("JSON.stringify(popup.node.getBoundingClientRect())") == before)
+        check("the new one is next to the word, and the subtitle stays free", (over[3] <= word["top"] or over[1] >= word["bottom"]) and over[0] >= 0 and over[2] <= js("innerWidth") and over[3] <= sub["top"], (places, word, sub))
+        pick("猫")
+        check("and a word in that one another", until(lambda: names() == ["困る", "映画", "猫"]), names)
+        if way == "click":
+            picture("inside")
+        nuvio.hands.hold(held, False)
+        time.sleep(0.7)
+        check("they stay while the pointer is in one of them", names() == ["困る", "映画", "猫"], names)
+        if way == "click":
+            go("(r => [Math.round(r.right - 30), Math.round(r.bottom - 12)])(popup.node.getBoundingClientRect())")
+            nuvio.hands.click()
+            check("a click in the first one closes those over it", until(lambda: names() == ["困る"]), names)
+            pick("友達")
+            check("and another word there opens another", until(lambda: names() == ["困る", "友達"]), names)
+        elif way == "hover":
+            key("Escape")
+            check("Escape closes one after the other", until(lambda: names() == ["困る", "映画"]), names)
+            key("Escape")
+            check("down to the first", until(lambda: names() == ["困る"]) and js("popup.open"), names)
+            pick("友達")
+            until(lambda: names() == ["困る", "友達"])
+        gone = lambda: not js("popup.open") and js("above.root.querySelectorAll('.popup').length") == 1
+        aside()
+        nuvio.hands.click()
+        check("a click next to them closes all", until(gone), names)
+        pause(True)
+    # When the pointer has paused the video, they go as soon as it leaves them.
+    configure('\n[search]\nnested = "hover"\npause-on-hover = true\n')
+    pause(False)
+    seek(14)
+    point(11)
+    until(lambda: js("view()?.name") == "困る")
+    go("where('映画')")
+    check("a popup in a popup while the video waits for the pointer", until(lambda: names() == ["困る", "映画"]), names)
+    go("middle(popup.inner[0].node.getBoundingClientRect())")
+    time.sleep(0.7)
+    check("both stay while the pointer is in it", names() == ["困る", "映画"] and nuvio.get("pause") is True, names)
+    aside()
+    check("both go when it leaves, and the video goes on", until(lambda: gone() and nuvio.get("pause") is False, 1.5), lambda: (names(), nuvio.get("pause")))
+    configure()
+    pause(True)
 
 
 def middle_click():
@@ -1292,7 +1361,7 @@ def tracking():
     check("without a setting there is no button", until(lambda: not js("logger.isConnected")))
 
 
-CHECKS = [drawing, in_memory, controls, lookup, middle_click, card, kanji, anki_closed, ocr, sound, recordings, definitions, lines, keys, second_subtitle, words_in_second, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, no_language, tracking, flags, updates, installing]
+CHECKS = [drawing, in_memory, controls, lookup, inside, middle_click, card, kanji, anki_closed, ocr, sound, recordings, definitions, lines, keys, second_subtitle, words_in_second, nuvios_switch, subtitle_list, pause_at_end, search_box, settings, panel_opens, panel_changes, panel_colors, panel_keys, panel_texts, panel_lists, panel_follows, panel_by_keyboard, dictionaries, languages, no_language, tracking, flags, updates, installing]
 
 
 def start_again():

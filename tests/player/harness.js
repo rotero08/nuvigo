@@ -12,8 +12,10 @@ const shown = [];
 new MutationObserver(() => shown.at(-1) === subs.primary.text || shown.push(subs.primary.text))
   .observe(subs.primary.node, { attributes: true, childList: true, subtree: true });
 /** The middle of the first letter of a text in the popup. */
-const where = text => {
-  const walker = document.createTreeWalker(popup.node, NodeFilter.SHOW_TEXT);
+const where = (text, node) => {
+  // The newest popup is on top.
+  if (!node) return levels().reverse().map(one => where(text, one.node)).find(Boolean) || null;
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const at = walker.currentNode.data.indexOf(text);
     if (at < 0) continue;

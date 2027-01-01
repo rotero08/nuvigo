@@ -173,7 +173,7 @@ const makeLayer = name => {
   host.style.cssText = "position:fixed;inset:0;pointer-events:none;margin:0;";
   const root = host.attachShadow({ mode: "open" });
   const style = el("style");
-  const layer = el("div", { className: `layer ${name}` });
+  const layer = el("div", { className: `layer ${name}${platform === "linux" ? " still" : ""}` });
   root.append(style, layer);
   return { host, root, style, layer };
 };
@@ -289,7 +289,9 @@ const applyConfig = next => {
     closePopup();
     return void showSample();
   }
-  before === contentOf(config) ? placePopup() : redrawPopup();
+  if (before !== contentOf(config)) return redrawPopup();
+  closeInner();
+  placePopup();
 };
 /** The settings that decide what is in the popup. The others only decide how it looks. */
 const contentOf = config => config && JSON.stringify(Object.entries(config.popup).filter(([name]) => name.startsWith("show-") || name === "glossary-style"));
@@ -537,15 +539,34 @@ const startOf = (chars, at) => {
   while (config.spaced && at > 0 && LETTER.test(chars[at] || "") && LETTER.test(chars[at - 1] || "")) at--;
   return at;
 };
+/** The text from there on, and the pieces that it stands in. */
 const textFrom = ({ node, at }) => {
   const block = node.parentElement.closest("li, td, th, .gloss, .expression, .reading, .kanji-info") || node.parentElement;
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   walker.currentNode = node;
-  let text = node.data.slice(startOf(node.data, at));
+  const from = startOf(node.data, at);
+  const pieces = [[node, from + node.data.slice(from).search(/\S|$/)]];
+  let text = node.data.slice(from);
   while (text.length < (config.spaced ? 80 : config.search["max-length"]) && walker.nextNode()) {
-    if (!walker.currentNode.parentElement.closest("rt, rp")) text += walker.currentNode.data;
+    if (walker.currentNode.parentElement.closest("rt, rp")) continue;
+    pieces.push([walker.currentNode, 0]);
+    text += walker.currentNode.data;
   }
-  return text.trim();
+  return { text: text.trim(), pieces };
+};
+/** The first characters of such a text, as they are on the screen. */
+const rangesOf = (pieces, length) => {
+  const out = [];
+  for (const [node, from] of pieces) {
+    if (length <= 0) break;
+    const range = document.createRange();
+    const to = Math.min(node.length, from + length);
+    range.setStart(node, from);
+    range.setEnd(node, to);
+    out.push(range);
+    length -= to - from;
+  }
+  return out;
 };
 
 const modifierHeld = () => pointer[config.search.modifier] === true;
@@ -559,7 +580,10 @@ const spotAt = (x, y, inWindows, covered) => {
       if (index >= 0) return { key: `source:${index}`, source: true, index };
     }
     const found = textAt(x, y);
-    return found && { key: `popup:${popup.views.length}:${textFrom(found)}`, query: textFrom(found) };
+    if (!found) return null;
+    const { text, pieces } = textFrom(found);
+    const from = popupOf(found.node.parentElement);
+    return { key: `popup:${levels().indexOf(from)}:${from.views.length}:${text}`, query: text, from, pieces };
   }
   if (covered) return null;
   for (const s of Object.values(subs)) {
@@ -588,7 +612,7 @@ const crosses = spot => {
   return place && (origin.over ? place.bottom <= origin.line.top + 2 : place.top >= origin.line.bottom - 2);
 };
 /** How long the pointer has to rest. Whoever holds the key has said already that this word is meant. */
-const patience = spot => (crosses(spot) ? Math.max(200, config.search.delay) : modifierHeld() ? 0 : config.search.delay);
+const patience = spot => (crosses(spot) || (spot.from && spot.from !== newest() && !modifierHeld()) ? Math.max(200, config.search.delay) : modifierHeld() ? 0 : config.search.delay);
 
 const EARLY = 12;
 const rest = { key: null, timer: 0, early: 0, spot: null };
@@ -626,7 +650,14 @@ const lookUp = async (spot, found = find(spot)) => {
     if (!config.dictionaries && !spot.query) openHelp(spot);
     return;
   }
-  if (spot.query !== undefined) return pushView(data, spot.kanji);
+  if (spot.query !== undefined) {
+    if (!levels().includes(spot.from)) return;
+    // Its own name leads nowhere else.
+    const own = spot.from.views.at(-1)?.data?.terms[0]?.expression;
+    if (own && !spot.kanji && data.terms[0]?.expression === own) return;
+    // As in Yomitan, a word inside of a popup opens another one, and a kanji of the word takes its place.
+    return spot.kanji ? pushView(data, true, spot.from) : openInner(data, spot);
+  }
   if (spot.source) {
     popup.source.mark(data.terms[0]?.start ?? spot.index, data.terms[0]?.length || 1);
     return replaceView(data);
@@ -650,13 +681,43 @@ const covered = (chars, index, length) => {
 
 // ---- Popup ----
 
-const popup = {
-  open: false, origin: null, source: null, views: [],
-  bar: el("div", { className: "bar" }),
-  body: el("div", { className: "body" }),
+const makePopup = () => {
+  const own = { origin: null, views: [], bar: el("div", { className: "bar" }), body: el("div", { className: "body" }) };
+  own.node = el("section", { className: "popup" }, own.bar, own.body);
+  own.node.popup = own;
+  return own;
 };
-popup.node = el("section", { className: "popup" }, popup.bar, popup.body);
+/** The one of a subtitle, and in `inner` those of words inside of it: each belongs to a word in the one before. */
+const popup = Object.assign(makePopup(), { open: false, source: null, inner: [] });
 above.layer.append(popup.node);
+const levels = () => [popup, ...popup.inner];
+const newest = () => popup.inner.at(-1) || popup;
+const popupOf = node => node.closest(".popup").popup;
+const viewOf = node => popupOf(node).views.at(-1);
+
+/** Marks the words whose popups are open. The text in a popup belongs to dictionaries, so nothing is put into it. */
+const markInner = () => {
+  if (!window.Highlight || !CSS.highlights) return;
+  CSS.highlights.set("study-word", new Highlight(...popup.inner.flatMap(one => one.origin.ranges)));
+};
+const openInner = (data, { from, pieces, place }) => {
+  closeInner(from);
+  const ranges = pieces ? rangesOf(pieces, data.terms[0]?.length || 1) : [];
+  const own = makePopup();
+  own.origin = { ranges, anchor: place || ranges[0].getClientRects()[0] || ranges[0].getBoundingClientRect() };
+  popup.inner.push(own);
+  from.node.after(own.node);
+  own.node.classList.add("open");
+  markInner();
+  replaceView(data, own);
+};
+/** Closes those that were opened from this one. */
+const closeInner = (own = popup) => {
+  const gone = popup.inner.splice(levels().indexOf(own));
+  if (!gone.length) return;
+  for (const { node } of gone) node.remove();
+  markInner();
+};
 
 const openPopup = (data, spot) => {
   const s = subs[spot.slot];
@@ -678,7 +739,7 @@ const onTheWay = () => {
   return pointer.x >= between(word.left, there.left) - 24 && pointer.x <= between(word.right, there.right) + 24;
 };
 /** What keeps a popup open that nobody has asked for with a key. */
-const isHeld = () => pointer.inside && (within(popup.node.getBoundingClientRect(), pointer.x, pointer.y, 4) || Object.values(subs).some(isOver));
+const isHeld = () => pointer.inside && (levels().some(({ node }) => within(node.getBoundingClientRect(), pointer.x, pointer.y, 4)) || Object.values(subs).some(isOver));
 let leaving = 0;
 /** The popup of a word goes as soon as the pointer has left it, and the video goes on. When somebody has paused the video themselves, it stays. */
 const letGo = () => {
@@ -696,6 +757,7 @@ const letGo = () => {
 
 const start = () => {
   closeMenu();
+  closeInner();
   for (const s of Object.values(subs)) mark(s, []);
   popup.origin = null;
   popup.source = null;
@@ -722,6 +784,7 @@ const closePopup = () => {
   if (!popup.open) return;
   latest++;
   rest.key = null;
+  closeInner();
   popup.open = false;
   popup.origin = null;
   popup.source = null;
@@ -741,45 +804,55 @@ const resume = () => {
   tell("pause", { value: false });
 };
 
-const replaceView = data => {
-  popup.views = [makeView(data)];
-  showView();
+const replaceView = (data, own = popup) => {
+  closeInner(own);
+  own.views = [Object.assign(makeView(data), { popup: own })];
+  showView(own);
 };
-const pushView = (data, kanjiFirst) => {
-  const now = popup.views.at(-1);
-  if (now) now.scroll = popup.body.scrollTop;
-  popup.views.push(makeView(data, kanjiFirst));
-  if (popup.views.length > 50) popup.views.shift();
-  showView();
+const pushView = (data, kanjiFirst, own = popup) => {
+  closeInner(own);
+  const now = own.views.at(-1);
+  if (now) now.scroll = own.body.scrollTop;
+  own.views.push(Object.assign(makeView(data, kanjiFirst), { popup: own }));
+  if (own.views.length > 50) own.views.shift();
+  showView(own);
 };
 /** The same words, the way the settings want them now. */
 const redrawPopup = () => {
+  closeInner();
   popup.views = popup.views.map((view, i) => {
     if (!view.entries) return view;
     const { can, kana, current } = view;
     const again = makeView(view.data, view.kanjiFirst, true);
-    Object.assign(again, { can, kana, scroll: i === popup.views.length - 1 ? popup.body.scrollTop : view.scroll });
+    Object.assign(again, { popup, can, kana, scroll: i === popup.views.length - 1 ? popup.body.scrollTop : view.scroll });
     select(again, current, false);
     again.entries.forEach((_, n) => drawButtons(again, n));
     return again;
   });
   showView();
 };
-const goBack = () => {
-  if (popup.views.length < 2) return closePopup();
-  popup.views.pop();
+/** Back to what a popup has shown before. When that was nothing, it closes. */
+const goBack = (own = newest()) => {
   rest.key = null;
-  showView();
+  if (own.views.length > 1) {
+    closeInner(own);
+    own.views.pop();
+    showView(own);
+  } else if (own === popup) {
+    closePopup();
+  } else {
+    closeInner(levels()[levels().indexOf(own) - 1]);
+  }
 };
 
-const showView = () => {
-  const view = popup.views.at(-1);
-  popup.body.replaceChildren(...(view ? [view.node] : []));
-  drawBar();
-  placePopup();
+const showView = (own = popup) => {
+  const view = own.views.at(-1);
+  own.body.replaceChildren(...(view ? [view.node] : []));
+  drawBar(own);
+  placePopup(own);
   if (view?.scroll) drawParts(view);
   else if (view) drawScreen(view);
-  popup.body.scrollTop = view?.scroll || 0;
+  own.body.scrollTop = view?.scroll || 0;
   layout();
 };
 
@@ -790,9 +863,10 @@ const drawParts = (view, more = () => true) => {
 /** With many dictionaries most of a view is below the edge. What can be seen comes first, and the rest in small steps. */
 const drawScreen = view => {
   let since = 0;
-  drawParts(view, () => since++ % 4 || popup.body.scrollHeight <= config.popup.height * 1.2);
+  const { popup: own = popup } = view;
+  drawParts(view, () => since++ % 4 || own.body.scrollHeight <= config.popup.height * 1.2);
   const step = () => {
-    if (popup.views.at(-1) !== view) return;
+    if (own.views.at(-1) !== view || !own.node.isConnected) return;
     const end = performance.now() + 6;
     drawParts(view, () => performance.now() < end);
     if (view.later.length) window.setTimeout(step, 12);
@@ -800,43 +874,46 @@ const drawScreen = view => {
   if (view.later?.length) window.setTimeout(step, 40);
 };
 
-const drawBar = () => {
-  const deep = popup.views.length > 1;
+const drawBar = (own = popup) => {
+  const deep = own.views.length > 1;
+  const { input, source } = own;
   const parts = [];
   if (deep) parts.push(tool("back", "back", "Back"));
-  if (popup.input) parts.push(popup.input);
-  else if (popup.source) parts.push(popup.source.node);
-  else if (deep) parts.push(el("span", { className: "crumb", lang: learned(), textContent: popup.views.map(v => v.name).join(" › ") }));
-  popup.bar.classList.toggle("open", parts.length > 0);
+  if (input) parts.push(input);
+  else if (source) parts.push(source.node);
+  else if (deep) parts.push(el("span", { className: "crumb", lang: learned(), textContent: own.views.map(v => v.name).join(" › ") }));
+  own.bar.classList.toggle("open", parts.length > 0);
   if (parts.length) {
     parts.push(tool("close", "close", "Close"));
-    popup.bar.replaceChildren(...parts);
+    own.bar.replaceChildren(...parts);
   }
 };
 
-const placePopup = () => {
-  const { style } = popup.node;
+const placePopup = (own = popup) => {
+  const { style } = own.node;
   const gap = 8;
   const w = Math.min(config.popup.width, width() - gap * 2);
   style.width = `${w}px`;
-  if (!popup.origin) {
+  if (!own.origin) {
     // Typed words and text from the picture: in the middle, near the top.
     const top = Math.round(height() * 0.08);
     Object.assign(style, { left: `${originX() + (width() - w) / 2}px`, top: `${top}px`, bottom: "auto", maxHeight: `${height() - top - gap}px` });
-    popup.body.style.maxHeight = `${Math.min(config.popup.height, height() - top - 60)}px`;
+    own.body.style.maxHeight = `${Math.min(config.popup.height, height() - top - 60)}px`;
     return;
   }
-  const { x, anchor } = popup.origin;
+  const { x, anchor } = own.origin;
   const room = { over: anchor.top - gap * 2, under: height() - anchor.bottom - gap * 2 };
-  const over = popup.origin.over = room.over >= config.popup.height || room.over >= room.under;
+  // One inside of another goes the same way, so that the subtitle stays free.
+  const under = popup.origin?.over === false && room.under >= config.popup.height;
+  const over = own.origin.over = !under && (room.over >= config.popup.height || room.over >= room.under);
   const h = Math.min(config.popup.height, over ? room.over : room.under);
   Object.assign(style, {
-    left: `${clamp(x - w / 2, originX() + gap, originX() + width() - w - gap)}px`,
+    left: `${clamp(own === popup ? x - w / 2 : anchor.left - 15, originX() + gap, originX() + width() - w - gap)}px`,
     top: over ? "auto" : `${anchor.bottom + gap}px`,
     bottom: over ? `${height() - anchor.top + gap}px` : "auto",
     maxHeight: `${h}px`,
   });
-  popup.body.style.maxHeight = "";
+  own.body.style.maxHeight = "";
 };
 
 const openHelp = spot => {
@@ -1081,7 +1158,7 @@ const openSearch = () => {
       const query = popup.input?.value.trim();
       if (query === undefined || query === last) return;
       last = query;
-      if (!query) { popup.views = []; popup.body.replaceChildren(); return; }
+      if (!query) { closeInner(); popup.views = []; popup.body.replaceChildren(); return; }
       try {
         const data = await ask("search", { query, typed: true });
         if (popup.input?.value.trim() !== query) return;
@@ -2552,7 +2629,8 @@ const pressInPanel = event => {
 
 // ---- What buttons and keys do ----
 
-const view = () => (popup.open ? popup.views.at(-1) : undefined);
+/** What the newest popup shows. */
+const view = () => (popup.open ? newest().views.at(-1) : undefined);
 const change = (() => {
   // Shown at once, written to the settings file when the key is released.
   let timer = 0;
@@ -2612,16 +2690,17 @@ const run = {
 };
 
 /** The entry of the popup that an element belongs to. */
-const entryOf = node => view().entries.indexOf(node.closest(".entry"));
+const entryOf = node => viewOf(node).entries.indexOf(node.closest(".entry"));
 const press = {
-  "back": goBack,
-  "close": closePopup,
-  "add": node => addCard(view(), entryOf(node)),
-  "audio": node => play(view(), entryOf(node)),
+  "back": node => goBack(popupOf(node)),
+  "close": node => (popupOf(node) === popup ? closePopup() : closeInner(levels()[levels().indexOf(popupOf(node)) - 1])),
+  "add": node => addCard(viewOf(node), entryOf(node)),
+  "audio": node => play(viewOf(node), entryOf(node)),
   "kana": node => {
     const i = entryOf(node);
-    if (!view().kana.delete(i)) view().kana.add(i);
-    drawButtons(view(), i);
+    const own = viewOf(node);
+    if (!own.kana.delete(i)) own.kana.add(i);
+    drawButtons(own, i);
   },
   "fold": node => node.closest(".definition").classList.toggle("folded"),
   "starter": () => { closePopup(); tell("starter"); },
@@ -2823,7 +2902,7 @@ window.addEventListener("click", event => {
     const link = target.closest?.("a");
     if (link) {
       event.preventDefault();
-      if (link.dataset.query) lookUp({ query: link.dataset.query, kanji: link.dataset.kanji });
+      if (link.dataset.query) lookUp({ query: link.dataset.query, kanji: link.dataset.kanji, from: popupOf(link), place: link.getClientRects()[0] });
       else if (link.href) tell("link", { url: link.href });
       return;
     }
@@ -2831,12 +2910,11 @@ window.addEventListener("click", event => {
     if (action) return press[action.dataset.do](action);
     const line = target.closest?.("[data-line]");
     if (line) return pick(Number(line.dataset.line), event);
-    if (config.search.nested === "click" && !selectedText()) {
-      const spot = spotAt(event.clientX, event.clientY, true, false);
-      if (spot?.query) lookUp(spot);
-    }
     const entry = target.closest?.(".entry");
-    if (entry && view()) select(view(), view().entries.indexOf(entry), false);
+    if (entry && view()) select(viewOf(entry), entryOf(entry), false);
+    const spot = config.search.nested === "click" && !selectedText() && spotAt(event.clientX, event.clientY, true, false);
+    if (spot?.query) lookUp(spot);
+    else if (target.closest?.(".popup")) closeInner(popupOf(target));
     return;
   }
   if (swallowed) {
@@ -2876,10 +2954,22 @@ window.addEventListener("contextmenu", event => {
   event.stopImmediatePropagation();
   event.preventDefault();
   const target = event.composedPath()[0].closest?.("[data-do=add], [data-do=audio]");
-  if (target && view()) recordings(view(), entryOf(target), event.clientX, event.clientY, target.dataset.do === "add");
+  if (target && view()) recordings(viewOf(target), entryOf(target), event.clientX, event.clientY, target.dataset.do === "add");
 }, true);
 
-window.addEventListener("wheel", event => { if (inWindows(event)) event.stopImmediatePropagation(); }, { capture: true, passive: true });
+const scrolls = node => node instanceof Element && node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY);
+window.addEventListener("wheel", event => {
+  if (!inWindows(event)) return;
+  event.stopImmediatePropagation();
+  // A wheel turns in steps, and on Linux each of them would be a movement of a few jumps (see the end of study.css).
+  const { deltaY, wheelDeltaY } = event;
+  if (platform !== "linux" || event.ctrlKey || !wheelDeltaY || wheelDeltaY % 120) return;
+  const way = event.composedPath();
+  const node = way.slice(0, way.indexOf(above.layer)).find(scrolls);
+  if (!node) return;
+  event.preventDefault();
+  node.scrollTop += deltaY;
+}, { capture: true, passive: false });
 
 // ---- Keys ----
 

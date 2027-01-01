@@ -53,6 +53,8 @@
 .source { flex: 1; padding: 4px 6px; font: 20px/1.4 var(--expression-font); user-select: text; }
 .body { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
 
+::highlight(study-word) { background-color: color-mix(in srgb, var(--accent) 38%, transparent); }
+
 .entry { position: relative; padding: 10px 12px 12px 14px; }
 .entry + .entry { border-top: 1px solid var(--line); }
 .entry.current::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); opacity: .75; }
@@ -413,6 +415,13 @@
   .settings .page { font-size: 16px; line-height: 22px; padding-top: 11px; padding-bottom: 11px; }
   .settings .note { font-size: 14px; line-height: 20px; }
 }
+
+/* On Linux Nuvio takes a picture of the whole page for every change, at most 30 in a second, and lays it over the video.
+   A movement is a few jumps there, and what was pressed is only there after the last one. So everything is at its place
+   at once, and nothing has a wide shadow, which takes as long to draw as all the rest. */
+.still .settings, .still .settings :not(.busy, .progress *, .found), .still .settings ::after { transition: none !important; animation: none !important; }
+.still .settings { box-shadow: none; }
+.still :is(.popup, .menu, .list, .toast) { box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
 
 /* ---- Menu, messages, picture selection ---- */
 .menu { position: absolute; z-index: 3; display: none; flex-direction: column; min-width: 280px; max-width: 420px; overflow: hidden auto; padding: 6px; border-radius: 10px; pointer-events: auto; cursor: default; scrollbar-width: thin; }

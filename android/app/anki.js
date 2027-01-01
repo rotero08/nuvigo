@@ -258,11 +258,14 @@
     const { line, at } = study.state;
     const token = line.tokens[at];
     const html = study.escape;
-    const { start } = token;
+    // One from a definition is marked where it stands in the line, if it does.
+    const other = !token.entries.includes(view);
+    const place = other ? [view.word, view.reading].find((text) => text && line.text.includes(text)) : "";
+    const start = place ? line.text.indexOf(place) : token.start;
     // The other entries can be of a shorter word, and then only that is marked in the sentence: 年齢 of 年齢確認.
-    const piece = view === token.entries[0] ? "" : [view.word, view.reading].find((text) => text && token.text.startsWith(text));
-    const end = piece ? start + piece.length : token.end;
-    const sentence = `${html(line.text.slice(0, start))}<b>${html(line.text.slice(start, end))}</b>${html(line.text.slice(end))}`.replace(/\n/g, "<br>");
+    const piece = other || view === token.entries[0] ? "" : [view.word, view.reading].find((text) => text && token.text.startsWith(text));
+    const end = place || piece ? start + (place || piece).length : token.end;
+    const sentence = other && !place ? html(line.text).replace(/\n/g, "<br>") : `${html(line.text.slice(0, start))}<b>${html(line.text.slice(start, end))}</b>${html(line.text.slice(end))}`.replace(/\n/g, "<br>");
     const both = { sentence, title: playing() };
     if (view.names) return { ...both, word: view.word, furigana: furigana(view.word, view.names[0].reading), reading: view.names[0].reading, meaning: view.names.map((n) => html(n.kind)).join(", ") };
     const most = study.settings.meanings;

@@ -74,6 +74,7 @@ Done when no flag is raised and the player check passes, with the new Nuvio and 
 - Speed was asked for: adding and answering have to be at least as fast as in Hachidori, a fork of Yomitan. All processors work on an archive, and a large dictionary takes a fifth of a second. A search takes one or two milliseconds with 25 dictionaries. After the start of the computer everything is still on the disk, and then it only stays quick because the disk is asked for all that a word needs at once (`expect_…`).
 - `NUVIGO_DICTIONARIES=FOLDER NUVIGO_SENTENCES=FILE cargo test --release how_fast -- --nocapture --ignored` measures it, with a line `ja|昨日は何も食べなかった。` in the file for each sentence. With `NUVIGO_DUMP=FILE` it writes down all that was found, so that a faster way can be compared with the one before.
 - On a computer the page asks 12 ms after the pointer has reached a word, and draws the first screenful first. Whether it shows the popup is another matter: without a key the pointer has to rest for `search.delay`, 200 ms, because its owner does not want anything to open when a hand only passes over a subtitle. With the key held it opens at once.
+- A word inside of a popup opens another one over it on a computer, as in Yomitan (`popup.inner` in `study.js`). Each belongs to a word in the one before, and closes with it. A kanji of the word and everything on a phone (`openInside` in `mobile/app/popup.js`) takes the place of what was there instead, with a way back. Its owner asked for both.
 
 ## Text in the picture
 
@@ -178,7 +179,7 @@ What a TV does and the stand-in may not show:
 - After a jump it waits until `PLAYER_BUFFER_FOR_RESUME` is full, ten seconds of video by default. The value counts only when it is set before `prepareAsync`, and the TV keeps it for later videos and starts of the app. How far it reads ahead does not depend on it.
 - Its list of tracks does not say where in the file they are. `getEmbeddedSubtitleTrackForAvPlayTrack` finds the one in Nuvio's own list, a few seconds after the start.
 - Subtitles inside of a file are read by Nuvio's service on the TV, one request for each line. Addresses of addons forward to the file, and the service competes with the player for the connection, so each request that is saved counts.
-- After a pause it leaves out a moment of the sound, although its clock goes on where it stood. *Play the line again* is off unless somebody wants it, because its owner did not like the jump. With it the video goes back while the words are read, because a jump takes two to four seconds, and only then goes on at once (`goBack` in `words.js`). How far back it has to ask is remembered for each video, as every jump more is seconds more.
+- After a pause it leaves out a moment of the sound, although its clock goes on where it stood. *Play the line again* is off unless somebody wants it, because its owner did not like the jump. With it the video goes back when the words are closed (`goBack` in `words.js`), and never while they are open: after a jump that follows a pause at once, the TV goes on by itself although it says that it waits. How far back it has to ask is remembered for each video, as every jump more is seconds more.
 - Subtitles from inside a file come once, with their time and a zero at the end, and that time goes on during a pause.
 - An app that runs already gets a new link without an `appcontrol` event.
 - Class names without `nuvigo-` meet Nuvio's own styles.
@@ -265,6 +266,7 @@ The Android builds fit into 9 GB of memory with few workers and one process: `--
 
 - The player page is loaded twice: a hidden copy first, then the visible one. Our script runs in both.
 - On Linux the page is painted into the video only while Nuvio thinks something of it shows. A message to the bridge whose type starts with `keyboard` keeps it painted for about two seconds, and `keepDrawing` in `study.js` lives on that. When everything is right in the page and nothing is on the screen, look there.
+- On Linux every change on the page, however small, costs a picture of all of it, and there are at most 30 in a second. A transition is then eight coarse steps in a third of a second, and a wide shadow makes each of them twice as slow. So the layers have the class `still` there, in which nothing moves and shadows are small, and a notch of the wheel scrolls at once. Its owner found the panel heavy before.
 - `NUVIO_DESKTOP_SMOKE_PLAYER_URL` opens the player on a file without an account. That player ignores what the page tells Nuvio, so titles, addon subtitles and Nuvio's V key do nothing in it. The check speaks for the agent instead (`tell_agent`).
 - mpv's `sub-start`, `sub-end` and `sub-lines` leave the subtitle delay out.
 - A transformer that loads classes while it changes one breaks Nuvio's start. `ClassFile.of()` alone does that, so they use the resolver called `FILES`.

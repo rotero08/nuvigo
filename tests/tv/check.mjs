@@ -475,14 +475,14 @@ const parts = {
       const line = await tv.js("NuvigoTV.state.line.text");
       await sleep(wait);
       const stood = (await tv.js("NuvigoTV.state.line.start")) + 1.6;
-      check.ok(`${name}: the words of the line stay`, (await tv.js("NuvigoTV.state.line?.text")) === line);
+      check.ok(`${name}: the words of the line stay, and the video does not move`, (await tv.js("NuvigoTV.state.line?.text")) === line && (await tv.js(`__tv.state === "PAUSED" && !__tv.calls.some(([name]) => name === "seekTo")`)));
       const began = Date.now();
       await check.keys("back");
       await tv.until(`__tv.state === "PLAYING"`, 3, "the video to go on");
       const took = Date.now() - began;
       const from = await tv.js(`__tv.at / 1000`);
       check.ok(`${name}: it goes on from an earlier place`, from <= stood - 0.3 && from > stood - 8, [from, stood]);
-      if (wait) check.ok("and at once", took < 200, took);
+      check.ok("and soon", took < 1500, took);
       await check.see(`${name}: without the controls`, (s) => !s.open && !s.controls);
     }
     // Somebody who had paused the video themselves finds it as it was.
@@ -696,15 +696,14 @@ const parts = {
       await check.line(2);
       const said = await tv.js(`__tv.keys = ${keys}; __tv.calls.length = 0; NuvigoTV.lines.at(-1).start`);
       await check.keys("up");
-      const there = await check.see("again: the words are open while it goes back", (s) => s.open && s.tv === "PAUSED" && !s.controls && s.popup);
-      await tv.until(`__tv.now() / 1000 < ${said}`, 3, "the video to go back");
-      await sleep(300);
-      const later = await check.look();
-      check.ok("again: nothing moves meanwhile", later.open && later.tv === "PAUSED" && later.word === there.word && later.box?.top === there.box?.top, [there, later]);
+      await check.see("again: the words are open", (s) => s.open && s.tv === "PAUSED" && !s.controls && s.popup);
+      await sleep(500);
+      check.ok("again: the video does not move meanwhile", await tv.js(`__tv.state === "PAUSED" && !__tv.calls.some(([name]) => name === "seekTo")`));
+      const stood = await tv.js("__tv.now() / 1000");
       await check.keys("ok");
       await tv.until(`__tv.calls.some(([name]) => name === "play")`, 4, "the video to go on");
       const [from, times] = await tv.js(`[__tv.now() / 1000, __tv.calls.filter(([name]) => name === "seekTo").length]`);
-      check.ok(`again: from before the start of the line, with a key picture ${keys ? "now and then" : "everywhere"}`, from < said && from > said - 4 && times === jumps, [said, from, times]);
+      check.ok(`again: from an earlier place, with a key picture ${keys ? "now and then" : "everywhere"}`, from < (keys ? stood : said) && from > said - 4 && times <= jumps, [said, stood, from, times]);
       await check.see("again: the video goes on", (s) => !s.open && s.tv === "PLAYING" && !s.controls);
     }
     await tv.js("__tv.keys = 0");
