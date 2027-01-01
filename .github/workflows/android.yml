@@ -27,7 +27,7 @@ jobs:
   build:
     name: Build for Android TV
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     continue-on-error: ${{ github.ref != 'refs/heads/main' }}
     outputs:
       version: ${{ steps.look.outputs.version }}
@@ -71,9 +71,10 @@ jobs:
           cd "$RUNNER_TEMP/nuvio"
           [ ! -f native/usenet/scripts/fetch_prebuilts.py ] || python3 native/usenet/scripts/fetch_prebuilts.py
           build() {
-            ./gradlew ":app:$1" --max-workers=4 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" 2>&1 | grep --line-buffered -vE "^w: |^$|(UP-TO-DATE|NO-SOURCE|FROM-CACHE)$" | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+            ./gradlew ":app:$1" --no-daemon --max-workers=4 -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" 2>&1 | grep --line-buffered -vE "^w: |^$|(UP-TO-DATE|NO-SOURCE|FROM-CACHE)$" | tee -a "$GITHUB_WORKSPACE/out/build.txt"
           }
           # The test build is made first and alone. Both together need more memory than there is, and then neither ever ends.
+          # Each has a process of its own (--no-daemon): in one that is still full of the first, the second can hang while it compiles.
           # A server that refuses a library for a moment is no mistake of ours.
           for task in assembleFullBenchmark assembleFullRelease; do
             build $task || { grep -q "Could not GET" "$GITHUB_WORKSPACE/out/build.txt" || exit 1; sleep 90; build $task; }

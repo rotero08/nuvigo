@@ -73,7 +73,7 @@ jobs:
           cd "$RUNNER_TEMP/nuvio"
           { echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/nuvigo.p12"; echo "NUVIO_RELEASE_STORE_PASSWORD=$PASSWORD"; echo "NUVIO_RELEASE_KEY_ALIAS=nuvigo"; echo "NUVIO_RELEASE_KEY_PASSWORD=$PASSWORD"; } >> local.properties
           build() {
-            ./gradlew ":androidApp:$1" --max-workers=4 -Pnuvio.android.distribution=full -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"
+            ./gradlew ":androidApp:$1" --no-daemon --max-workers=4 -Pnuvio.android.distribution=full -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8" 2>&1 | grep -vE "^w: " | tail -150 | tee -a "$GITHUB_WORKSPACE/out/build.txt"
           }
           # The test build is made first and alone. Both together need more memory than there is. A server that refuses a
           # library for a moment is no mistake of ours.
