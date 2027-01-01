@@ -755,6 +755,14 @@ const parts = {
     await with_({}, "ok");
     await tv.until(`document.activeElement?.dataset?.action === "playPause"`, 2, "the controls");
     for (let i = 0; i < 9 && (await tv.js(`document.activeElement?.dataset?.action`)) !== "nuvigoSettings"; i++) await check.keys("right");
+    // Nuvio 2.0.0 took a picture away that our button had borrowed, and the button was empty.
+    const signs = await tv.js(`Promise.all([...document.querySelectorAll(".player-control-btn")].map(async (button) => {
+      const sign = button.querySelector(".player-control-icon"), from = sign?.src || sign?.style.webkitMaskImage.replace(/^url\\(["']?|["']?\\)$/g, "");
+      const image = Object.assign(new Image(), { src: from });
+      return button.dataset.action + (from && (await image.decode().then(() => image.naturalWidth, () => 0)) ? "" : " has no picture");
+    }))`);
+    check.ok("every button in the player has its picture", signs.includes("nuvigoWords") && signs.includes("nuvigoSettings") && !signs.some((s) => s.includes("no picture")), signs);
+    await tv.picture("buttons");
     await check.keys("ok");
     await check.see("the button in the player opens the settings", (s) => s.panel && !s.controls);
     await check.keys("down down down down ok");

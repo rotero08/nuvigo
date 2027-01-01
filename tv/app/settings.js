@@ -503,7 +503,7 @@
       const at = list.findIndex((c) => c.action === "subtitleDialog") + 1;
       if (at && (study.current() || study.empty())) list.splice(at, 0, { action: "nuvigoWords", icon: `${study.folder}/words.svg`, useMask: true, title: "Look up words" });
       const more = list.findIndex((c) => c.action === "more");
-      if (more >= 0 && study.learns()) list.splice(more, 0, { action: "nuvigoSettings", icon: "assets/icons/sidebar_settings.svg", useMask: true, title: "Study tools" });
+      if (more >= 0 && study.learns()) list.splice(more, 0, { action: "nuvigoSettings", icon: `${study.folder}/study.svg`, useMask: true, title: "Study tools" });
       const settings = study.learns() ? list.findIndex((c) => c.action === "nuvigoSettings") : more;
       if (settings >= 0 && study.settings.trackButton) list.splice(settings, 0, { action: "nuvigoLog", icon: `${study.folder}/log.svg`, useMask: true, title: "Log this video" });
       return list;

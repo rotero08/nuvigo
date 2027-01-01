@@ -183,6 +183,7 @@ What a TV does and the stand-in may not show:
 - Subtitles from inside a file come once, with their time and a zero at the end, and that time goes on during a pause.
 - An app that runs already gets a new link without an `appcontrol` event.
 - Class names without `nuvigo-` meet Nuvio's own styles.
+- Pictures of buttons are files of ours, as `study.svg`, which is the sign of the study tools everywhere (Material's "translate"). Nuvio 2.0.0 took away one that we had borrowed, and the button was empty.
 - Styled subtitles draw two lines as two texts more often than not, each on a layer of its own and in any order.
 
 ## The Android TV version
