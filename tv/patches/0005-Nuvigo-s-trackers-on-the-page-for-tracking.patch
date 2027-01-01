@@ -8,10 +8,10 @@ Subject: [PATCH 05/13] Nuvigo's trackers on the page for tracking
  1 file changed, 2 insertions(+)
 
 diff --git a/js/ui/screens/settings/trackingSettingsMethods.js b/js/ui/screens/settings/trackingSettingsMethods.js
-index 03038368..303412c3 100644
+index 91ad3d72..337439e3 100644
 --- a/js/ui/screens/settings/trackingSettingsMethods.js
 +++ b/js/ui/screens/settings/trackingSettingsMethods.js
-@@ -711,11 +711,13 @@ export function createTrackingSettingsMethods() {
+@@ -718,11 +718,13 @@ export function createTrackingSettingsMethods() {
                ${providerRow({ id: "trakt", title: "Trakt", connected: traktConnected, waiting: traktWaiting, username: trakt.username })}
                ${providerRow({ id: "simkl", title: "Simkl", connected: simklConnected, waiting: simklWaiting, username: simkl.username })}
                ${this.renderActionRow({ focusKey: "integration:mdblist:account", leadingIconSrc: "assets/icons/mdblist_logo.svg", title: "MDBList", subtitle: MdbListAccount.connected() ? t("mdblist_connected_as", [MdbListAccount.user()?.name || t("mdblist_account_fallback")]) : t("mdblist_tracking_description"), value: MdbListAccount.connected() ? t("tracking_status_connected", {}, "Connected") : t("tracking_status_disconnected", {}, "Not connected"), classes: MdbListAccount.connected() ? "is-tracking-connected" : "", disabled: !MdbListAccount.configured() && !MdbListAccount.connected() })}

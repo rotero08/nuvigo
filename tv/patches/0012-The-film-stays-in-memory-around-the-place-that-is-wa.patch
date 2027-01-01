@@ -8,13 +8,13 @@ Subject: [PATCH 12/13] The film stays in memory around the place that is
  ...lerMethods-02-is-likely-direct-file-url.js |   3 +
  ...llerMethods-08-set-av-play-display-rect.js |   1 +
  ...rControllerMethods-09-play-with-av-play.js |   9 +-
- .../player/playerControllerMethods-18-play.js |  30 +-
+ .../player/playerControllerMethods-18-play.js |  30 ++-
  js/data/local/deviceLocalPlayerPreferences.js |   4 +-
  js/platform/tizen/tizenDtsAudioTranscoder.js  |  42 ++-
  js/platform/tizen/tizenPlaybackBuffer.js      | 116 ++++++++
  js/platform/webos/webosPlaybackBuffer.js      |   7 +-
  .../metaDetailsScreenMethods-02-mount.js      |   2 +
- .../player/playerScreenDirectConversion.js    |  55 +++-
+ .../player/playerScreenDirectConversion.js    |  59 ++--
  .../player/playerScreenMethods-01-mount.js    |   4 +-
  ...ayerScreenMethods-34-play-stream-by-url.js |   5 +-
  ...ethods-38-schedule-playback-stall-guard.js |  14 +
@@ -33,12 +33,12 @@ Subject: [PATCH 12/13] The film stays in memory around the place that is
  scripts/test-playback-buffer-jumps.mjs        | 231 ++++++++++++++++
  scripts/test-webos-playback-buffer.mjs        |   2 +
  .../tizen/runtime/tx3g-subtitle-service.cjs   |  82 ++++++
- services/webos/runtime/dts/thread.js          | 150 ++++++++++
- services/webos/src/audioTranscode.js          |  82 +++++-
+ services/webos/runtime/dts/thread.js          | 150 +++++++++++
+ services/webos/src/audioTranscode.js          |  83 ++++--
  services/webos/src/audioTranscodeThread.js    | 129 +++++++++
  services/webos/src/bitmapSubtitles.js         |  14 +
- services/webos/src/playbackBuffer.js          | 261 ++++++++++++++++--
- 33 files changed, 1344 insertions(+), 97 deletions(-)
+ services/webos/src/playbackBuffer.js          | 255 ++++++++++++++++--
+ 33 files changed, 1343 insertions(+), 97 deletions(-)
  create mode 100644 js/platform/tizen/tizenPlaybackBuffer.js
  create mode 100644 js/ui/screens/settings/playbackBufferLabel.js
  create mode 100644 scripts/test-audio-transcode-thread.mjs
@@ -77,7 +77,7 @@ index 7b32e0dc..be04644c 100644
          return false;
        }
 diff --git a/js/core/player/playerControllerMethods-09-play-with-av-play.js b/js/core/player/playerControllerMethods-09-play-with-av-play.js
-index cdb85e3b..e13f968e 100644
+index 01a1b6b7..e14c56fb 100644
 --- a/js/core/player/playerControllerMethods-09-play-with-av-play.js
 +++ b/js/core/player/playerControllerMethods-09-play-with-av-play.js
 @@ -21,10 +21,13 @@ export function createPlayerControllerMethods09() {
@@ -96,7 +96,7 @@ index cdb85e3b..e13f968e 100644
        const retryDirect = () =>
          mkvSession && !this.avplayPreparedHandled && this.playWithAvPlay(requestUrl, requestHeaders, _sourceType, playToken);
  
-@@ -379,7 +382,7 @@ export function createPlayerControllerMethods09() {
+@@ -382,7 +385,7 @@ export function createPlayerControllerMethods09() {
        try {
          if (typeof avplay.prepareAsync === "function") {
            avplay.prepareAsync(onPrepared, onPrepareError);
@@ -106,10 +106,10 @@ index cdb85e3b..e13f968e 100644
            avplay.prepare();
            onPrepared();
 diff --git a/js/core/player/playerControllerMethods-18-play.js b/js/core/player/playerControllerMethods-18-play.js
-index 54bd9086..3618fdb3 100644
+index d9e17e4b..352b3d82 100644
 --- a/js/core/player/playerControllerMethods-18-play.js
 +++ b/js/core/player/playerControllerMethods-18-play.js
-@@ -6,6 +6,7 @@ import { normalizeClearKeys } from "../streams/clearKeys.js";
+@@ -7,6 +7,7 @@ import { normalizeClearKeys } from "../streams/clearKeys.js";
  import { describeSourceHost, isDirectMediaProbeResponse, resolveTizenDirectRedirect } from "../../platform/tizen/tizenRedirectResolver.js";
  import { findExpiringLink } from "../streams/expiringLinks.js";
  import { ExpiringHlsSession } from "./expiringHls.js";
@@ -291,7 +291,7 @@ index f861ec15..1bc133fb 100644
            state.bitrate = Number(created.bitrate) || 640;
 diff --git a/js/platform/tizen/tizenPlaybackBuffer.js b/js/platform/tizen/tizenPlaybackBuffer.js
 new file mode 100644
-index 00000000..2bb68dff
+index 00000000..7c6d0e7c
 --- /dev/null
 +++ b/js/platform/tizen/tizenPlaybackBuffer.js
 @@ -0,0 +1,116 @@
@@ -306,7 +306,7 @@ index 00000000..2bb68dff
 +const AUTO_MB = 384; // lowered to what is free on the TV
 +const SERVICE_PORT = "2715";
 +const SERVICE_START_MS = 3000;
-+const CREATE_MS = 7000; // the service waits up to 5 s for the first answer of the host
++const CREATE_MS = 17000; // the service waits up to 15 s for the first answer of the host
 +
 +const broken = new Set();
 +
@@ -437,16 +437,17 @@ index a3fa7d3e..95de8771 100644
  
    getConnections() {
 diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
-index 5cce6b2f..2b2f5128 100644
+index 2f76e637..a1421fa0 100644
 --- a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
 +++ b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
-@@ -1,4 +1,5 @@
+@@ -1,5 +1,6 @@
+ import { claimTrailerOpening } from "../../../core/media/trailerOpening.js";
  import { detailShuffleSettings } from "./detailEpisodeShuffle.js";
 +import { TizenPlaybackBuffer } from "../../../platform/tizen/tizenPlaybackBuffer.js";
  import { nextShuffleVisit } from "../../../core/player/episodeShuffle.js";
  import { renderKnownTitle } from "./detailKnownTitle.js";
  import * as internals from "./metaDetailsScreenContext.js";
-@@ -10,6 +11,7 @@ export function createMetaDetailsScreenMethods02() {
+@@ -11,6 +12,7 @@ export function createMetaDetailsScreenMethods02() {
  
    return {
      async mount(params = {}, navigationContext = {}) {
@@ -455,10 +456,11 @@ index 5cce6b2f..2b2f5128 100644
        ScreenUtils.show(this.container);
        this.stopTrailerPlayback({
 diff --git a/js/ui/screens/player/playerScreenDirectConversion.js b/js/ui/screens/player/playerScreenDirectConversion.js
-index 4888d1c0..1a2bb6e1 100644
+index d1cfcd58..6457756e 100644
 --- a/js/ui/screens/player/playerScreenDirectConversion.js
 +++ b/js/ui/screens/player/playerScreenDirectConversion.js
-@@ -1,6 +1,10 @@
+@@ -1,7 +1,11 @@
+ import { discardWebOsAudioConversionSource } from "../../../platform/webos/webosDtsAudioTranscoder.js";
  import * as internals from "./playerScreenContext.js";
 +import { fetchMatroskaTracks } from "../../../data/repository/matroskaTrackMetadata.js";
 +import { canUseTizenDtsAudioConversion } from "../../../platform/tizen/tizenDtsAudioTranscoder.js";
@@ -469,16 +471,27 @@ index 4888d1c0..1a2bb6e1 100644
  
  // A file whose preferred audio needs converting was opened twice: as it is, only to
  // find that out and stop, and then converted. Read its track list first and, when
-@@ -17,7 +21,7 @@ export function createPlayerScreenDirectConversionMethods() {
+@@ -18,8 +22,8 @@ export function createPlayerScreenDirectConversionMethods() {
    return {
      // Resolves the function that starts the conversion in place of the original
      // source, or null when playback has to start the usual way.
 -    async prepareDirectAudioConversion() {
+-      const start = await this.resolveDirectAudioConversion();
 +    async prepareDirectAudioConversion(localUrl = "") {
++      const start = await this.resolveDirectAudioConversion(localUrl);
+       if (
+         !start &&
+         PlayerController.mayNeedWebOsAudioConversion(this.getCurrentStreamFilenameHint())
+@@ -27,7 +31,7 @@ export function createPlayerScreenDirectConversionMethods() {
+         discardWebOsAudioConversionSource();
+       return start;
+     },
+-    async resolveDirectAudioConversion() {
++    async resolveDirectAudioConversion(localUrl) {
        this.directConversionStartSeconds = null;
        const restore = this.pendingPlaybackRestore;
        const startSeconds = Number(restore?.timeSeconds || 0);
-@@ -26,10 +30,12 @@ export function createPlayerScreenDirectConversionMethods() {
+@@ -36,10 +40,12 @@ export function createPlayerScreenDirectConversionMethods() {
        );
        const filename = this.getCurrentStreamFilenameHint();
        const probeUrl = this.getTrackProbeUrl();
@@ -494,7 +507,7 @@ index 4888d1c0..1a2bb6e1 100644
          positionUnknown ||
          !this.canDiscoverEmbeddedAudioTracks() ||
          this.isLivePlayback?.() ||
-@@ -38,17 +44,25 @@ export function createPlayerScreenDirectConversionMethods() {
+@@ -48,17 +54,25 @@ export function createPlayerScreenDirectConversionMethods() {
          return null;
        }
        // Which codecs this TV lacks is known only after asking it.
@@ -524,7 +537,7 @@ index 4888d1c0..1a2bb6e1 100644
          tracks.some((track) =>
            /flac|opus/i.test(String(getAuthoritativeAudioCodecValue(track) || ""))
          )
-@@ -62,10 +76,13 @@ export function createPlayerScreenDirectConversionMethods() {
+@@ -72,10 +86,13 @@ export function createPlayerScreenDirectConversionMethods() {
        this.lastEmbeddedTrackProbeUrl = probeUrl;
        this.invalidateTrackDialogCaches();
        const remembered = this.findRememberedAudioOption();
@@ -540,7 +553,7 @@ index 4888d1c0..1a2bb6e1 100644
        if (
          !option?.requiresAudioConversion ||
          !Number.isFinite(option.entry?.embeddedAudioTrackIndex)
-@@ -83,7 +100,7 @@ export function createPlayerScreenDirectConversionMethods() {
+@@ -93,7 +110,7 @@ export function createPlayerScreenDirectConversionMethods() {
            this.startupAudioPreferenceApplying = false;
            this.directConversionStartSeconds = null;
          }
@@ -549,7 +562,7 @@ index 4888d1c0..1a2bb6e1 100644
        };
      },
      // "Original language" is chosen again once the metadata names it.
-@@ -98,14 +115,22 @@ export function createPlayerScreenDirectConversionMethods() {
+@@ -108,14 +125,22 @@ export function createPlayerScreenDirectConversionMethods() {
      },
      // These files are read before the player opens them, unlike the usual start. If
      // it takes too long the player opens too, and the answer still fills the menus.
@@ -575,7 +588,7 @@ index 4888d1c0..1a2bb6e1 100644
            timeout
          ]);
          return tracks || null;
-@@ -118,6 +143,8 @@ export function createPlayerScreenDirectConversionMethods() {
+@@ -128,6 +153,8 @@ export function createPlayerScreenDirectConversionMethods() {
      // The converted file opens at the resume position by itself: another seek to it
      // meanwhile would start over.
      isDirectConversionPositioning() {
@@ -618,7 +631,7 @@ index c4b47f57..36fab898 100644
            // Claim the remote media request before the companion service probes the
            // same URL. Some providers rate-limit simultaneous Range requests.
 diff --git a/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js b/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js
-index 8992ac26..87c89dbc 100644
+index 0a08a78c..990b3c98 100644
 --- a/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js
 +++ b/js/ui/screens/player/playerScreenMethods-38-schedule-playback-stall-guard.js
 @@ -1,3 +1,4 @@
@@ -699,7 +712,7 @@ index de17e04a..46a17f36 100644
        const stats = this.playerStatsSampler.sample(
          { ...this.playerStatsSnapshot(), native },
 diff --git a/js/ui/screens/player/playerVideoEventHandlers.js b/js/ui/screens/player/playerVideoEventHandlers.js
-index dbe8e4d3..fcba96f0 100644
+index 9b21f6c0..0c694982 100644
 --- a/js/ui/screens/player/playerVideoEventHandlers.js
 +++ b/js/ui/screens/player/playerVideoEventHandlers.js
 @@ -85,6 +85,7 @@ export function createPlayerVideoEventHandlers(video, isTizenAvPlayPlayback) {
@@ -749,7 +762,7 @@ index 7a7d8f57..2756c4e0 100644
            getWebOsPlaybackBufferMb: () => 128,
            isWebOsParallelConnectionsEnabled: () => true,
 diff --git a/js/ui/screens/settings/settingsScreenContextDependenciesSources.js b/js/ui/screens/settings/settingsScreenContextDependenciesSources.js
-index b9f40766..ff6ff527 100644
+index d5976c1c..4c822ca9 100644
 --- a/js/ui/screens/settings/settingsScreenContextDependenciesSources.js
 +++ b/js/ui/screens/settings/settingsScreenContextDependenciesSources.js
 @@ -103,6 +103,8 @@ export { SupabaseApi } from "../../../data/remote/supabase/supabaseApi.js";
@@ -875,7 +888,7 @@ index 8ee1e81a..87fb97a2 100644
                        bodyHtml: bufferBody
                      })
 diff --git a/js/ui/screens/stream/streamScreenMethods-03-mount.js b/js/ui/screens/stream/streamScreenMethods-03-mount.js
-index 0387b670..add1d205 100644
+index 0465c9c2..09d71cf8 100644
 --- a/js/ui/screens/stream/streamScreenMethods-03-mount.js
 +++ b/js/ui/screens/stream/streamScreenMethods-03-mount.js
 @@ -1,4 +1,5 @@
@@ -1266,10 +1279,10 @@ index 00000000..086b6319
 +  await read(0, 4 * MB);
 +});
 diff --git a/scripts/test-webos-playback-buffer.mjs b/scripts/test-webos-playback-buffer.mjs
-index 50720e88..27e2db8f 100644
+index 944608da..a6e868fa 100644
 --- a/scripts/test-webos-playback-buffer.mjs
 +++ b/scripts/test-webos-playback-buffer.mjs
-@@ -850,6 +850,8 @@ test("webOS playback buffer setting and companion request are normalized", async
+@@ -878,6 +878,8 @@ test("webOS playback buffer setting and companion request are normalized", async
      assert.equal(WebOsPlaybackBuffer.canBufferSource("https://cdn.example/live.m3u8"), false);
      assert.equal(WebOsPlaybackBuffer.canBufferSource("https://cdn.example/live.mpd"), false);
  
@@ -1535,10 +1548,10 @@ index 00000000..b0ac66d2
 +  running = false;
 +});
 diff --git a/services/webos/src/audioTranscode.js b/services/webos/src/audioTranscode.js
-index 0e271960..9401a7a8 100644
+index 46b7bbca..a3791120 100644
 --- a/services/webos/src/audioTranscode.js
 +++ b/services/webos/src/audioTranscode.js
-@@ -13,7 +13,8 @@ var fs = require("fs"),
+@@ -17,7 +17,8 @@ var fs = require("fs"),
    createSourceRequest = require("./audioTranscodeUnits").createSourceRequest,
    withRetry = require("./audioTranscodeUnits").withRetry,
    patches = require("./audioTranscodePatches"),
@@ -1548,15 +1561,15 @@ index 0e271960..9401a7a8 100644
  const BUFFER_BUDGET = 24 * 1024 * 1024;
  // Convert past the next cue so a Tizen seek has enough contiguous audio for
  // AVPlay to finish seeking, without converting an unbounded sparse cue range.
-@@ -37,6 +38,7 @@ var source = null,
-   mediaError = null,
+@@ -42,6 +43,7 @@ var source = null,
+   opening = null,
    creation = 0;
  const waiters = new Set();
 +let thread = null;
  let generation = 0,
    session = null,
    playhead = 0;
-@@ -55,6 +57,10 @@ const wait = () =>
+@@ -60,6 +62,10 @@ const wait = () =>
  const fetchRange = (start, end, context) => {
    const request = source.request,
      ctx = context || requestContext;
@@ -1567,9 +1580,9 @@ index 0e271960..9401a7a8 100644
    return withRetry(ctx, () => request(start, end, 8 * 1024 * 1024, ctx));
  };
  const sourceReader = (ctx) =>
-@@ -208,6 +214,13 @@ function createGeneration(unit) {
-     trackNumber: source.trackNumber
+@@ -240,6 +246,13 @@ function createGeneration(unit) {
    };
+   source.reader = null;
    wake();
 +  if (thread)
 +    thread.start({
@@ -1581,7 +1594,7 @@ index 0e271960..9401a7a8 100644
    return session;
  }
  async function noteEmptyInput(s, index) {
-@@ -441,6 +454,43 @@ function converted(s, index) {
+@@ -473,6 +486,43 @@ function converted(s, index) {
    s.conversions.set(index, promise);
    return promise;
  }
@@ -1625,7 +1638,7 @@ index 0e271960..9401a7a8 100644
  function cors(res) {
    res.setHeader("Access-Control-Allow-Origin", "*");
  }
-@@ -587,19 +637,7 @@ async function handleRequest(req, res) {
+@@ -619,19 +669,7 @@ async function handleRequest(req, res) {
          req.on("error", onError);
          req.on("close", onClose);
        });
@@ -1646,7 +1659,7 @@ index 0e271960..9401a7a8 100644
        return res.end("ok");
      }
      if (u.pathname !== "/media.mkv") {
-@@ -794,6 +832,8 @@ async function handleRequest(req, res) {
+@@ -841,6 +879,8 @@ async function handleRequest(req, res) {
  function stop(id) {
    if (id && id !== sessionId) return false;
    creation++;
@@ -1655,9 +1668,9 @@ index 0e271960..9401a7a8 100644
    if (session) {
      session.cancelled = true;
      t.cancelRequestContext(session.requestContext);
-@@ -819,6 +859,9 @@ async function createSession(options) {
-   requestContext = ctx;
-   const deadline = setTimeout(() => t.cancelRequestContext(ctx), 25000);
+@@ -918,6 +958,9 @@ async function createSession(options) {
+     closeOpening(early);
+   }, 25000);
    let prepared;
 +  // The converter gets ready while the file is looked at.
 +  const threaded = Number.isFinite(Number(options.ahead)) && !options.compatible;
@@ -1665,30 +1678,31 @@ index 0e271960..9401a7a8 100644
    try {
      prepared = options.compatible
        ? await prepareCompatible(options.url, ctx)
-@@ -839,6 +882,8 @@ async function createSession(options) {
+@@ -945,6 +988,8 @@ async function createSession(options) {
    // webOS window. Without it (webOS) the conversion is not paced by the playhead.
    const ahead = Number(options.ahead);
    source = {
 +    url: options.url,
 +    downmix: prepared.downmix,
-     request: createSourceRequest(options.url, t.requestRange, prepared.resolvedUrl),
+     request: prepared.request || createSourceRequest(options.url, t.requestRange),
      agents: t.createRangeAgents(),
      passthrough: Boolean(options.compatible),
-@@ -860,6 +905,7 @@ async function createSession(options) {
-   sessionId = crypto.randomBytes(16).toString("hex");
-   playhead = 0;
+@@ -990,6 +1035,7 @@ async function createSession(options) {
+   if (!session || !session.readAhead || session.readAhead !== (opened && (await opened))?.reader)
+     closeOpening(early);
    return {
 +    threaded: Boolean(thread),
      id: sessionId,
      path: "/audio-transcode/" + sessionId,
      trackIndex: prepared.trackIndex,
-@@ -905,4 +951,10 @@ function handle(req, res) {
+@@ -1035,4 +1081,11 @@ function handle(req, res) {
    void handleRequest(req, res);
    return true;
  }
--module.exports = { createSession: createSession, stop: stop, handle: handle };
+-module.exports = { createSession: createSession, open: open, stop: stop, handle: handle };
 +module.exports = {
 +  createSession: createSession,
++  open: open,
 +  stop: stop,
 +  handle: handle,
 +  warmUp: startThread,
@@ -1855,10 +1869,10 @@ index 894c6bfe..840602bb 100644
      var settled = false;
      function finishResolve(value) {
 diff --git a/services/webos/src/playbackBuffer.js b/services/webos/src/playbackBuffer.js
-index 8b072d95..e4cfa304 100644
+index e32da96e..a58c4bf4 100644
 --- a/services/webos/src/playbackBuffer.js
 +++ b/services/webos/src/playbackBuffer.js
-@@ -14,20 +14,30 @@ function resolveUrl(base, location) {
+@@ -14,7 +14,16 @@ function resolveUrl(base, location) {
    return urlModule.resolve(base, String(location || "").replace(/[\x80-\xff]+/g, escape));
  }
  
@@ -1875,13 +1889,7 @@ index 8b072d95..e4cfa304 100644
  var SKIP_BYTES = 1024 * 1024;
  var READ_CHUNK_BYTES = 256 * 1024;
  var SMALL_REQUEST_BYTES = 4 * 1024 * 1024;
- var MIN_FREE_MB = 100;
- var ACTIVE_RANGE_ALLOWANCE_MB = 4;
- var META_WAIT_MS = 3000;
-+var READY_WAIT_MS = 5000;
- var MAX_REDIRECTS = 5;
- var UPSTREAM_STALL_MS = 15000;
- var UPSTREAM_RETRY_DELAYS = [250, 500, 1000, 2000];
+@@ -29,7 +38,7 @@ var UPSTREAM_RETRY_DELAYS = [250, 500, 1000, 2000];
  var MAX_HEADER_COUNT = 40;
  var MAX_HEADER_VALUE = 4096;
  var MAX_HEAD_PROBE_BYTES = 256;
@@ -1890,7 +1898,7 @@ index 8b072d95..e4cfa304 100644
  // Android PlayerSettings: MIN/MAX_PARALLEL_CONNECTION_COUNT and EARNED_PREFETCH_BYTES.
  var MIN_CONNECTIONS = 2;
  var MAX_CONNECTIONS = 4;
-@@ -349,14 +359,105 @@ function activeMinCursor(session) {
+@@ -351,14 +360,105 @@ function activeMinCursor(session) {
      if (stream.closed) return;
      if (min === null || stream.cursor < min) min = stream.cursor;
    });
@@ -1999,7 +2007,7 @@ index 8b072d95..e4cfa304 100644
  }
  
  function clearStallTimer(session) {
-@@ -445,6 +546,7 @@ function markFallback(session, reason) {
+@@ -447,6 +547,7 @@ function markFallback(session, reason) {
    releaseRing(session);
    session.lo = 0;
    session.hi = 0;
@@ -2007,7 +2015,7 @@ index 8b072d95..e4cfa304 100644
    session.headBytes = null;
    notifyWaiters(session);
  }
-@@ -454,6 +556,8 @@ function writeRingBytes(session, source, start, length) {
+@@ -456,6 +557,8 @@ function writeRingBytes(session, source, start, length) {
    var maxRemaining =
      session.totalBytes >= 0 ? Math.max(0, session.totalBytes - session.hi) : length;
    var size = Math.min(length, maxRemaining);
@@ -2016,7 +2024,7 @@ index 8b072d95..e4cfa304 100644
    if (size <= 0) return 0;
    if (session.hi === 0 && !session.sniffedType && !session.sniffDone) {
      var probeLength = Math.min(size, MAX_HEAD_PROBE_BYTES - session.headBytes.length);
-@@ -478,8 +582,10 @@ function writeRingBytes(session, source, start, length) {
+@@ -480,8 +583,10 @@ function writeRingBytes(session, source, start, length) {
      }
    }
    if (session.stopped || session.fallback || session.error) return 0;
@@ -2027,7 +2035,7 @@ index 8b072d95..e4cfa304 100644
    return size;
  }
  
-@@ -530,6 +636,13 @@ function writeUpstreamData(session, chunk, start, length) {
+@@ -532,6 +637,13 @@ function writeUpstreamData(session, chunk, start, length) {
    session.sniffDone = session.sniffDone || session.hi >= Math.min(12, session.totalBytes || 12);
    session.retryAttempt = 0;
    session.noProgressEnds = 0;
@@ -2041,7 +2049,7 @@ index 8b072d95..e4cfa304 100644
    if (session.totalBytes >= 0 && session.hi >= session.totalBytes) {
      finishComplete(session);
    } else {
-@@ -713,6 +826,7 @@ function pauseUpstream(session) {
+@@ -715,6 +827,7 @@ function pauseUpstream(session) {
  
  function pumpUpstream(session) {
    if (!session || session.stopped || session.fallback || session.error) return;
@@ -2049,7 +2057,7 @@ index 8b072d95..e4cfa304 100644
    pumpParts(session);
    while (session.pendingChunk) {
      var pendingRoom = roomForWrite(session);
-@@ -863,6 +977,11 @@ function onUpstreamFailure(session, token, offset, error, status) {
+@@ -865,6 +978,11 @@ function onUpstreamFailure(session, token, offset, error, status) {
      return;
    }
    if (session.hi > offset) session.retryAttempt = 0;
@@ -2061,7 +2069,7 @@ index 8b072d95..e4cfa304 100644
    if (session.retryAttempt >= UPSTREAM_RETRY_DELAYS.length) {
      if (session.streams.size === 0) markFallback(session, "upstream-error");
      else markSessionError(session, error);
-@@ -1088,22 +1207,6 @@ function startUpstream(session, offset) {
+@@ -1090,22 +1208,6 @@ function startUpstream(session, offset) {
    openUpstreamRequest(session, offset, 0);
  }
  
@@ -2084,7 +2092,7 @@ index 8b072d95..e4cfa304 100644
  function stopSession(session) {
    if (!session || session.stopped) return;
    session.stopped = true;
-@@ -1112,6 +1215,7 @@ function stopSession(session) {
+@@ -1114,6 +1216,7 @@ function stopSession(session) {
    releaseRing(session);
    session.lo = 0;
    session.hi = 0;
@@ -2092,7 +2100,7 @@ index 8b072d95..e4cfa304 100644
    session.waiters.clear();
    [session.httpAgent, session.httpsAgent].forEach(function (agent) {
      if (agent && typeof agent.destroy === "function") {
-@@ -1161,6 +1265,9 @@ function createSessionWithConfig(config) {
+@@ -1163,6 +1266,9 @@ function createSessionWithConfig(config) {
      ring: ring,
      lo: 0,
      hi: 0,
@@ -2102,7 +2110,7 @@ index 8b072d95..e4cfa304 100644
      totalBytes: -1,
      upstreamContentType: "",
      sniffedType: "",
-@@ -1190,7 +1297,7 @@ function createSessionWithConfig(config) {
+@@ -1192,7 +1298,7 @@ function createSessionWithConfig(config) {
      noProgressEnds: 0,
      retryTimer: null,
      stallTimer: null,
@@ -2111,7 +2119,7 @@ index 8b072d95..e4cfa304 100644
      finalRetryUsed: false,
      httpAgent: new http.Agent({
        keepAlive: true,
-@@ -1249,6 +1356,7 @@ function createSession(options) {
+@@ -1251,6 +1357,7 @@ function createSession(options) {
      requestId: requestId,
      url: String(options.url).trim(),
      fallbackUrl: fallbackUrl,
@@ -2119,7 +2127,7 @@ index 8b072d95..e4cfa304 100644
      headers: normalizeHeaders(options.headers),
      sourceType: options.sourceType || "",
      userAgent: String(options.userAgent || "").slice(0, 512),
-@@ -1259,6 +1367,21 @@ function createSession(options) {
+@@ -1261,6 +1368,21 @@ function createSession(options) {
    });
  }
  
@@ -2128,7 +2136,7 @@ index 8b072d95..e4cfa304 100644
 +  var created = createSession(options);
 +  var session = sessions.get(created.id);
 +  if (!session) return Promise.resolve(created);
-+  return waitForMeta(session, READY_WAIT_MS).then(function () {
++  return waitForMeta(session).then(function () {
 +    if (!session.stopped && !session.fallback && !session.error && sessionMetaReady(session)) {
 +      return created;
 +    }
@@ -2141,7 +2149,7 @@ index 8b072d95..e4cfa304 100644
  function stop(id, requestId) {
    var key = String(id || "").trim();
    var session = sessions.get(key);
-@@ -1281,6 +1404,82 @@ function status(id) {
+@@ -1283,6 +1405,82 @@ function status(id) {
    return { bufferedBytes: session.hi - session.lo, capacityBytes: session.capBytes };
  }
  
@@ -2224,22 +2232,7 @@ index 8b072d95..e4cfa304 100644
  function sendSimple(res, statusCode, message) {
    try {
      var body = String(message || "");
-@@ -1329,11 +1528,12 @@ function waitDrain(res) {
-   });
- }
- 
--function waitForMeta(session) {
-+function waitForMeta(session, limitMs) {
-   if (sessionMetaReady(session) || session.fallback || session.stopped || session.error) {
-     return Promise.resolve();
-   }
--  var timeoutMs = Number(session.metaWaitMs) > 0 ? Number(session.metaWaitMs) : META_WAIT_MS;
-+  var timeoutMs =
-+    limitMs || (Number(session.metaWaitMs) > 0 ? Number(session.metaWaitMs) : META_WAIT_MS);
-   return new Promise(function (resolve) {
-     var settled = false;
-     var timer = null;
-@@ -1539,9 +1739,9 @@ function serveLocal(session, req, res) {
+@@ -1541,9 +1739,9 @@ function serveLocal(session, req, res) {
      if (
        (needsRestart || end >= session.hi + roomForWrite(session)) &&
        rangeLength <= SMALL_REQUEST_BYTES &&
@@ -2251,7 +2244,7 @@ index 8b072d95..e4cfa304 100644
        await serveAuxiliaryRange(session, res, start, end, total);
        return;
      }
-@@ -1550,7 +1750,7 @@ function serveLocal(session, req, res) {
+@@ -1552,7 +1750,7 @@ function serveLocal(session, req, res) {
        if (!sameAsWindowStart) {
          closeAllStreams(session);
          session.primaryStream = null;
@@ -2260,7 +2253,7 @@ index 8b072d95..e4cfa304 100644
          promotePrimary = true;
        }
      }
-@@ -1600,6 +1800,7 @@ function serveLocal(session, req, res) {
+@@ -1602,6 +1800,7 @@ function serveLocal(session, req, res) {
          if (position < session.lo) throw new Error("Playback buffer range evicted");
          if (position >= session.hi) {
            if (session.eof) break;
@@ -2268,7 +2261,7 @@ index 8b072d95..e4cfa304 100644
            await waitForChange(session, 1000);
            continue;
          }
-@@ -1652,10 +1853,17 @@ function handle(req, res) {
+@@ -1654,10 +1853,17 @@ function handle(req, res) {
    return true;
  }
  
@@ -2286,7 +2279,7 @@ index 8b072d95..e4cfa304 100644
    handle: handle,
    _test: {
      normalizeBufferMb: normalizeBufferMb,
-@@ -1678,6 +1886,7 @@ module.exports = {
+@@ -1680,6 +1886,7 @@ module.exports = {
          fallbackUrl: fallbackParsed
            ? String(options.fallbackUrl).trim()
            : String(options.url).trim(),

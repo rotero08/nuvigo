@@ -145,10 +145,10 @@ index 00000000..cbf327dd
 +  assert.deepEqual(shown, [["catalog-bg", "Ce que dit TMDB", 6.9]]);
 +});
 diff --git a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
-index 4083759f..da9c3028 100644
+index b6ae811b..054d22c6 100644
 --- a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
 +++ b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
-@@ -106,9 +106,11 @@ export function createHomeScreenMethods10() {
+@@ -103,9 +103,11 @@ export function createHomeScreenMethods10() {
            // artwork is unknown; preloading the catalog artwork would fetch
            // the same hero media twice, as Android's pending scene holds the
            // previous backdrop instead of loading the raw one.
@@ -162,7 +162,7 @@ index 4083759f..da9c3028 100644
              // Android requests the details while the focus settles, not after,
              // so the text does not stay hidden for both waits in a row.
              void loadMetadata(focusedHero);
-@@ -157,7 +159,8 @@ export function createHomeScreenMethods10() {
+@@ -154,7 +156,8 @@ export function createHomeScreenMethods10() {
            // the raw title/description/artwork and replace it a moment later.
            const focusedHero = {
              ...latestHero,
@@ -173,7 +173,7 @@ index 4083759f..da9c3028 100644
  
            this.heroItem = focusedHero;
 diff --git a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
-index 9a637d9f..7a616685 100644
+index ace477b0..6398255a 100644
 --- a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
 +++ b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
 @@ -16,6 +16,10 @@ import * as internals from "./homeScreenContext.js";
@@ -212,7 +212,7 @@ index 9a637d9f..7a616685 100644
    return {
      async enrichCurrentHeroAsync(hero, focusToken = Number(this.heroFocusToken || 0), options = {}) {
        if (!hero || !hero.id || hero.heroSource === "continueWatching" || hero.heroSource === "collection") {
-@@ -163,7 +185,7 @@ export function createHomeScreenMethods11() {
+@@ -165,7 +187,7 @@ export function createHomeScreenMethods11() {
            heroMetaEnriching: false,
            ...(mdbImdbRating != null ? { imdbRating: Number(mdbImdbRating) } : {})
          };
@@ -221,7 +221,7 @@ index 9a637d9f..7a616685 100644
        };
        const commitMetadataResult = (result, tmdbEnrichment = null) => {
          const meta = result?.status === "success" && result.data ? result.data : null;
-@@ -174,13 +196,20 @@ export function createHomeScreenMethods11() {
+@@ -176,13 +198,20 @@ export function createHomeScreenMethods11() {
          const mdbImdbRating = mdbImdbRatingSettled ? settledMdbImdbRating : null;
          const sourceHero =
            tmdbEnrichment && String(this.heroItem?.id || "") === itemId ? this.heroItem : deferCommit ? hero : this.heroItem;
@@ -244,7 +244,7 @@ index 9a637d9f..7a616685 100644
        if (!canCommitHero()) {
          return;
        }
-@@ -204,9 +233,10 @@ export function createHomeScreenMethods11() {
+@@ -206,9 +235,10 @@ export function createHomeScreenMethods11() {
            return { status: "success", data: {} };
          })
          .catch(() => null);

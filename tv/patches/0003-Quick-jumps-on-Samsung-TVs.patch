@@ -290,7 +290,7 @@ index 00000000..18ae4bc4
 +  assert.deepEqual(asked, [90_000, 80_000, 60_000]);
 +});
 diff --git a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
-index 48838397..7b32e0dc 100644
+index f48e9da3..7b32e0dc 100644
 --- a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
 +++ b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
 @@ -1,4 +1,5 @@
@@ -304,9 +304,9 @@ index 48838397..7b32e0dc 100644
      configureAvPlayBuffering() {
        const avplay = this.getAvPlay();
 -      if (!avplay || Platform.isTizen()) {
--        // Match Stremio's Tizen AVPlay path: leave buffering thresholds and the
--        // timeout to Samsung's model-specific defaults. Small fixed buffers can
--        // make high-bitrate REMUX playback repeatedly drain and resume.
+-        // Leave buffering thresholds and the timeout to Samsung's model-specific
+-        // defaults on Tizen. Small fixed buffers can make high-bitrate REMUX
+-        // playback repeatedly drain and resume.
 +      this.avplayStallState = {};
 +      if (!avplay) {
 +        return;
@@ -324,7 +324,7 @@ index 48838397..7b32e0dc 100644
        }
  
 diff --git a/js/core/player/playerControllerMethods-09-play-with-av-play.js b/js/core/player/playerControllerMethods-09-play-with-av-play.js
-index fa16b35a..cdb85e3b 100644
+index 89e0964d..01a1b6b7 100644
 --- a/js/core/player/playerControllerMethods-09-play-with-av-play.js
 +++ b/js/core/player/playerControllerMethods-09-play-with-av-play.js
 @@ -1,4 +1,5 @@
@@ -345,7 +345,7 @@ index fa16b35a..cdb85e3b 100644
              }
              this.avplayBufferingProgress = null;
              this.avplayReady = false;
-@@ -292,6 +298,7 @@ export function createPlayerControllerMethods09() {
+@@ -295,6 +301,7 @@ export function createPlayerControllerMethods09() {
            return;
          }
          this.avplayPreparedHandled = true;
@@ -354,7 +354,7 @@ index fa16b35a..cdb85e3b 100644
          this.avplayEnded = false;
          // The handlers below can release the startup gate, which starts playback.
 diff --git a/js/core/player/playerControllerMethods-10-seek-av-play-to.js b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
-index 316381c7..42d660ed 100644
+index 7560d225..86aa242f 100644
 --- a/js/core/player/playerControllerMethods-10-seek-av-play-to.js
 +++ b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
 @@ -1,6 +1,7 @@
@@ -374,7 +374,7 @@ index 316381c7..42d660ed 100644
        if (this.prepareTizenDtsAudioSeek?.(targetMs)) {
          return true;
        }
-@@ -284,9 +285,36 @@ export function createPlayerControllerMethods10() {
+@@ -293,9 +294,36 @@ export function createPlayerControllerMethods10() {
            if (typeof avplay.seekTo === "function") {
              // Samsung documents seekTo as asynchronous: no other AVPlay API may
              // be called until one of these callbacks has completed the seek.
@@ -413,7 +413,7 @@ index 316381c7..42d660ed 100644
                (errorValue) => {
                  if (isInvalidStateError(errorValue) && tryJumpFallback(errorValue)) {
                    return;
-@@ -325,7 +353,7 @@ export function createPlayerControllerMethods10() {
+@@ -335,7 +363,7 @@ export function createPlayerControllerMethods10() {
        }
        return startNativeSeek();
      },
@@ -422,7 +422,7 @@ index 316381c7..42d660ed 100644
        const seconds = Number(targetSeconds || 0);
        if (!Number.isFinite(seconds) || seconds < 0) {
          return false;
-@@ -350,7 +378,7 @@ export function createPlayerControllerMethods10() {
+@@ -360,7 +388,7 @@ export function createPlayerControllerMethods10() {
          return true;
        }
  

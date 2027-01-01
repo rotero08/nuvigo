@@ -219,17 +219,18 @@ index 00000000..2a948a79
 +  assert.deepEqual([screen.meta, screen.episodes], ["before", ["before"]]);
 +});
 diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
-index 2212fb6b..5cce6b2f 100644
+index b22410c1..2f76e637 100644
 --- a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
 +++ b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
+ import { claimTrailerOpening } from "../../../core/media/trailerOpening.js";
  import { detailShuffleSettings } from "./detailEpisodeShuffle.js";
  import { nextShuffleVisit } from "../../../core/player/episodeShuffle.js";
 +import { renderKnownTitle } from "./detailKnownTitle.js";
  import * as internals from "./metaDetailsScreenContext.js";
  import { ARTWORK_BASE_MARKUP } from "../../components/artworkBackground.js";
  import { detailBackgroundClass, syncDetailArtworkBackground } from "./detailArtworkBackground.js";
-@@ -150,7 +151,8 @@ export function createMetaDetailsScreenMethods02() {
+@@ -153,7 +154,8 @@ export function createMetaDetailsScreenMethods02() {
  
        this.artworkBackground = null;
        const artworkClass = detailBackgroundClass();

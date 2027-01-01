@@ -32,7 +32,7 @@ index be84b6ae..b60b63d7 100644
                  }
                </article>
 diff --git a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
-index 5a1b49ba..ece201ac 100644
+index c0a83e80..45404d7d 100644
 --- a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
 +++ b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
 @@ -99,7 +99,7 @@ export function createFolderDetailScreenMethods03() {
@@ -45,10 +45,10 @@ index 5a1b49ba..ece201ac 100644
        `;
      },
 diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
-index a95a00e0..137a3e05 100644
+index 91c2465c..3a60c608 100644
 --- a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
 +++ b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
-@@ -336,7 +336,8 @@ export function createMetaDetailsScreenMethods07() {
+@@ -345,7 +345,8 @@ export function createMetaDetailsScreenMethods07() {
          yearText ? `<span>${escapeHtml(yearText)}</span>` : "",
          imdbText && showStandardDetailRatings(LayoutPreferences.get().homeImdbRatingsVisibility, hasExternalRatings)
            ? renderImdbBadge(imdbText)
@@ -81,10 +81,10 @@ index af8b3490..4fe1abd1 100644
          ${description ? `<p class="home-poster-expanded-description" dir="auto">${escapeHtml(description)}</p>` : ""}
        </div>
 diff --git a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
-index f82f8000..830b2317 100644
+index 81d1ef45..923aa6c9 100644
 --- a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
 +++ b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
-@@ -87,6 +87,9 @@ export function buildHeroDisplayModel(hero, layoutMode, layoutPrefs = null) {
+@@ -86,6 +86,9 @@ export function buildHeroDisplayModel(hero, layoutMode, layoutPrefs = null) {
      if (mdbListMarkup) {
        metaSecondary.push({ html: mdbListMarkup });
      }
@@ -94,7 +94,7 @@ index f82f8000..830b2317 100644
      return {
        mdbListMarkup: "",
        title: hero?.name || "Untitled",
-@@ -182,9 +185,13 @@ export function buildModernHeroPresentation(hero, layoutPrefs = null) {
+@@ -164,9 +167,13 @@ export function buildModernHeroPresentation(hero, layoutPrefs = null) {
    const badges = isContinueWatchingHero ? [] : [ageRatingBadge, statusBadge].filter(Boolean);
    const showImdbPrimary = Boolean(imdbText) && !isSeries && !badges.length && !secondaryHighlightText;
    const showImdbSecondary = Boolean(imdbText) && !showImdbPrimary;
@@ -109,7 +109,7 @@ index f82f8000..830b2317 100644
      title: normalized.name || "Untitled",
      logo: firstNonEmpty(normalized.logo),
      description: firstNonEmpty(isContinueWatchingHero ? normalized.episodeDescription : null, normalized.description) || "",
-@@ -220,11 +227,12 @@ export function renderModernHeroPrimary(display) {
+@@ -202,11 +209,12 @@ export function renderModernHeroPrimary(display) {
        </span>
      `
      : "";
@@ -125,7 +125,7 @@ index f82f8000..830b2317 100644
  }
  
 diff --git a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
-index 553d5b23..5ca248e1 100644
+index 0e91d74d..91eb15a9 100644
 --- a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
 +++ b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
 @@ -126,7 +126,8 @@ export function createPosterCardMarkup(
@@ -138,7 +138,7 @@ index 553d5b23..5ca248e1 100644
    // Android's "always backdrop with logo" ignores supplied landscape artwork and
    // draws the backdrop with the clearlogo/title overlay instead.
    const ignoreLandscapePoster = (layoutMode === "modern" || preferLandscapePoster) && Boolean(cardSettings.alwaysShowLandscapeClearlogo);
-@@ -269,7 +270,7 @@ export function createPosterCardMarkup(
+@@ -280,7 +281,7 @@ export function createPosterCardMarkup(
                  ? `<img class="home-poster-landscape-logo" ${buildLazyImageAttributes(normalized.logo, { defer: deferPosterImages })} alt="" />`
                  : `<div class="home-poster-landscape-title">${escapeHtml(normalized.name || "Untitled")}</div>`
              }
@@ -147,7 +147,7 @@ index 553d5b23..5ca248e1 100644
            </div>
          `
              : ""
-@@ -280,7 +281,7 @@ export function createPosterCardMarkup(
+@@ -291,7 +292,7 @@ export function createPosterCardMarkup(
            ? `
          <div class="home-poster-copy">
            <div class="home-poster-title" dir="auto">${escapeHtml(normalized.name || "Untitled")}</div>
@@ -157,10 +157,10 @@ index 553d5b23..5ca248e1 100644
        `
            : isLoading
 diff --git a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
-index 8845a998..b6d78632 100644
+index b9b3d5a5..4971070c 100644
 --- a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
 +++ b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
-@@ -223,6 +223,10 @@ export function createHomeScreenMethods14() {
+@@ -224,6 +224,10 @@ export function createHomeScreenMethods14() {
          if (node.classList.contains("hero-description-autoscroll") || this.heroDescriptionAutoScrollFrame) {
            return;
          }

@@ -421,6 +421,12 @@
    at once, and nothing has a wide shadow, which takes as long to draw as all the rest. */
 .still .settings, .still .settings :not(.busy, .progress *, .found), .still .settings ::after { transition: none !important; animation: none !important; }
 .still .settings { box-shadow: none; }
+/* The bar of the system fades in with the pointer and out after it, for a second each: 30 pictures every time. */
+.still :is(.sheet, .body, .rows, .options, .menu) { scrollbar-width: auto; scrollbar-color: auto; }
+.still ::-webkit-scrollbar { width: 8px; }
+.still ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 4px; background: rgba(255, 255, 255, .28) padding-box; }
+.still[data-theme=light] :is(.body, .rows, .menu)::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, .3); }
+.still .sheet { scrollbar-gutter: stable; padding-right: calc(var(--edge) - 8px); }
 .still :is(.popup, .menu, .list, .toast) { box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
 
 /* ---- Menu, messages, picture selection ---- */

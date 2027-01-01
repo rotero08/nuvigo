@@ -188,13 +188,13 @@ index 7f040d82..b1d51098 100644
        if (option.action === "playManually") {
          return this.openContinueWatchingFromItem(item, { manualSelection: true });
 diff --git a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
-index 334d117d..319f8bce 100644
+index 346558c2..077292fc 100644
 --- a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
 +++ b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
 @@ -1,4 +1,5 @@
  import * as internals from "./playerScreenContext.js";
 +import { subtitleTargetsForLearner, wantedByLearner } from "../../../data/local/learnedLanguage.js";
- import { hasWebOsAudioConversionFailed } from "./playerScreenHelpers-04-format-subtitle-codec-label.js";
+ import { hasWebOsAudioConversionFailed, isSilentVidaaAudioTrack } from "./playerScreenHelpers-04-format-subtitle-codec-label.js";
  
  export function createPlayerScreenMethods51() {
 @@ -57,7 +58,9 @@ export function createPlayerScreenMethods51() {
@@ -219,7 +219,7 @@ index 334d117d..319f8bce 100644
        const primaryTarget = explicitTargets[0] || null;
        if (primaryTarget && selectedAudioOption && this.matchesStartupAudioTargetForForced(selectedAudioOption, primaryTarget)) {
 diff --git a/js/ui/screens/settings/settingsScreenMethods-12-render-trakt-stats-strip.js b/js/ui/screens/settings/settingsScreenMethods-12-render-trakt-stats-strip.js
-index 61356921..8d8b950a 100644
+index 96ba539f..1c7cb659 100644
 --- a/js/ui/screens/settings/settingsScreenMethods-12-render-trakt-stats-strip.js
 +++ b/js/ui/screens/settings/settingsScreenMethods-12-render-trakt-stats-strip.js
 @@ -122,7 +122,6 @@ export function createSettingsScreenMethods12() {
@@ -231,7 +231,7 @@ index 61356921..8d8b950a 100644
              </div>
              <div class="settings-stack">
 diff --git a/js/ui/screens/stream/streamScreenMethods-03-mount.js b/js/ui/screens/stream/streamScreenMethods-03-mount.js
-index add1d205..4d518eef 100644
+index 09d71cf8..26af0a71 100644
 --- a/js/ui/screens/stream/streamScreenMethods-03-mount.js
 +++ b/js/ui/screens/stream/streamScreenMethods-03-mount.js
 @@ -39,6 +39,7 @@ export function createStreamScreenMethods03() {
@@ -272,7 +272,7 @@ index 80989a2d..37af435b 100644
          streams: this.streams,
          chips: this.sourceChips,
 diff --git a/js/ui/screens/stream/streamScreenMethods-08-build-web-os-native-player-launch-parameters.js b/js/ui/screens/stream/streamScreenMethods-08-build-web-os-native-player-launch-parameters.js
-index 608e9078..de767a3a 100644
+index 0da66cd4..109831d0 100644
 --- a/js/ui/screens/stream/streamScreenMethods-08-build-web-os-native-player-launch-parameters.js
 +++ b/js/ui/screens/stream/streamScreenMethods-08-build-web-os-native-player-launch-parameters.js
 @@ -1,3 +1,4 @@
@@ -287,7 +287,7 @@ index 608e9078..de767a3a 100644
 +      const lastUsed = !partyShared && Boolean(this.lastUsedStreamId) && String(stream.id) === this.lastUsedStreamId;
 +      const goesOn = lastUsed && !this.params?.startFromBeginning ? resumeClock(this.params?.resumePositionMs) : "";
        const partySource = !partyShared && Boolean(this.isPartySourceStream?.(stream));
-       const lazyBadges = isPerformanceConstrainedRuntime() && hasStreamBadges(stream, streamBadgesEnabled, badgeSettings);
+       const lazyBadges = streamBadgeWindowRows() > 0 && hasStreamBadges(stream, streamBadgesEnabled, badgeSettings);
        const badges = lazyBadges
 @@ -246,7 +249,8 @@ export function createStreamScreenMethods08() {
            <div class="stream-route-card-row${partyShared ? " is-party-shared" : ""}" data-stream-key="${escapeHtml(String(streamKey))}" data-stream-row="${index}"${virtualRowStyle}>

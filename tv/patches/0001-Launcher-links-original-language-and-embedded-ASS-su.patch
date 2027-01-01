@@ -404,7 +404,7 @@ index 05f0e173..f9d60e7d 100644
          tmdbMeta?.original_language,
          meta?.language
 diff --git a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
-index d3a4dab2..334d117d 100644
+index 9d0212a4..346558c2 100644
 --- a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
 +++ b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
 @@ -27,6 +27,8 @@ export function createPlayerScreenMethods51() {
