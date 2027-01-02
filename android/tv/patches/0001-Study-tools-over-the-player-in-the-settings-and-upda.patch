@@ -19,7 +19,7 @@ Subject: [PATCH 1/6] Study tools over the player, in the settings, and updates
  11 files changed, 72 insertions(+), 26 deletions(-)
 
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 6b134bed0..ec0368bd1 100644
+index 6b134be..ec0368b 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -136,7 +136,7 @@ android {
@@ -41,7 +41,7 @@ index 6b134bed0..ec0368bd1 100644
      // Only the full flavor ships the in-app updater.
      onVariants(selector().withFlavor("distribution" to "full")) { variant ->
 diff --git a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
-index 135fb6a3e..df1d8fbe8 100644
+index 135fb6a..d061eae 100644
 --- a/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
 +++ b/app/src/full/java/com/nuvio/tv/updater/UpdateRepository.kt
 @@ -1,6 +1,5 @@
@@ -92,7 +92,7 @@ index 135fb6a3e..df1d8fbe8 100644
  
              AppUpdate(
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 519b50e8f..532721e43 100644
+index 519b50e..532721e 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -8,9 +8,11 @@
@@ -108,7 +108,7 @@ index 519b50e8f..532721e43 100644
      <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
-index 62319d47b..785431f62 100644
+index 62319d4..785431f 100644
 --- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 +++ b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 @@ -1268,7 +1268,7 @@ class PlayerSettingsDataStore @Inject constructor(
@@ -121,7 +121,7 @@ index 62319d47b..785431f62 100644
                              prefs[subtitleSecondaryLanguageKey]?.let(::normalizeSelectableLanguageCode) == SUBTITLE_LANGUAGE_FORCED,
                          showOnlyPreferredLanguages = prefs[subtitleShowOnlyPreferredLanguagesKey] ?: false,
 diff --git a/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt b/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
-index 913111411..2dea7e482 100644
+index 9131114..2dea7e4 100644
 --- a/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
 +++ b/app/src/main/java/com/nuvio/tv/data/remote/api/GitHubReleaseApi.kt
 @@ -8,6 +8,13 @@ import retrofit2.http.Query
@@ -139,7 +139,7 @@ index 913111411..2dea7e482 100644
      suspend fun getLatestRelease(
          @Path("owner") owner: String,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
-index 6afdfefc5..50778fad4 100644
+index 6afdfef..50778fa 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioAssMatroskaExtractor.kt
 @@ -174,6 +174,7 @@ private class NuvioAssTrackOutput(
@@ -181,7 +181,7 @@ index 6afdfefc5..50778fad4 100644
      }
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
-index b2f7724cd..5bf8d86c8 100644
+index b2f7724..5bf8d86 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
 @@ -683,6 +683,11 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
@@ -197,7 +197,7 @@ index b2f7724cd..5bf8d86c8 100644
          if (!initialized) return false
          return runCatching {
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
-index 1f3ee1256..5531d65a2 100644
+index 1f3ee12..5531d65 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerPlaybackEvents.kt
 @@ -1637,7 +1637,8 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
@@ -211,7 +211,7 @@ index 1f3ee1256..5531d65a2 100644
              _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
          }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
-index 756b1da26..02a84aea3 100644
+index 756b1da..02a84ae 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerScreen.kt
 @@ -16,6 +16,8 @@ import kotlinx.coroutines.delay
@@ -295,7 +295,7 @@ index 756b1da26..02a84aea3 100644
                          ControlButton(
                              icon = Icons.AutoMirrored.Filled.Toc,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
-index e7df43304..b85cfeb5d 100644
+index e7df433..b85cfeb 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsCatalog.kt
 @@ -16,6 +16,7 @@ internal enum class SettingsCategory(val group: SettingsRailGroup) {
@@ -307,7 +307,7 @@ index e7df43304..b85cfeb5d 100644
      TRACKING(SettingsRailGroup.SERVICES),
      ADVANCED(SettingsRailGroup.SYSTEM),
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
-index 492900c37..769546a30 100644
+index 492900c..769546a 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
 @@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.People

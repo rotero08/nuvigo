@@ -40,9 +40,13 @@ def source(folder, address, tag, patches, written_for=WRITTEN_FOR):
     for wanted in {tag, written_for}:
         tv.run("git", "fetch", "-q", "--depth", "1", "origin", f"+refs/tags/{wanted}:refs/tags/{wanted}", cwd=folder)
     subprocess.run(["git", "am", "--abort"], cwd=folder, capture_output=True)
+    files = sorted(patches.glob("*.patch"))
+    if tag != written_for:  # see tv/build.py
+        tv.run("git", "checkout", "-qf", "--detach", f"refs/tags/{written_for}", cwd=folder)
+        tv.run("git", *tv.NOBODY, "am", "--3way", "--quiet", *files, cwd=folder)
     tv.run("git", "checkout", "-qf", "--detach", f"refs/tags/{tag}", cwd=folder)
     tv.run("git", "clean", "-fdq", cwd=folder)
-    for patch in sorted(patches.glob("*.patch")):
+    for patch in files:
         done = subprocess.run(["git", *tv.NOBODY, "am", "--3way", "--quiet", str(patch)], cwd=folder, text=True, capture_output=True)
         if done.returncode:
             raise tv.Problem(f"{patch.name} does not fit Nuvio {tag}:\n{done.stdout}{done.stderr}")

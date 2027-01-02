@@ -10,7 +10,7 @@ Subject: [PATCH 3/4] The page of a title shows what is known of it while an
  2 files changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt
-index 75b511883..a94337282 100644
+index 75b5118..a943372 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt
 @@ -488,7 +488,9 @@ fun MetaDetailsScreen(
@@ -25,7 +25,7 @@ index 75b511883..a94337282 100644
                  )
              }
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt
-index 382d11076..bff2b31d4 100644
+index 382d110..bff2b31 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt
 @@ -27,7 +27,11 @@ data class MetaPreview(

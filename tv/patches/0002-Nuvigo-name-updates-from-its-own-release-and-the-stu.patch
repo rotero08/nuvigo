@@ -16,7 +16,7 @@ Subject: [PATCH 02/13] Nuvigo: name, updates from its own release, and the
  8 files changed, 64 insertions(+), 20 deletions(-)
 
 diff --git a/js/core/update/appUpdateService.js b/js/core/update/appUpdateService.js
-index e731a87f..62291391 100644
+index e731a87..baab7bb 100644
 --- a/js/core/update/appUpdateService.js
 +++ b/js/core/update/appUpdateService.js
 @@ -1,6 +1,7 @@
@@ -56,7 +56,7 @@ index e731a87f..62291391 100644
          const error = new Error(`GitHub release check failed: HTTP ${response?.status || 0}`);
          error.status = Number(response?.status || 0);
 diff --git a/js/core/update/tizenSelfUpdate.js b/js/core/update/tizenSelfUpdate.js
-index 7730bc0e..8c076114 100644
+index 7730bc0..8c07611 100644
 --- a/js/core/update/tizenSelfUpdate.js
 +++ b/js/core/update/tizenSelfUpdate.js
 @@ -477,7 +477,7 @@ export function activateReadyUpdate({ auto = false } = {}) {
@@ -69,7 +69,7 @@ index 7730bc0e..8c076114 100644
  
  let epoch = 0;
 diff --git a/js/core/update/tizenSelfUpdate.test.mjs b/js/core/update/tizenSelfUpdate.test.mjs
-index 208eb612..13332303 100644
+index 208eb61..8f1d25a 100644
 --- a/js/core/update/tizenSelfUpdate.test.mjs
 +++ b/js/core/update/tizenSelfUpdate.test.mjs
 @@ -5,7 +5,7 @@ import vm from "node:vm";
@@ -152,7 +152,7 @@ index 208eb612..13332303 100644
    const state = run.state();
    assert.equal(state.packageVersion, "1.7.0");
 diff --git a/js/core/update/tizenSelfUpdateBehavior.test.mjs b/js/core/update/tizenSelfUpdateBehavior.test.mjs
-index bdc2654c..ef949b8e 100644
+index bdc2654..ef949b8 100644
 --- a/js/core/update/tizenSelfUpdateBehavior.test.mjs
 +++ b/js/core/update/tizenSelfUpdateBehavior.test.mjs
 @@ -104,7 +104,7 @@ test("automatic installs default off and the toggle persists while keeping a rea
@@ -165,10 +165,10 @@ index bdc2654c..ef949b8e 100644
    assert.equal(automaticUpdatesEnabled(), true);
    assert.equal(loader.get().autoInstall, true);
 diff --git a/scripts/package-tizen.mjs b/scripts/package-tizen.mjs
-index b998c3ea..75c08423 100644
+index 2bd20aa..c3d82b0 100644
 --- a/scripts/package-tizen.mjs
 +++ b/scripts/package-tizen.mjs
-@@ -23,9 +23,9 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
+@@ -27,9 +27,9 @@ const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
  );
  const requireFromRoot = createRequire(import.meta.url);
  
@@ -181,7 +181,7 @@ index b998c3ea..75c08423 100644
  const defaultWidgetUri = "https://nuvio.tv";
  const tizenEngineFsServiceRelativePath = "services/tizen/enginefs-service.js";
  const tizenEngineFsRuntimeDirRelativePath = "services/tizen/runtime";
-@@ -140,7 +140,7 @@ function buildConfigXml({
+@@ -144,7 +144,7 @@ function buildConfigXml({
  `
      : "";
    return `<?xml version="1.0" encoding="UTF-8"?>
@@ -190,7 +190,7 @@ index b998c3ea..75c08423 100644
    <access origin="*" subdomains="true"/>
    <tizen:application id="${appId}" package="${packageId}" required_version="${compatibilityPolicy.tizenInstallMinimumVersion}"/>
    <author href="${defaultWidgetUri}">Nuvio</author>
-@@ -153,7 +153,7 @@ ${serviceFeature}  <icon src="icon.png"/>
+@@ -158,7 +158,7 @@ ${serviceFeature}  <icon src="icon.png"/>
  ${filesystemPrivileges}${applicationLaunchPrivilege}  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
  ${engineFsService}${pluginService}  <tizen:profile name="tv-samsung"/>
@@ -199,7 +199,7 @@ index b998c3ea..75c08423 100644
  </widget>
  `;
  }
-@@ -211,6 +211,8 @@ function buildIndexHtml({
+@@ -216,6 +216,8 @@ ${buildTizenViewportHead()}
    <script src="$WEBAPIS/webapis/webapis.js"></script>
  ${selfUpdate ? `  <script src="${selfUpdateLoaderRelativePath}"></script>\n` : ""}  <script src="assets/runtime/legacy-features.js"></script>
  ${pluginServiceBridge}  <link rel="stylesheet" href="css/bundle.css" />
@@ -208,7 +208,7 @@ index b998c3ea..75c08423 100644
  </head>
  <body>
    <script src="boot-guard.js"></script>
-@@ -444,6 +446,7 @@ async function stagePackage({
+@@ -449,6 +451,7 @@ async function stagePackage({
      copyDistFolder("chunks"),
      copyDistFolder("css"),
      copyDistFolder("res"),
@@ -217,7 +217,7 @@ index b998c3ea..75c08423 100644
      cp(path.join(distDir, "app.bundle.legacy.js"), path.join(stagingDir, "app.bundle.legacy.js")),
      cp(path.join(distDir, "core-js.bundle.js"), path.join(stagingDir, "core-js.bundle.js")),
 diff --git a/scripts/test-phone-config.mjs b/scripts/test-phone-config.mjs
-index 511d0113..3ce3ec8b 100644
+index 511d011..3ce3ec8 100644
 --- a/scripts/test-phone-config.mjs
 +++ b/scripts/test-phone-config.mjs
 @@ -9,9 +9,13 @@ test("a phone page's /api call waits for the TV app's answer", async () => {
@@ -236,7 +236,7 @@ index 511d0113..3ce3ec8b 100644
      assert.match(page, new RegExp(`fetch=function`), "the fetch shim rewrites /api calls");
      assert.match(
 diff --git a/scripts/tizen-update-loader.js b/scripts/tizen-update-loader.js
-index 30c2468a..145cafb4 100644
+index 30c2468..145cafb 100644
 --- a/scripts/tizen-update-loader.js
 +++ b/scripts/tizen-update-loader.js
 @@ -159,11 +159,11 @@
@@ -254,7 +254,7 @@ index 30c2468a..145cafb4 100644
    state.packageVersion = PACKAGE_VERSION;
    if (stamp) state.stamp = stamp;
 diff --git a/services/phone-config.cjs b/services/phone-config.cjs
-index e2225e19..cd32552f 100644
+index e2225e1..cd32552 100644
 --- a/services/phone-config.cjs
 +++ b/services/phone-config.cjs
 @@ -16,10 +16,11 @@ function headers(type, token) {

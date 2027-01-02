@@ -14,7 +14,7 @@ Now they come a few at a time, as soon as they are read, and each one stays unti
  4 files changed, 112 insertions(+), 55 deletions(-)
 
 diff --git a/js/data/local/homeCatalogSnapshotStore.js b/js/data/local/homeCatalogSnapshotStore.js
-index b3dd2024..22651419 100644
+index b3dd202..2265141 100644
 --- a/js/data/local/homeCatalogSnapshotStore.js
 +++ b/js/data/local/homeCatalogSnapshotStore.js
 @@ -12,8 +12,9 @@ const STORE_NAME = "snapshots";
@@ -30,7 +30,7 @@ index b3dd2024..22651419 100644
  const MAX_RECORDS = 8;
  
 diff --git a/js/data/local/homeCatalogSnapshotStore.test.mjs b/js/data/local/homeCatalogSnapshotStore.test.mjs
-index 86d5afdf..e5ae1449 100644
+index 86d5afd..e5ae144 100644
 --- a/js/data/local/homeCatalogSnapshotStore.test.mjs
 +++ b/js/data/local/homeCatalogSnapshotStore.test.mjs
 @@ -149,7 +149,7 @@ test("snapshot freshness rejects another version, missing rows and expired recor
@@ -52,7 +52,7 @@ index 86d5afdf..e5ae1449 100644
      assert.equal(await HomeCatalogSnapshotStore.read({ key }), null);
  
 diff --git a/js/ui/screens/home/homeScreenMethods-21-load-data.js b/js/ui/screens/home/homeScreenMethods-21-load-data.js
-index a2f12fe9..b4d1f8d7 100644
+index a2f12fe..b4d1f8d 100644
 --- a/js/ui/screens/home/homeScreenMethods-21-load-data.js
 +++ b/js/ui/screens/home/homeScreenMethods-21-load-data.js
 @@ -1,26 +1,16 @@
@@ -208,7 +208,7 @@ index a2f12fe9..b4d1f8d7 100644
            }
          })
 diff --git a/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs b/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs
-index 377adb36..d7b36e1e 100644
+index 377adb3..d7b36e1 100644
 --- a/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs
 +++ b/js/ui/screens/home/homeSnapshotLoadMerge.test.mjs
 @@ -5,6 +5,7 @@ import { mergeRefreshedHomeRows } from "./homeRowMerge.js";

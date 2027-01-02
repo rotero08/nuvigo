@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Nuvigo <nuvigo@localhost>
+From: Nuvigo <45806562+delfostdev@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 06:42:32 -0500
 Subject: [PATCH 1/4] Study tools over the player, in the settings and among
  the trackers, and updates from Nuvigo
@@ -28,7 +28,7 @@ Subject: [PATCH 1/4] Study tools over the player, in the settings and among
  20 files changed, 91 insertions(+), 25 deletions(-)
 
 diff --git a/androidApp/src/main/AndroidManifest.xml b/androidApp/src/main/AndroidManifest.xml
-index 24e904919..2a257ffaa 100644
+index 24e9049..2a257ff 100644
 --- a/androidApp/src/main/AndroidManifest.xml
 +++ b/androidApp/src/main/AndroidManifest.xml
 @@ -6,12 +6,17 @@
@@ -58,7 +58,7 @@ index 24e904919..2a257ffaa 100644
              <intent-filter>
                  <action android:name="android.intent.action.VIEW" />
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt
-index 804f46b1b..0d57e0d6c 100644
+index 804f46b..0d57e0d 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/MainActivity.kt
 @@ -78,6 +78,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentStorage
@@ -78,7 +78,7 @@ index 804f46b1b..0d57e0d6c 100644
          pipRemoteActionReceiver = PipRemoteActionReceiver.register(this)
          SyncClientIdentityStorage.initialize(applicationContext)
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
-index e63bd82a2..da93dbc64 100644
+index e63bd82..da93dbc 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
 @@ -90,6 +90,8 @@ import com.nuvio.app.features.autosync.rememberAutoSyncCoordinator
@@ -139,7 +139,7 @@ index e63bd82a2..da93dbc64 100644
                  mpv.getPropertyString("sub-text/ass") ?: mpv.getPropertyString("sub-text").orEmpty()
              } else {
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt
-index e55384ac8..c8dace813 100644
+index e55384a..c8dace8 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerLibassCompat.kt
 @@ -17,6 +17,7 @@ import androidx.media3.extractor.ExtractorsFactory
@@ -161,7 +161,7 @@ index e55384ac8..c8dace813 100644
  
      private fun normalizeSsaFormat(format: Format): Format {
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt
-index 4806bc800..46236e575 100644
+index 4806bc8..46236e5 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/SubtitleCuePresenter.kt
 @@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontStyle
@@ -181,7 +181,7 @@ index 4806bc800..46236e575 100644
      }
  
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
-index a6f13643c..abd90b2b2 100644
+index a6f1364..abd90b2 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt
 @@ -206,6 +206,7 @@ import dev.chrisbanes.haze.hazeSource
@@ -202,7 +202,7 @@ index a6f13643c..abd90b2b2 100644
                  modifier = Modifier
                      .align(Alignment.TopCenter)
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt
-index 5f8e33f33..982349189 100644
+index 5f8e33f..9823491 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/core/deeplink/AppUrlBridge.kt
 @@ -5,6 +5,7 @@ import com.nuvio.app.features.party.PARTY_CODE_LENGTH
@@ -222,7 +222,7 @@ index 5f8e33f33..982349189 100644
  
      ensureTrackingProvidersRegistered()
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
-index edca582d4..ea837dcce 100644
+index edca582..ea837dc 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControlActions.kt
 @@ -56,6 +56,7 @@ import com.nuvio.app.core.ui.AppIconResource
@@ -242,7 +242,7 @@ index edca582d4..ea837dcce 100644
              PlayerControlAction(
                  stringResource(Res.string.compose_player_chapters), it,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
-index eff1a8d3f..984bd59da 100644
+index eff1a8d..984bd59 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerControls.kt
 @@ -83,6 +83,8 @@ import com.nuvio.app.features.streams.StreamBadge
@@ -263,7 +263,7 @@ index eff1a8d3f..984bd59da 100644
                          PlayerActionPillButton(
                              label = stringResource(Res.string.compose_player_chapters),
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
-index 87e17c7f9..57dff4894 100644
+index 87e17c7..57dff48 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
 @@ -49,6 +49,7 @@ import com.nuvio.app.features.usenet.UsenetPlayback
@@ -283,7 +283,7 @@ index 87e17c7f9..57dff4894 100644
      }
  
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
-index b0ce6bd2e..672aade45 100644
+index b0ce6bd..672aade 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeUi.kt
 @@ -46,6 +46,9 @@ import com.nuvio.app.features.servers.ServerStreams
@@ -322,7 +322,7 @@ index b0ce6bd2e..672aade45 100644
              visible = playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked && fold == null,
              enter = fadeIn(animationSpec = tween(durationMillis = 220)),
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt
-index edfc86b05..e5c5d645f 100644
+index edfc86b..e5c5d64 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerSettingsRepository.kt
 @@ -5,6 +5,7 @@ import com.nuvio.app.features.player.skip.AutoSkipSegmentType
@@ -370,7 +370,7 @@ index edfc86b05..e5c5d645f 100644
              normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredSubtitleLanguage())
          subtitleStyle = SubtitleStyleState(
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt
-index fcf75b212..94c33cf93 100644
+index fcf75b2..94c33cf 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/SubtitleAudioModels.kt
 @@ -130,7 +130,7 @@ data class SubtitleStyleState(
@@ -383,7 +383,7 @@ index fcf75b212..94c33cf93 100644
      val appearance: SubtitleAppearance = SubtitleAppearance(),
  ) {
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
-index 6b434ac52..6999bb814 100644
+index 6b434ac..6999bb8 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/SettingsRootPage.kt
 @@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
@@ -404,7 +404,7 @@ index 6b434ac52..6999bb814 100644
                      SettingsCategory.Services -> {
                          SettingsPageRow(
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt
-index c3616fd77..2716f9648 100644
+index c3616fd..2716f96 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingProviderCards.kt
 @@ -83,6 +83,8 @@ import com.nuvio.app.features.trakt.TraktBrandAsset
@@ -502,7 +502,7 @@ index c3616fd77..2716f9648 100644
      TrackingBrand.TMDB,
      -> Brush.linearGradient(colors = listOf(Color(0xFF242424), Color(0xFF111111)))
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt
-index 742cd3643..5063fbf6a 100644
+index 742cd36..5063fbf 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/TrackingSettingsPage.kt
 @@ -52,6 +52,7 @@ import com.nuvio.app.features.trakt.TraktConnectionMode
@@ -523,7 +523,7 @@ index 742cd3643..5063fbf6a 100644
  
  private enum class TrackingDataPicker {
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
-index f90e8fed9..83e3f4012 100644
+index f90e8fe..fca8678 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/updater/AppUpdaterRepository.kt
 @@ -40,10 +40,10 @@ internal object AppUpdaterRepository {
@@ -561,7 +561,7 @@ index f90e8fed9..83e3f4012 100644
          return ReleaseSelector.eligibleReleases(releases, channel).firstNotNullOfOrNull { release ->
              val asset = chooseBestApkAsset(release.assets, supportedAbis) ?: return@firstNotNullOfOrNull null
 diff --git a/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt b/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt
-index 132536f5f..a3bfc9300 100644
+index 132536f..a3bfc93 100644
 --- a/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt
 +++ b/composeApp/src/iosMain/kotlin/com/nuvio/app/features/player/PlayerEngine.ios.kt
 @@ -31,6 +31,7 @@ import com.nuvio.app.features.autosync.AutoSyncMpvEngineController
@@ -582,7 +582,7 @@ index 132536f5f..a3bfc9300 100644
          if (useNativeController) {
              var isPlayingLocal by remember { mutableStateOf(playWhenReady) }
 diff --git a/iosApp/iosApp/Info.plist b/iosApp/iosApp/Info.plist
-index 99f40b0b1..41c3a28c4 100644
+index 99f40b0..41c3a28 100644
 --- a/iosApp/iosApp/Info.plist
 +++ b/iosApp/iosApp/Info.plist
 @@ -48,6 +48,7 @@
@@ -594,7 +594,7 @@ index 99f40b0b1..41c3a28c4 100644
  			</array>
  		</dict>
 diff --git a/iosApp/iosApp/Player/MPVPlayerBridge.swift b/iosApp/iosApp/Player/MPVPlayerBridge.swift
-index f93ce4f64..7b6725081 100644
+index f93ce4f..7b67250 100644
 --- a/iosApp/iosApp/Player/MPVPlayerBridge.swift
 +++ b/iosApp/iosApp/Player/MPVPlayerBridge.swift
 @@ -600,6 +600,7 @@ final class MPVPlayerViewController: UIViewController {

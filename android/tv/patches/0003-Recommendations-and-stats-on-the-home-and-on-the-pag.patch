@@ -24,7 +24,7 @@ Subject: [PATCH 3/6] Recommendations and stats on the home and on the page of
  16 files changed, 67 insertions(+), 29 deletions(-)
 
 diff --git a/app/src/main/java/com/nuvio/tv/data/mediaserver/ServerCatalog.kt b/app/src/main/java/com/nuvio/tv/data/mediaserver/ServerCatalog.kt
-index 91e8a6487..cfe310f2d 100644
+index 91e8a64..cfe310f 100644
 --- a/app/src/main/java/com/nuvio/tv/data/mediaserver/ServerCatalog.kt
 +++ b/app/src/main/java/com/nuvio/tv/data/mediaserver/ServerCatalog.kt
 @@ -63,6 +63,7 @@ class ServerCatalog @Inject constructor(
@@ -52,7 +52,7 @@ index 91e8a6487..cfe310f2d 100644
          val descriptor = addon.catalogs.firstOrNull { it.id == catalogId } ?: throw ServerException(ServerFailure.NOT_FOUND)
          val row = CatalogRow(
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt b/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt
-index 6318a654c..ac6514c4d 100644
+index 6318a65..ac6514c 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/CatalogRowSection.kt
 @@ -276,7 +276,7 @@ fun CatalogRowSection(
@@ -73,7 +73,7 @@ index 6318a654c..ac6514c4d 100644
  
          val density = LocalDensity.current
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt b/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt
-index e318f218c..9a51f3858 100644
+index e318f21..9a51f38 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/ContentCard.kt
 @@ -663,7 +663,7 @@ fun ContentCard(
@@ -103,7 +103,7 @@ index e318f218c..9a51f3858 100644
                          reserveExpandSpace = true
                      )
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/ContinueWatchingSection.kt b/app/src/main/java/com/nuvio/tv/ui/components/ContinueWatchingSection.kt
-index 92f149953..5173fd020 100644
+index 92f1499..5173fd0 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/ContinueWatchingSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/ContinueWatchingSection.kt
 @@ -198,6 +198,7 @@ fun ContinueWatchingSection(
@@ -115,7 +115,7 @@ index 92f149953..5173fd020 100644
  
          val density = LocalDensity.current
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt b/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt
-index 00997c4da..7fde1f0b3 100644
+index 00997c4..7fde1f0 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/GridContentCard.kt
 @@ -368,7 +368,7 @@ fun GridContentCard(
@@ -128,7 +128,7 @@ index 00997c4da..7fde1f0b3 100644
                      text = info,
                      focused = isFocused,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/GridContinueWatchingSection.kt b/app/src/main/java/com/nuvio/tv/ui/components/GridContinueWatchingSection.kt
-index 698bf2fce..f3908cf3e 100644
+index 698bf2f..f3908cf 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/GridContinueWatchingSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/GridContinueWatchingSection.kt
 @@ -106,6 +106,7 @@ fun GridContinueWatchingSection(
@@ -140,7 +140,7 @@ index 698bf2fce..f3908cf3e 100644
  
          LazyRow(
 diff --git a/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt b/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt
-index 0a2ba8202..1a818aed3 100644
+index 0a2ba82..1a818ae 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/components/HeroCarousel.kt
 @@ -417,6 +417,7 @@ private fun HeroCarouselSlide(
@@ -152,7 +152,7 @@ index 0a2ba8202..1a818aed3 100644
              }
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt b/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt
-index 44243563e..b0523b810 100644
+index 4424356..b0523b8 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/addon/CatalogOrderViewModel.kt
 @@ -362,8 +362,9 @@ class CatalogOrderViewModel @Inject constructor(
@@ -168,7 +168,7 @@ index 44243563e..b0523b810 100644
                  collectionsDataStore.collections,
                  layoutPreferenceDataStore.homeCatalogOrderKeys,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
-index 6fd9f1233..57f5ed6d0 100644
+index 6fd9f12..57f5ed6 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
 @@ -418,6 +418,7 @@ fun HeroContentSection(
@@ -189,7 +189,7 @@ index 6fd9f1233..57f5ed6d0 100644
  
          // Secondary row: Runtime, Age Rating, Status, Country, Language
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt
-index 04a6d9ffd..f72fd8245 100644
+index 04a6d9f..f72fd82 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/GridHomeContent.kt
 @@ -713,13 +713,14 @@ fun GridHomeContent(
@@ -228,7 +228,7 @@ index 04a6d9ffd..f72fd8245 100644
  }
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt
-index b32644231..8d255404e 100644
+index b326442..8d25540 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt
 @@ -355,7 +355,7 @@ fun HomeScreen(
@@ -250,7 +250,7 @@ index b32644231..8d255404e 100644
                  }
              }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt
-index 757e499e8..990e246c0 100644
+index 757e499..990e246 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelCatalogPipeline.kt
 @@ -4,6 +4,10 @@ import android.util.Log
@@ -323,7 +323,7 @@ index 757e499e8..990e246c0 100644
              heroCatalogKeys = heroCatalogSet
          )
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
-index f892cc96c..c50a1d6f5 100644
+index f892cc9..c50a1d6 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
 @@ -781,6 +781,7 @@ fun ModernHomeContent(
@@ -335,7 +335,7 @@ index f892cc96c..c50a1d6f5 100644
                                  ?: activeCarouselItem?.heroPreview?.yearText,
                              runtimeText = formatHeroRuntime(enrichedItem.runtime)
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt
-index f7e1339a4..693e1de94 100644
+index f7e1339..693e1de 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeHero.kt
 @@ -875,12 +875,15 @@ private fun HeroTitleContent(
@@ -374,7 +374,7 @@ index f7e1339a4..693e1de94 100644
          }
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt
-index c0825eee9..16b0beae1 100644
+index c0825ee..16b0bea 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeModels.kt
 @@ -68,7 +68,8 @@ data class HeroPreview(
@@ -421,7 +421,7 @@ index c0825eee9..16b0beae1 100644
          "movie" -> strTypeMovie.ifBlank { row.apiType.replaceFirstChar { it.uppercase() } }
          "series" -> strTypeSeries.ifBlank { row.apiType.replaceFirstChar { it.uppercase() } }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt
-index 9aef07536..44196d40a 100644
+index 9aef075..44196d4 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeRows.kt
 @@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues

@@ -10,7 +10,7 @@ Subject: [PATCH 4/6] A title shows what it has at once
  3 files changed, 18 insertions(+), 8 deletions(-)
 
 diff --git a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt b/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
-index 856f9d044..37009a3e9 100644
+index 856f9d0..37009a3 100644
 --- a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
 +++ b/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
 @@ -155,7 +155,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
@@ -24,7 +24,7 @@ index 856f9d044..37009a3e9 100644
                  .addNetworkInterceptor(PlexArtworkInterceptor.Token { if (::plexArtworkSigner.isInitialized) plexArtworkSigner.get() else null })
                  .addInterceptor(SiloArtworkInterceptor({ if (::siloArtworkRefresher.isInitialized) siloArtworkRefresher.get() else null }))
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
-index d70e9d05d..ea0654f2d 100644
+index d70e9d0..ea0654f 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/HomeViewModelPresentationPipeline.kt
 @@ -20,6 +20,9 @@ import com.nuvio.tv.domain.model.HomeLayout
@@ -82,7 +82,7 @@ index d70e9d05d..ea0654f2d 100644
          _lastEnrichedPreview.value = enriched
          addEnrichedPreview(itemId, enriched)
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
-index c50a1d6f5..435940788 100644
+index c50a1d6..4359407 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/home/ModernHomeContent.kt
 @@ -81,6 +81,7 @@ import com.nuvio.tv.domain.model.BackgroundMode

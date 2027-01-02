@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WORK = ROOT / "target/tv"
 UPSTREAM = "NuvioMedia/NuvioTVSmart"
-WRITTEN_FOR = "2.0.0"
+WRITTEN_FOR = "2.0.3"
 APP = "NuvigoTV01.Nuvigo"  # an app of its own, next to Nuvio
 LG = ("space.nuvio.webos", "space.nuvigo.webos")  # there it is an app of its own, next to Nuvio
 PARTS = ["convert.js", "store.js", "dictionary.js", "languages.js", "words.js", "hide.js", "second.js", "menu.js", "settings.js", "phone.js", "pointer.js", "add.js", "tracking.js", "advice.js", "stats.js", "titles.js", "home.js", "start.js"]
@@ -85,13 +85,18 @@ def source(tag):
         folder.mkdir(parents=True, exist_ok=True)
         run("git", "init", "-q", cwd=folder)
         run("git", "remote", "add", "origin", f"https://github.com/{UPSTREAM}.git", cwd=folder)
-    # The release that the patches were made with is what a merge starts from.
+    # The release that the patches were made with is what a merge starts from, with the patches before it in it. So they
+    # are put into that one first: then git has every file that they name.
     for wanted in {tag, WRITTEN_FOR}:
         run("git", "fetch", "-q", "--depth", "1", "origin", f"+refs/tags/{wanted}:refs/tags/{wanted}", cwd=folder)
     subprocess.run(["git", "am", "--abort"], cwd=folder, capture_output=True)
+    patches = sorted((HERE / "patches").glob("*.patch"))
+    if tag != WRITTEN_FOR:
+        run("git", "checkout", "-qf", "--detach", f"refs/tags/{WRITTEN_FOR}", cwd=folder)
+        run("git", *NOBODY, "am", "--3way", "--quiet", *patches, cwd=folder)
     run("git", "checkout", "-qf", "--detach", f"refs/tags/{tag}", cwd=folder)
     run("git", "clean", "-fdqx", "-e", "node_modules", cwd=folder)
-    for patch in sorted((HERE / "patches").glob("*.patch")):
+    for patch in patches:
         done = subprocess.run(["git", *NOBODY, "am", "--3way", "--quiet", str(patch)], cwd=folder, text=True, capture_output=True)
         if done.returncode:
             clash = run("git", "diff", "--name-only", "--diff-filter=U", cwd=folder).split()

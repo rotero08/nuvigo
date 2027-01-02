@@ -14,7 +14,7 @@ On the home, the large title waited for its details, up to four seconds, and sho
 
 diff --git a/js/ui/screens/home/homeHeroReady.test.mjs b/js/ui/screens/home/homeHeroReady.test.mjs
 new file mode 100644
-index 00000000..cbf327dd
+index 0000000..cbf327d
 --- /dev/null
 +++ b/js/ui/screens/home/homeHeroReady.test.mjs
 @@ -0,0 +1,126 @@
@@ -145,7 +145,7 @@ index 00000000..cbf327dd
 +  assert.deepEqual(shown, [["catalog-bg", "Ce que dit TMDB", 6.9]]);
 +});
 diff --git a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
-index b6ae811b..054d22c6 100644
+index b6ae811..054d22c 100644
 --- a/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
 +++ b/js/ui/screens/home/homeScreenMethods-10-schedule-modern-hero-update.js
 @@ -103,9 +103,11 @@ export function createHomeScreenMethods10() {
@@ -173,7 +173,7 @@ index b6ae811b..054d22c6 100644
  
            this.heroItem = focusedHero;
 diff --git a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
-index ace477b0..6398255a 100644
+index 447103f..0422987 100644
 --- a/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
 +++ b/js/ui/screens/home/homeScreenMethods-11-enrich-current-hero-async.js
 @@ -16,6 +16,10 @@ import * as internals from "./homeScreenContext.js";
@@ -187,7 +187,7 @@ index ace477b0..6398255a 100644
    const {
      Router,
      TmdbSettingsStore,
-@@ -87,6 +91,24 @@ export function createHomeScreenMethods11() {
+@@ -90,6 +94,24 @@ export function createHomeScreenMethods11() {
      };
    };
  
@@ -212,7 +212,7 @@ index ace477b0..6398255a 100644
    return {
      async enrichCurrentHeroAsync(hero, focusToken = Number(this.heroFocusToken || 0), options = {}) {
        if (!hero || !hero.id || hero.heroSource === "continueWatching" || hero.heroSource === "collection") {
-@@ -165,7 +187,7 @@ export function createHomeScreenMethods11() {
+@@ -168,7 +190,7 @@ export function createHomeScreenMethods11() {
            heroMetaEnriching: false,
            ...(mdbImdbRating != null ? { imdbRating: Number(mdbImdbRating) } : {})
          };
@@ -221,7 +221,7 @@ index ace477b0..6398255a 100644
        };
        const commitMetadataResult = (result, tmdbEnrichment = null) => {
          const meta = result?.status === "success" && result.data ? result.data : null;
-@@ -176,13 +198,20 @@ export function createHomeScreenMethods11() {
+@@ -179,13 +201,20 @@ export function createHomeScreenMethods11() {
          const mdbImdbRating = mdbImdbRatingSettled ? settledMdbImdbRating : null;
          const sourceHero =
            tmdbEnrichment && String(this.heroItem?.id || "") === itemId ? this.heroItem : deferCommit ? hero : this.heroItem;
@@ -244,7 +244,7 @@ index ace477b0..6398255a 100644
        if (!canCommitHero()) {
          return;
        }
-@@ -206,9 +235,10 @@ export function createHomeScreenMethods11() {
+@@ -209,9 +238,10 @@ export function createHomeScreenMethods11() {
            return { status: "success", data: {} };
          })
          .catch(() => null);
@@ -257,7 +257,7 @@ index ace477b0..6398255a 100644
      },
      // Android's preloadAdjacentItem: enrich the neighbour of the settled title so
 diff --git a/js/ui/screens/home/homeScreenMethods-23-render.js b/js/ui/screens/home/homeScreenMethods-23-render.js
-index 32706ee8..6e0c1782 100644
+index 32706ee..6e0c178 100644
 --- a/js/ui/screens/home/homeScreenMethods-23-render.js
 +++ b/js/ui/screens/home/homeScreenMethods-23-render.js
 @@ -83,7 +83,7 @@ export function createHomeScreenMethods23() {

@@ -8,7 +8,7 @@ Subject: [PATCH 05/13] Nuvigo's trackers on the page for tracking
  1 file changed, 2 insertions(+)
 
 diff --git a/js/ui/screens/settings/trackingSettingsMethods.js b/js/ui/screens/settings/trackingSettingsMethods.js
-index 91ad3d72..337439e3 100644
+index 91ad3d7..337439e 100644
 --- a/js/ui/screens/settings/trackingSettingsMethods.js
 +++ b/js/ui/screens/settings/trackingSettingsMethods.js
 @@ -718,11 +718,13 @@ export function createTrackingSettingsMethods() {

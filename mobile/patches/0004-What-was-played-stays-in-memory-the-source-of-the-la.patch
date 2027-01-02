@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Nuvigo <nuvigo@localhost>
+From: Nuvigo <45806562+delfostdev@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 02:27:28 -0500
 Subject: [PATCH 4/4] What was played stays in memory, the source of the last
  time is on top, and subtitles in the language that is learned
@@ -16,7 +16,7 @@ Subject: [PATCH 4/4] What was played stays in memory, the source of the last
  8 files changed, 25 insertions(+), 38 deletions(-)
 
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt
-index 238d733e2..c6f9c3879 100644
+index 238d733..c6f9c38 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/NuvioExoPlayerPerformanceHelper.kt
 @@ -8,14 +8,13 @@ import androidx.media3.common.NuvioEngineConfig
@@ -65,7 +65,7 @@ index 238d733e2..c6f9c3879 100644
  
      /**
 diff --git a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
-index da93dbc64..43eb62db8 100644
+index da93dbc..43eb62d 100644
 --- a/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
 +++ b/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player/PlayerEngine.android.kt
 @@ -2164,8 +2164,8 @@ private class NuvioLibmpvView(
@@ -92,7 +92,7 @@ index da93dbc64..43eb62db8 100644
  private fun Int.logIfMpvError(option: String) {
      if (this < 0) Log.w(TAG, "libmpv option failed: $option status=$this")
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
-index 57dff4894..981cc0f07 100644
+index 57dff48..981cc0f 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeEffects.kt
 @@ -50,6 +50,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -128,7 +128,7 @@ index 57dff4894..981cc0f07 100644
              hasActiveSubtitle = selectedSubtitleIndex >= 0 || selectedAddonSubtitleId != null,
              useCustomSubtitles = useCustomSubtitles,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt
-index fcac6bca0..c0cdd7480 100644
+index fcac6bc..c0cdd74 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt
 @@ -1,5 +1,7 @@
@@ -158,7 +158,7 @@ index fcac6bca0..c0cdd7480 100644
      if (selectionPlan == null) {
          disableAutomaticSubtitleSelection()
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt
-index cfaea7aa5..dd0fe550f 100644
+index cfaea7a..dd0fe55 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/AboutSettingsPage.kt
 @@ -18,7 +18,6 @@ import com.nuvio.app.core.build.AppVersionConfig
@@ -184,7 +184,7 @@ index cfaea7aa5..dd0fe550f 100644
                  text = stringResource(
                      Res.string.compose_about_version_format,
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt
-index db14989cb..35e35067a 100644
+index db14989..35e3506 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsRepository.kt
 @@ -1,6 +1,7 @@
@@ -204,7 +204,7 @@ index db14989cb..35e35067a 100644
              PluginRepository.initialize()
              PluginRepository.uiState.value
 diff --git a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt
-index fde89b29e..5195d31cc 100644
+index fde89b2..5195d31 100644
 --- a/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt
 +++ b/composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/StreamsScreen.kt
 @@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
@@ -232,7 +232,7 @@ index fde89b29e..5195d31cc 100644
      // filter does it, so the position kept when coming back from the player stays.
      var shownFilter by remember { mutableStateOf(uiState.selectedFilter) }
 diff --git a/iosApp/iosApp/Player/MPVPlayerBridge.swift b/iosApp/iosApp/Player/MPVPlayerBridge.swift
-index 7b6725081..288fb605a 100644
+index 7b67250..288fb60 100644
 --- a/iosApp/iosApp/Player/MPVPlayerBridge.swift
 +++ b/iosApp/iosApp/Player/MPVPlayerBridge.swift
 @@ -582,6 +582,8 @@ final class MPVPlayerViewController: UIViewController {

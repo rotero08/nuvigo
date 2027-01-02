@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Nuvigo <nuvigo@localhost>
+From: Nuvigo <45806562+delfostdev@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 02:27:28 -0500
 Subject: [PATCH 6/6] What was played stays in memory, the source of the last
  time is on top, and subtitles in the language that is learned
@@ -19,7 +19,7 @@ Subject: [PATCH 6/6] What was played stays in memory, the source of the last
  11 files changed, 67 insertions(+), 37 deletions(-)
 
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioExoPlayerPerformanceHelper.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioExoPlayerPerformanceHelper.kt
-index 4688e4319..2e8872073 100644
+index 4688e43..2e88720 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioExoPlayerPerformanceHelper.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioExoPlayerPerformanceHelper.kt
 @@ -11,6 +11,7 @@ import androidx.media3.exoplayer.ScrubbingModeParameters
@@ -58,7 +58,7 @@ index 4688e4319..2e8872073 100644
                  .setAllocator(allocator)
                  .setTargetBufferBytes(targetBufferBytes)
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
-index 5bf8d86c8..62236540e 100644
+index 5bf8d86..6223654 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/NuvioMpvSurfaceView.kt
 @@ -948,11 +948,11 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
@@ -76,7 +76,7 @@ index 5bf8d86c8..62236540e 100644
          mpv.setOptionString("softvol", "yes")
          mpv.setOptionString("volume-max", MPV_MAX_VOLUME_PERCENT.toInt().toString())
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt
-index 447f8788e..81fdc51da 100644
+index 447f878..81fdc51 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerInitialization.kt
 @@ -73,6 +73,7 @@ import com.nuvio.tv.core.player.DoviBridge
@@ -109,7 +109,7 @@ index 447f8788e..81fdc51da 100644
              _loadControl = loadControl
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMetadata.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMetadata.kt
-index 62f32731f..663270c5b 100644
+index 62f3273..663270c 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMetadata.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMetadata.kt
 @@ -65,6 +65,7 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
@@ -142,7 +142,7 @@ index 62f32731f..663270c5b 100644
 +    tryAutoSelectPreferredSubtitleFromAvailableTracks()
 +}
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMpv.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMpv.kt
-index 9927c5c8c..23818c787 100644
+index 9927c5c..23818c7 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMpv.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerMpv.kt
 @@ -36,8 +36,8 @@ internal fun PlayerRuntimeController.attachMpvView(view: NuvioMpvSurfaceView?) {
@@ -168,7 +168,7 @@ index 9927c5c8c..23818c787 100644
          view.applySubtitleStyle(_uiState.value.effectiveSubtitleStyle, _uiState.value.effectiveAssSubtitleStyle)
          view.setSubtitleDelayMs(mpvSubtitleDelayMs(_uiState.value.subtitleDelayMs))
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerStreams.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerStreams.kt
-index 9ac1fc928..3fde51574 100644
+index 9ac1fc9..3fde515 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerStreams.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerStreams.kt
 @@ -14,6 +14,7 @@ import com.nuvio.tv.data.local.toTrackPreference
@@ -196,7 +196,7 @@ index 9ac1fc928..3fde51574 100644
  
      val key = streamCacheKey ?: return
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerTracks.kt b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerTracks.kt
-index 96f280245..2529cb588 100644
+index 96f2802..2529cb5 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerTracks.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/player/PlayerRuntimeControllerTracks.kt
 @@ -14,6 +14,7 @@ import com.nuvio.tv.core.player.FrameRateUtils
@@ -276,7 +276,7 @@ index 96f280245..2529cb588 100644
          val newFlags = if (!useForcedSubtitles) {
              currentFlags or C.SELECTION_FLAG_FORCED
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt
-index 1b37b0691..5b18495e9 100644
+index 1b37b06..5b18495 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/AboutScreen.kt
 @@ -125,13 +125,6 @@ fun AboutSettingsContent(
@@ -294,7 +294,7 @@ index 1b37b0691..5b18495e9 100644
                                  text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
                                  style = MaterialTheme.typography.labelSmall,
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreen.kt
-index c4378b760..2dbaeec19 100644
+index c4378b7..2dbaeec 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreen.kt
 @@ -1237,9 +1237,11 @@ private fun StreamsList(
@@ -329,7 +329,7 @@ index c4378b760..2dbaeec19 100644
                          onFocusChanged = { focused -> sharedCardHasFocus = focused },
                          onUpKey = {
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenUiState.kt b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenUiState.kt
-index 547aec2e6..1beb1308a 100644
+index 547aec2..1beb130 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenUiState.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenUiState.kt
 @@ -53,5 +53,6 @@ sealed class StreamScreenEvent {
@@ -341,7 +341,7 @@ index 547aec2e6..1beb1308a 100644
 +    val label: String? = null
  )
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt
-index c3f116ecf..b34e71cf8 100644
+index c3f116e..b34e71c 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/stream/StreamScreenViewModel.kt
 @@ -38,6 +38,7 @@ import com.nuvio.tv.data.mediaserver.serverPlaybackMessageRes

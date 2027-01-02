@@ -13,7 +13,7 @@ Subject: [PATCH 06/13] Nuvigo on LG TVs: name, updates and the study tools
  6 files changed, 17 insertions(+), 9 deletions(-)
 
 diff --git a/js/core/update/appUpdateService.js b/js/core/update/appUpdateService.js
-index 62291391..b96db236 100644
+index baab7bb..10b8923 100644
 --- a/js/core/update/appUpdateService.js
 +++ b/js/core/update/appUpdateService.js
 @@ -78,7 +78,7 @@ function findWebosPackage(release, tag, prefix) {
@@ -26,7 +26,7 @@ index 62291391..b96db236 100644
    }
    return { url, sha256: digest[1].toLowerCase() };
 diff --git a/js/core/update/homebrewUpdateInstaller.test.mjs b/js/core/update/homebrewUpdateInstaller.test.mjs
-index 4d03f493..4580b896 100644
+index 4d03f49..61e1430 100644
 --- a/js/core/update/homebrewUpdateInstaller.test.mjs
 +++ b/js/core/update/homebrewUpdateInstaller.test.mjs
 @@ -13,7 +13,7 @@ const rooted = async () => ({ root: true });
@@ -66,7 +66,7 @@ index 4d03f493..4580b896 100644
      };
    });
 diff --git a/scripts/package-webos.mjs b/scripts/package-webos.mjs
-index 63957fa3..1e59d6ea 100644
+index 63957fa..1e59d6e 100644
 --- a/scripts/package-webos.mjs
 +++ b/scripts/package-webos.mjs
 @@ -24,7 +24,7 @@ const appStageDir = path.join(stagingDir, "app");
@@ -100,7 +100,7 @@ index 63957fa3..1e59d6ea 100644
    for (const suffix of ["", "-rtl"]) {
      const bundleCssPath = path.join(appStageDir, "css", `bundle${suffix}.css`);
 diff --git a/scripts/test-webos-app-updater.mjs b/scripts/test-webos-app-updater.mjs
-index 47cc360c..9fc0c664 100644
+index 47cc360..f8195c6 100644
 --- a/scripts/test-webos-app-updater.mjs
 +++ b/scripts/test-webos-app-updater.mjs
 @@ -13,7 +13,7 @@ const updaterModule = require("../services/webos/src/appUpdateInstaller.js");
@@ -122,7 +122,7 @@ index 47cc360c..9fc0c664 100644
    );
    assert.equal(updaterModule.isValidReleaseUrl(RELEASE_URL.replace(".ipk", ".zip")), false);
 diff --git a/scripts/webosUiPlaneCss.mjs b/scripts/webosUiPlaneCss.mjs
-index 1bc1d03f..adecd636 100644
+index 1bc1d03..adecd63 100644
 --- a/scripts/webosUiPlaneCss.mjs
 +++ b/scripts/webosUiPlaneCss.mjs
 @@ -134,5 +134,6 @@ export function buildWebOsUiPlaneBootScript() {
@@ -133,7 +133,7 @@ index 1bc1d03f..adecd636 100644
      })();`;
  }
 diff --git a/services/webos/src/appUpdateInstaller.js b/services/webos/src/appUpdateInstaller.js
-index 4cb29ec1..17cf937f 100644
+index 4cb29ec..2ab764f 100644
 --- a/services/webos/src/appUpdateInstaller.js
 +++ b/services/webos/src/appUpdateInstaller.js
 @@ -35,7 +35,7 @@ function isValidReleaseUrl(value) {

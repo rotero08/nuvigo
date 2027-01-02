@@ -12,7 +12,7 @@ Subject: [PATCH 5/6] The page of a title shows what is known of it while an
  4 files changed, 15 insertions(+), 5 deletions(-)
 
 diff --git a/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt b/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
-index 2a6803566..7852d93f0 100644
+index 2a68035..7852d93 100644
 --- a/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
 +++ b/app/src/main/java/com/nuvio/tv/domain/model/MetaPreview.kt
 @@ -39,6 +39,10 @@ data class MetaPreview(
@@ -27,7 +27,7 @@ index 2a6803566..7852d93f0 100644
          get() = type.toApiString(rawType)
  
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
-index 57f5ed6d0..3940a63c7 100644
+index 57f5ed6..3940a63 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/HeroSection.kt
 @@ -144,7 +144,8 @@ fun HeroContentSection(
@@ -58,7 +58,7 @@ index 57f5ed6d0..3940a63c7 100644
                  }
              }
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt
-index d5b3c6871..6b81cf64f 100644
+index d5b3c68..6b81cf6 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsScreen.kt
 @@ -799,6 +799,8 @@ fun MetaDetailsScreen(
@@ -82,7 +82,7 @@ index d5b3c6871..6b81cf64f 100644
                          LaunchedEffect(Unit) {
                              skeletonAlpha.animateTo(1f, tween(durationMillis = NuvioMotion.tokens.durations.overlay))
 diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt
-index 5607222fb..2b48f69ae 100644
+index 5607222..2b48f69 100644
 --- a/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt
 +++ b/app/src/main/java/com/nuvio/tv/ui/screens/detail/MetaDetailsViewModel.kt
 @@ -147,9 +147,9 @@ class MetaDetailsViewModel @Inject constructor(

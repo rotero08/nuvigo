@@ -18,7 +18,7 @@ Subject: [PATCH 11/13] The page of a title shows what is known of it while an
  create mode 100644 js/ui/screens/detail/detailKnownTitle.test.mjs
 
 diff --git a/css/components-43.css b/css/components-43.css
-index e8b63e6f..da179d0e 100644
+index e8b63e6..da179d0 100644
 --- a/css/components-43.css
 +++ b/css/components-43.css
 @@ -302,6 +302,24 @@
@@ -48,7 +48,7 @@ index e8b63e6f..da179d0e 100644
  }
 diff --git a/js/data/local/seenTitles.js b/js/data/local/seenTitles.js
 new file mode 100644
-index 00000000..965d6753
+index 0000000..965d675
 --- /dev/null
 +++ b/js/data/local/seenTitles.js
 @@ -0,0 +1,24 @@
@@ -77,7 +77,7 @@ index 00000000..965d6753
 +
 +export const seenTitle = (type, id) => titles.get(keyOf(type, id)) || null;
 diff --git a/js/data/repository/catalogRepository.js b/js/data/repository/catalogRepository.js
-index 4e3e5859..836cc625 100644
+index 4e3e585..836cc62 100644
 --- a/js/data/repository/catalogRepository.js
 +++ b/js/data/repository/catalogRepository.js
 @@ -1,3 +1,4 @@
@@ -95,7 +95,7 @@ index 4e3e5859..836cc625 100644
          const row = {
 diff --git a/js/ui/screens/detail/detailKnownTitle.js b/js/ui/screens/detail/detailKnownTitle.js
 new file mode 100644
-index 00000000..02c4e2dc
+index 0000000..02c4e2d
 --- /dev/null
 +++ b/js/ui/screens/detail/detailKnownTitle.js
 @@ -0,0 +1,60 @@
@@ -161,7 +161,7 @@ index 00000000..02c4e2dc
 +}
 diff --git a/js/ui/screens/detail/detailKnownTitle.test.mjs b/js/ui/screens/detail/detailKnownTitle.test.mjs
 new file mode 100644
-index 00000000..2a948a79
+index 0000000..2a948a7
 --- /dev/null
 +++ b/js/ui/screens/detail/detailKnownTitle.test.mjs
 @@ -0,0 +1,53 @@
@@ -219,7 +219,7 @@ index 00000000..2a948a79
 +  assert.deepEqual([screen.meta, screen.episodes], ["before", ["before"]]);
 +});
 diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
-index b22410c1..2f76e637 100644
+index b22410c..2f76e63 100644
 --- a/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
 +++ b/js/ui/screens/detail/metaDetailsScreenMethods-02-mount.js
 @@ -1,6 +1,7 @@
@@ -241,7 +241,7 @@ index b22410c1..2f76e637 100644
              ${artworkClass ? ARTWORK_BASE_MARKUP : ""}
              <div class="detail-loading-top">
 diff --git a/js/ui/screens/library/libraryScreenMethods-07-activate-node.js b/js/ui/screens/library/libraryScreenMethods-07-activate-node.js
-index eb38ac7a..83b7b2ea 100644
+index eb38ac7..83b7b2e 100644
 --- a/js/ui/screens/library/libraryScreenMethods-07-activate-node.js
 +++ b/js/ui/screens/library/libraryScreenMethods-07-activate-node.js
 @@ -138,7 +138,9 @@ export function createLibraryScreenMethods07() {

@@ -9,7 +9,7 @@ Nuvio paints them with libass there, which looks better, but no word of a pictur
  1 file changed, 3 insertions(+)
 
 diff --git a/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js b/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js
-index 4f0504f5..2af0fd3b 100644
+index 4f0504f..2af0fd3 100644
 --- a/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js
 +++ b/js/ui/screens/player/playerScreenMethods-43-get-ass-subtitle-container.js
 @@ -71,6 +71,9 @@ export function createPlayerScreenMethods43() {

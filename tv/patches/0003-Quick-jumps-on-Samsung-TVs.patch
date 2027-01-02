@@ -23,7 +23,7 @@ near its start is asked for again, further back.
  create mode 100644 js/core/player/avplayJumps.test.mjs
 
 diff --git a/js/core/player/assRenderer.js b/js/core/player/assRenderer.js
-index da901ef2..1ddb9c46 100644
+index da901ef..1ddb9c4 100644
 --- a/js/core/player/assRenderer.js
 +++ b/js/core/player/assRenderer.js
 @@ -73,6 +73,36 @@ export function createAssRenderer({
@@ -108,7 +108,7 @@ index da901ef2..1ddb9c46 100644
          video.removeEventListener?.("canplay", bridgeCanPlayHandler);
 diff --git a/js/core/player/avplayJumps.js b/js/core/player/avplayJumps.js
 new file mode 100644
-index 00000000..9287abcd
+index 0000000..9287abc
 --- /dev/null
 +++ b/js/core/player/avplayJumps.js
 @@ -0,0 +1,74 @@
@@ -188,7 +188,7 @@ index 00000000..9287abcd
 +}
 diff --git a/js/core/player/avplayJumps.test.mjs b/js/core/player/avplayJumps.test.mjs
 new file mode 100644
-index 00000000..18ae4bc4
+index 0000000..18ae4bc
 --- /dev/null
 +++ b/js/core/player/avplayJumps.test.mjs
 @@ -0,0 +1,97 @@
@@ -290,7 +290,7 @@ index 00000000..18ae4bc4
 +  assert.deepEqual(asked, [90_000, 80_000, 60_000]);
 +});
 diff --git a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
-index f48e9da3..7b32e0dc 100644
+index f48e9da..7b32e0d 100644
 --- a/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
 +++ b/js/core/player/playerControllerMethods-08-set-av-play-display-rect.js
 @@ -1,4 +1,5 @@
@@ -324,7 +324,7 @@ index f48e9da3..7b32e0dc 100644
        }
  
 diff --git a/js/core/player/playerControllerMethods-09-play-with-av-play.js b/js/core/player/playerControllerMethods-09-play-with-av-play.js
-index 89e0964d..01a1b6b7 100644
+index 89e0964..01a1b6b 100644
 --- a/js/core/player/playerControllerMethods-09-play-with-av-play.js
 +++ b/js/core/player/playerControllerMethods-09-play-with-av-play.js
 @@ -1,4 +1,5 @@
@@ -354,7 +354,7 @@ index 89e0964d..01a1b6b7 100644
          this.avplayEnded = false;
          // The handlers below can release the startup gate, which starts playback.
 diff --git a/js/core/player/playerControllerMethods-10-seek-av-play-to.js b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
-index 7560d225..86aa242f 100644
+index 7560d22..86aa242 100644
 --- a/js/core/player/playerControllerMethods-10-seek-av-play-to.js
 +++ b/js/core/player/playerControllerMethods-10-seek-av-play-to.js
 @@ -1,6 +1,7 @@
@@ -432,7 +432,7 @@ index 7560d225..86aa242f 100644
          this.scheduleProgressSyncAfterSeek();
        }
 diff --git a/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js b/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
-index c85faedf..207f7669 100644
+index c85faed..207f766 100644
 --- a/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
 +++ b/js/ui/screens/player/playerScreenMethods-31-seek-playback-seconds.js
 @@ -5,7 +5,7 @@ export function createPlayerScreenMethods31() {
@@ -453,7 +453,7 @@ index c85faedf..207f7669 100644
            })
          );
 diff --git a/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js b/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js
-index d9d8d9f8..8a6b86cb 100644
+index d9d8d9f..8a6b86c 100644
 --- a/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js
 +++ b/js/ui/screens/player/playerScreenMethods-32-update-ui-tick.js
 @@ -385,7 +385,7 @@ export function createPlayerScreenMethods32() {
@@ -466,7 +466,7 @@ index d9d8d9f8..8a6b86cb 100644
          }
        }
 diff --git a/scripts/test-tizen-avplay-ass-renderer.mjs b/scripts/test-tizen-avplay-ass-renderer.mjs
-index 02a77df0..279dc3be 100644
+index 02a77df..279dc3b 100644
 --- a/scripts/test-tizen-avplay-ass-renderer.mjs
 +++ b/scripts/test-tizen-avplay-ass-renderer.mjs
 @@ -331,3 +331,60 @@ test("applyAssSubtitleBody keeps native clock and existing rAF rules outside Tiz
@@ -531,7 +531,7 @@ index 02a77df0..279dc3be 100644
 +  }
 +});
 diff --git a/scripts/test-tizen-avplay-seek-sequencing.mjs b/scripts/test-tizen-avplay-seek-sequencing.mjs
-index 036ce6f1..95738930 100644
+index 036ce6f..9573893 100644
 --- a/scripts/test-tizen-avplay-seek-sequencing.mjs
 +++ b/scripts/test-tizen-avplay-seek-sequencing.mjs
 @@ -514,4 +514,28 @@ startPlayback({ seekOnLoadedMetadata: true });

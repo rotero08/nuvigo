@@ -19,7 +19,7 @@ It is apart from the year, because Nuvio saves that with a title, in the library
  10 files changed, 31 insertions(+), 14 deletions(-)
 
 diff --git a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
-index be84b6ae..b60b63d7 100644
+index be84b6a..b60b63d 100644
 --- a/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
 +++ b/js/ui/screens/catalog/catalogSeeAllScreenMethods-02-handle-grid-dpad.js
 @@ -270,7 +270,7 @@ export function createCatalogSeeAllScreenMethods02() {
@@ -32,7 +32,7 @@ index be84b6ae..b60b63d7 100644
                  }
                </article>
 diff --git a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
-index c0a83e80..45404d7d 100644
+index c0a83e8..45404d7 100644
 --- a/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
 +++ b/js/ui/screens/collection/folderDetailScreenMethods-03-render.js
 @@ -99,7 +99,7 @@ export function createFolderDetailScreenMethods03() {
@@ -45,7 +45,7 @@ index c0a83e80..45404d7d 100644
        `;
      },
 diff --git a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
-index 91c2465c..3a60c608 100644
+index 91c2465..3a60c60 100644
 --- a/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
 +++ b/js/ui/screens/detail/metaDetailsScreenMethods-07-merge-stream-items.js
 @@ -345,7 +345,8 @@ export function createMetaDetailsScreenMethods07() {
@@ -59,7 +59,7 @@ index 91c2465c..3a60c608 100644
        const secondaryParts = [];
        if (ageRating && status) {
 diff --git a/js/ui/screens/home/classicExpandedPosterCopy.js b/js/ui/screens/home/classicExpandedPosterCopy.js
-index af8b3490..4fe1abd1 100644
+index af8b349..4fe1abd 100644
 --- a/js/ui/screens/home/classicExpandedPosterCopy.js
 +++ b/js/ui/screens/home/classicExpandedPosterCopy.js
 @@ -37,6 +37,7 @@ export function buildClassicExpandedPosterCopy(item = {}, { showImdbRatings = tr
@@ -81,7 +81,7 @@ index af8b3490..4fe1abd1 100644
          ${description ? `<p class="home-poster-expanded-description" dir="auto">${escapeHtml(description)}</p>` : ""}
        </div>
 diff --git a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
-index 81d1ef45..923aa6c9 100644
+index 81d1ef4..923aa6c 100644
 --- a/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
 +++ b/js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js
 @@ -86,6 +86,9 @@ export function buildHeroDisplayModel(hero, layoutMode, layoutPrefs = null) {
@@ -125,7 +125,7 @@ index 81d1ef45..923aa6c9 100644
  }
  
 diff --git a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
-index 0e91d74d..91eb15a9 100644
+index 0e91d74..91eb15a 100644
 --- a/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
 +++ b/js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js
 @@ -126,7 +126,8 @@ export function createPosterCardMarkup(
@@ -157,7 +157,7 @@ index 0e91d74d..91eb15a9 100644
        `
            : isLoading
 diff --git a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
-index b9b3d5a5..4971070c 100644
+index b9b3d5a..4971070 100644
 --- a/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
 +++ b/js/ui/screens/home/homeScreenMethods-14-activate-focused-poster-flow.js
 @@ -224,6 +224,10 @@ export function createHomeScreenMethods14() {
@@ -172,7 +172,7 @@ index b9b3d5a5..4971070c 100644
          const storedText = node.dataset.fullText || "";
          const shouldRefresh = !storedText || (currentText && currentText !== storedText && !currentText.trim().endsWith("..."));
 diff --git a/js/ui/screens/home/modernHomeLayout.js b/js/ui/screens/home/modernHomeLayout.js
-index d8a888b0..f5704c0a 100644
+index d8a888b..f5704c0 100644
 --- a/js/ui/screens/home/modernHomeLayout.js
 +++ b/js/ui/screens/home/modernHomeLayout.js
 @@ -366,7 +366,8 @@ function renderModernHeroMarkup({
@@ -195,7 +195,7 @@ index d8a888b0..f5704c0a 100644
            </div>
            <div class="home-modern-hero-secondary${display.secondaryHighlightText || display.badges.length || display.showImdbSecondary || display.languageText || display.mdbListMarkup ? "" : " is-empty"}">
 diff --git a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
-index e2f95e25..bce2a2c3 100644
+index e2f95e2..bce2a2c 100644
 --- a/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
 +++ b/js/ui/screens/search/discoverScreenMethods-01-clear-closing-picker.js
 @@ -390,7 +390,7 @@ export function createDiscoverScreenMethods01() {
@@ -208,7 +208,7 @@ index e2f95e25..bce2a2c3 100644
                   `;
              })
 diff --git a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
-index b7ebf861..a3f50c12 100644
+index b7ebf86..a3f50c1 100644
 --- a/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
 +++ b/js/ui/screens/search/searchScreenMethods-02-load-discover-rows.js
 @@ -373,7 +373,7 @@ export function createSearchScreenMethods02() {

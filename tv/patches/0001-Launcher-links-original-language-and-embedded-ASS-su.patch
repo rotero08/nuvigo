@@ -26,7 +26,7 @@ Subject: [PATCH 01/13] Launcher links, original language and embedded ASS
  create mode 100644 scripts/test-launcher-resume.mjs
 
 diff --git a/js/app.js b/js/app.js
-index f1e94d73..4ecd1512 100644
+index f1e94d7..4ecd151 100644
 --- a/js/app.js
 +++ b/js/app.js
 @@ -75,6 +75,7 @@ import { installPartyEffects } from "./ui/screens/party/partyEffects.js";
@@ -63,7 +63,7 @@ index f1e94d73..4ecd1512 100644
  }
  
 diff --git a/js/core/deeplink/launchDeepLink.js b/js/core/deeplink/launchDeepLink.js
-index 963d2585..58203247 100644
+index 963d258..5820324 100644
 --- a/js/core/deeplink/launchDeepLink.js
 +++ b/js/core/deeplink/launchDeepLink.js
 @@ -1,5 +1,7 @@
@@ -170,7 +170,7 @@ index 963d2585..58203247 100644
    );
    return true;
 diff --git a/js/core/player/sourceFallback.js b/js/core/player/sourceFallback.js
-index 43c2b908..a69b26fe 100644
+index 43c2b90..a69b26f 100644
 --- a/js/core/player/sourceFallback.js
 +++ b/js/core/player/sourceFallback.js
 @@ -9,12 +9,12 @@ export const SOURCE_STARTUP_TIMEOUT_SECONDS_MIN = 5;
@@ -205,7 +205,7 @@ index 43c2b908..a69b26fe 100644
        installedAddonNames,
 diff --git a/js/core/streams/continueWatchingPlayback.js b/js/core/streams/continueWatchingPlayback.js
 new file mode 100644
-index 00000000..7d838261
+index 0000000..7d83826
 --- /dev/null
 +++ b/js/core/streams/continueWatchingPlayback.js
 @@ -0,0 +1,17 @@
@@ -228,7 +228,7 @@ index 00000000..7d838261
 +}
 diff --git a/js/data/local/learnedLanguage.js b/js/data/local/learnedLanguage.js
 new file mode 100644
-index 00000000..9bc67372
+index 0000000..9bc6737
 --- /dev/null
 +++ b/js/data/local/learnedLanguage.js
 @@ -0,0 +1,13 @@
@@ -246,7 +246,7 @@ index 00000000..9bc67372
 +  return "en";
 +}
 diff --git a/js/data/local/playerSettingsStore.js b/js/data/local/playerSettingsStore.js
-index a246fcb7..aec99fa7 100644
+index a246fcb..aec99fa 100644
 --- a/js/data/local/playerSettingsStore.js
 +++ b/js/data/local/playerSettingsStore.js
 @@ -1,5 +1,6 @@
@@ -329,7 +329,7 @@ index a246fcb7..aec99fa7 100644
      ),
      streamAutoPlayTimeoutSeconds: normalizeStreamAutoPlayTimeout(
 diff --git a/js/data/local/themeStore.js b/js/data/local/themeStore.js
-index 9e4c2a49..f66af83e 100644
+index 9e4c2a4..f66af83 100644
 --- a/js/data/local/themeStore.js
 +++ b/js/data/local/themeStore.js
 @@ -8,7 +8,7 @@ const DEFAULT_THEME = {
@@ -342,7 +342,7 @@ index 9e4c2a49..f66af83e 100644
    amoledSurfacesMode: false,
    settingsUiStyle: "CLASSIC",
 diff --git a/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js b/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js
-index 8dce3780..d5f4806d 100644
+index 8dce378..d5f4806 100644
 --- a/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js
 +++ b/js/ui/screens/detail/metaDetailsScreenHelpers-02-has-in-progress-simkl-movie-progress.js
 @@ -217,7 +217,14 @@ export function resolveMetaTraktId(meta = {}, params = {}) {
@@ -362,7 +362,7 @@ index 8dce3780..d5f4806d 100644
        .find(Boolean) || null
    );
 diff --git a/js/ui/screens/player/playerScreenDirectConversion.test.mjs b/js/ui/screens/player/playerScreenDirectConversion.test.mjs
-index 13f1bdf9..1d3218fb 100644
+index 13f1bdf..1d3218f 100644
 --- a/js/ui/screens/player/playerScreenDirectConversion.test.mjs
 +++ b/js/ui/screens/player/playerScreenDirectConversion.test.mjs
 @@ -54,7 +54,14 @@ const convertible = {
@@ -392,7 +392,7 @@ index 13f1bdf9..1d3218fb 100644
    const dts = createScreen({ filename: "Film.DTS5.1.mkv", option: convertible });
    assert.equal(await dts.prepareDirectAudioConversion(), null);
 diff --git a/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js b/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
-index 05f0e173..f9d60e7d 100644
+index 05f0e17..f9d60e7 100644
 --- a/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
 +++ b/js/ui/screens/player/playerScreenMethods-19-refresh-loading-overlay-progress.js
 @@ -262,6 +262,7 @@ export function createPlayerScreenMethods19() {
@@ -404,7 +404,7 @@ index 05f0e173..f9d60e7d 100644
          tmdbMeta?.original_language,
          meta?.language
 diff --git a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
-index 9d0212a4..346558c2 100644
+index 9d0212a..346558c 100644
 --- a/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
 +++ b/js/ui/screens/player/playerScreenMethods-51-get-startup-preferred-subtitle-language-targets.js
 @@ -27,6 +27,8 @@ export function createPlayerScreenMethods51() {
@@ -417,7 +417,7 @@ index 9d0212a4..346558c2 100644
          settings.subtitleStyle?.secondaryPreferredLanguage || settings.secondarySubtitleLanguage || "off"
        ];
 diff --git a/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js b/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js
-index f7532dee..80989a2d 100644
+index ba0e10a..9ef6cf4 100644
 --- a/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js
 +++ b/js/ui/screens/stream/streamScreenMethods-05-maybe-auto-resume-stream.js
 @@ -3,6 +3,7 @@ import { StreamLinkCacheStore, activeStreamLinkProfile } from "../../../data/loc
@@ -456,7 +456,7 @@ index f7532dee..80989a2d 100644
          return;
        }
 diff --git a/scripts/test-deeplink-parity.mjs b/scripts/test-deeplink-parity.mjs
-index 2d1db9ce..e63e50c9 100644
+index 2d1db9c..e63e50c 100644
 --- a/scripts/test-deeplink-parity.mjs
 +++ b/scripts/test-deeplink-parity.mjs
 @@ -346,6 +346,12 @@ async function tizenLifecycle(current, platform = "tizen", appControl = null) {
@@ -509,7 +509,7 @@ index 2d1db9ce..e63e50c9 100644
    app.setAppControl({ uri: "nuvio://tmdb/movie/603" });
 diff --git a/scripts/test-launcher-resume.mjs b/scripts/test-launcher-resume.mjs
 new file mode 100644
-index 00000000..490ac8da
+index 0000000..490ac8d
 --- /dev/null
 +++ b/scripts/test-launcher-resume.mjs
 @@ -0,0 +1,88 @@
@@ -602,7 +602,7 @@ index 00000000..490ac8da
 +  assert.equal(nextSourceFallbackCandidate({ streams: [next], settings })?.id, "b");
 +});
 diff --git a/scripts/test-source-fallback.mjs b/scripts/test-source-fallback.mjs
-index ce56fa4e..82e69cb7 100644
+index ce56fa4..82e69cb 100644
 --- a/scripts/test-source-fallback.mjs
 +++ b/scripts/test-source-fallback.mjs
 @@ -67,9 +67,9 @@ test("different links have different keys", () => {

@@ -19,7 +19,7 @@ reads what is needed, and learns the index while the video opens.
  create mode 100644 scripts/test-embedded-text-requests.mjs
 
 diff --git a/js/data/repository/localMediaEmbeddedSubtitleRepository.js b/js/data/repository/localMediaEmbeddedSubtitleRepository.js
-index 0d0e86cd..3d70d9c4 100644
+index 0d0e86c..3d70d9c 100644
 --- a/js/data/repository/localMediaEmbeddedSubtitleRepository.js
 +++ b/js/data/repository/localMediaEmbeddedSubtitleRepository.js
 @@ -209,6 +209,31 @@ async function requestTizenEmbeddedTextWindow({ url, trackOrdinal, startSeconds,
@@ -55,7 +55,7 @@ index 0d0e86cd..3d70d9c4 100644
      const targetUrl = String(url || "").trim();
      const targetTrack = Math.trunc(Number(trackNumber));
 diff --git a/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js b/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
-index a59c5af7..1f946950 100644
+index e76046d..ca6f766 100644
 --- a/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
 +++ b/js/ui/screens/player/playerScreenMethods-11-release-current-engine-fs-stream-best-effort.js
 @@ -7,6 +7,7 @@ export function createPlayerScreenMethods11() {
@@ -66,7 +66,7 @@ index a59c5af7..1f946950 100644
      warmBitmapSubtitleDecoder,
      SUBTITLE_LANGUAGE_UNKNOWN_KEY,
      subtitleLabel,
-@@ -202,6 +203,7 @@ export function createPlayerScreenMethods11() {
+@@ -203,6 +204,7 @@ export function createPlayerScreenMethods11() {
        // Warm the shared cache before AVPlay publishes its track list. The
        // startup audio gate then sees the languages while it is still closed.
        void localMediaTracksRepository.getTracks(targetUrl, { filename: this.getCurrentStreamFilenameHint() }).catch(() => []);
@@ -75,7 +75,7 @@ index a59c5af7..1f946950 100644
      shouldUseEmbeddedSubtitleTracks() {
        if (!this.canDiscoverEmbeddedSubtitleTracks() || this.embeddedSubtitleTracks.length <= 0) {
 diff --git a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
-index 0a678c00..80080ecd 100644
+index 0a678c0..80080ec 100644
 --- a/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
 +++ b/js/ui/screens/player/playerScreenMethods-44-load-web-os-embedded-text-subtitle-window.js
 @@ -37,6 +37,20 @@ export function shouldPreserveWebOsEmbeddedHtmlSubtitleRenderer({
@@ -248,7 +248,7 @@ index 0a678c00..80080ecd 100644
          }
 diff --git a/scripts/test-embedded-text-requests.mjs b/scripts/test-embedded-text-requests.mjs
 new file mode 100644
-index 00000000..986094d6
+index 0000000..986094d
 --- /dev/null
 +++ b/scripts/test-embedded-text-requests.mjs
 @@ -0,0 +1,254 @@
@@ -507,7 +507,7 @@ index 00000000..986094d6
 +  });
 +});
 diff --git a/scripts/test-tizen-bitmap-subtitle.mjs b/scripts/test-tizen-bitmap-subtitle.mjs
-index 8bac459c..2fe594a7 100644
+index 8bac459..2fe594a 100644
 --- a/scripts/test-tizen-bitmap-subtitle.mjs
 +++ b/scripts/test-tizen-bitmap-subtitle.mjs
 @@ -353,7 +353,7 @@ test("Tizen keeps AVPlay subtitle callbacks armed when the extractor is unavaila
@@ -520,7 +520,7 @@ index 8bac459c..2fe594a7 100644
    } finally {
      localMediaEmbeddedSubtitleRepository.getWindow = previousGetWindow;
 diff --git a/scripts/test-tizen-embedded-subtitle-fallback.mjs b/scripts/test-tizen-embedded-subtitle-fallback.mjs
-index 365d7bbc..90ae70b2 100644
+index 365d7bb..90ae70b 100644
 --- a/scripts/test-tizen-embedded-subtitle-fallback.mjs
 +++ b/scripts/test-tizen-embedded-subtitle-fallback.mjs
 @@ -191,7 +191,7 @@ test("Tizen SubRip keeps the AVPlay callback overlay when the extractor is unava
@@ -703,7 +703,7 @@ index 365d7bbc..90ae70b2 100644
    const harness = await createHarness({
      isTizen: false,
 diff --git a/services/webos/src/bitmapSubtitles.js b/services/webos/src/bitmapSubtitles.js
-index ea960fe4..894c6bfe 100644
+index ea960fe..894c6bf 100644
 --- a/services/webos/src/bitmapSubtitles.js
 +++ b/services/webos/src/bitmapSubtitles.js
 @@ -57,31 +57,42 @@ function parseUrl(input, base) {
